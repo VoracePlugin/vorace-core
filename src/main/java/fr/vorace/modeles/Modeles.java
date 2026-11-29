@@ -1414,7 +1414,8 @@ public final class Modeles {
          * en regardant par terre : elle se penche avec le regard et passait devant la caméra.
          */
         private boolean teteMarquee(int k) {
-            return permanent && MarqueSoi.tete(modele, k);
+            // pantin d'une compétence aussi (retour d'Antoine du 29 nov. : le casque doit disparaître en F1, pas en F5)
+            return (permanent || !pantinCasqueSoi) && MarqueSoi.tete(modele, k);
         }
 
         /** Objet de sa copie pour une couche : couche d'armure d'un bras marquée comme le bras (pas les objets tenus). */
@@ -2674,10 +2675,9 @@ public final class Modeles {
                     // vue « main-du-jeu », hors animation demandée : l'arme de sa copie disparaît (il garde celle du jeu à la
                     // première personne). Vue « pantin » (défaut) : sa copie tient l'arme, la main du jeu est cachée.
                     boolean sansArme = (main(a) == 1 || main(a) == 2) && marqueVoulue();
-                    // pantin d'une compétence : sa copie ne porte pas de casque (le casque entourait la caméra : « je vois mon
-                    // casque à la place de moi », retour d'Antoine du 29 nov.) ; le pantin permanent a le shader qui l'efface
-                    boolean sansCasque = !permanent && !pantinCasqueSoi && (main(a) == 0 || main(a) == 3) && MarqueSoi.tete(modele, k);
-                    envoyer(armuresSoi[a], repereSoi(new Transformation(new Vector3f(tr).add(recul), rot, sansArme || sansCasque ? new Vector3f() : ech, droite)),
+                    // la tête et le casque de sa copie sont marqués (teteMarquee) : le shader du pack les efface à la première
+                    // personne seulement (« je vois mon casque à la place de moi », 29 nov.), on les voit en F5
+                    envoyer(armuresSoi[a], repereSoi(new Transformation(new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite)),
                         armuresEnvoyeesSoi, a, premiere ? 0 : intervalle);
                 }
                 if (!imageAutres || dejaEnvoyee(t, armuresEnvoyees[a])) continue;

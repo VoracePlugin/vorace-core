@@ -1,5 +1,14 @@
 # Journal des changements
 
+## 1.8.4 (novembre 2026) : casque effacé en F1 seulement
+
+Retour d'Antoine (29 nov., 13 h 31) : le casque doit disparaître en F1 mais pas en F5, « j'avais réussi à le faire avec
+les pantins tout le temps ».
+
+- Pendant une compétence, la tête et le casque de la copie que voit le joueur sont marqués comme ceux du pantin permanent
+  (MarqueSoi) : le shader du pack les efface quand la caméra est dedans (F1) et les laisse en F5. La 1.8.3 retirait le
+  casque dans les deux vues. \`pantin.casque-pour-soi: true\` : jamais effacés.
+
 ## 1.8.3 (novembre 2026) : le pantin entre sans trou, sans casque devant les yeux ; style d'infobulle des objets
 
 Retours d'Antoine (29 nov.) : « je disparais pendant une microseconde avant » l'animation ; « quand j'ai une armure et que
