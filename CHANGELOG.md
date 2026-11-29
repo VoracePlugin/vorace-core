@@ -7,7 +7,7 @@ les pantins tout le temps ».
 
 - Pendant une compétence, la tête et le casque de la copie que voit le joueur sont marqués comme ceux du pantin permanent
   (MarqueSoi) : le shader du pack les efface quand la caméra est dedans (F1) et les laisse en F5. La 1.8.3 retirait le
-  casque dans les deux vues. \`pantin.casque-pour-soi: true\` : jamais effacés.
+  casque dans les deux vues. `pantin.casque-pour-soi: true` : jamais effacés.
 
 ## 1.8.3 (novembre 2026) : le pantin entre sans trou, sans casque devant les yeux ; style d'infobulle des objets
 
