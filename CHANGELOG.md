@@ -1,5 +1,19 @@
 # Journal des changements
 
+## 1.8.3 (novembre 2026) : le pantin entre sans trou, sans casque devant les yeux ; style d'infobulle des objets
+
+Retours d'Antoine (29 nov.) : « je disparais pendant une microseconde avant » l'animation ; « quand j'ai une armure et que
+je fais des compétences, je vois mon casque à la place de moi ».
+
+- **Entrée du pantin** : le vrai joueur ne disparaît plus qu'au tic qui suit la première image visible de son pantin (avant,
+  il disparaissait 2 ou 3 tics avant que les morceaux soient montés chez les clients : on ne voyait plus personne). Au plus
+  tard 6 tics après, au cas où personne ne recevrait le pantin. Cette première image est posée d'un coup, sans glisser depuis
+  l'échelle 0 des images d'attente ; le pantin part ensuite en fondu de la pose du joueur du jeu.
+- **Casque pour soi** (`pantin.casque-pour-soi`, faux par défaut) : pendant une compétence, la copie que voit le joueur ne
+  porte ni casque ni objet sur la tête ; les autres le voient toujours.
+- **Objets** : `style-infobulle: <espace:nom>` (composant tooltip_style) : l'infobulle de l'objet prend les sprites
+  `tooltip/<nom>_background` et `_frame` du pack (sacoche de cristaux de Babel).
+
 ## 1.8.2 (novembre 2026) : le pantin seulement sur les compétences, et vivant
 
 Retours d'Antoine (29 nov.) : le pantin ne doit jouer que les compétences (combos et actives), comme du temps du

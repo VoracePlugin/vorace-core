@@ -274,6 +274,10 @@ public final class Objets {
             meta.addAttributeModifier(attr, new AttributeModifier(new NamespacedKey(plugin, d.id().replace('/', '.') + "." + (n++)), a.valeur(), op, groupe));
         }
         if (d.taillePile() != null) meta.setMaxStackSize(Math.max(1, Math.min(99, d.taillePile())));
+        if (d.styleInfobulle() != null) {
+            org.bukkit.NamespacedKey style = org.bukkit.NamespacedKey.fromString(d.styleInfobulle());
+            if (style != null) meta.setTooltipStyle(style);
+        }
         if (d.durabilite() != null && meta instanceof Damageable dmg) dmg.setMaxDamage(Math.max(1, d.durabilite()));
         objet.setItemMeta(meta);
         return objet;

@@ -392,7 +392,17 @@ public final class Pantins implements Listener {
         if (permanent(p) && modele != null && !modele.isBlank()) modelesPermanents.put(p.getUniqueId(), modele);
         boolean ok = m.animerJoueur(p, modele == null || modele.isBlank() ? SQUELETTE : modele, animation, boucle, new LinkedHashMap<>(pretes),
             porte, () -> montrer(p));
-        if (ok) cacher(p);
+        if (ok) {
+            // le vrai joueur ne disparaît qu'une fois son pantin visible (sinon on ne voyait plus personne pendant 2 ou 3 tics) ;
+            // au plus tard 6 tics après, au cas où personne ne recevrait le pantin
+            Modeles.Instance i = m.instance(p);
+            if (i == null || i.visible()) cacher(p);
+            else {
+                Runnable cacherSiToujours = () -> { if (p.isOnline() && m.instance(p) == i) cacher(p); };
+                i.quandVisible(cacherSiToujours);
+                Bukkit.getScheduler().runTaskLater(plugin, () -> { if (!i.visible()) cacherSiToujours.run(); }, 6L);
+            }
+        }
         return ok;
     }
 

@@ -174,6 +174,9 @@ pantin:
   # corps (roulade, bond : la racine de l'animation tourne ou glisse) garde ses propres jambes.
   tete-vivante: true
   jambes-vivantes: true
+  # Pendant une compétence (sans pantin permanent), la copie du pantin que voit le joueur lui-même ne porte pas son casque :
+  # vu de ses yeux, le casque entourait la caméra. Les autres le voient toujours. true : le casque reste aussi pour soi.
+  casque-pour-soi: false
   # Pantin permanent : le joueur est remplacé tout le temps par son pantin (pas seulement pendant une compétence). Le
   # pantin joue de lui-même le repos, la marche, la course, le recul, les pas de côté, l'accroupi, le saut, la chute, la
   # nage, ramper, l'échelle, assis, couché, le vol, la vrille ; les gestes par-dessus (main qui tient un objet, coup de

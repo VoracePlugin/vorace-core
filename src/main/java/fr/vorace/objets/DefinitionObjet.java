@@ -18,7 +18,7 @@ public record DefinitionObjet(
     Map<String, Integer> enchantements, Boolean brillance, boolean incassable, List<String> cacher,
     Integer couleur, List<Attribut> attributs, Integer taillePile, Integer durabilite, Integer cmdFixe,
     List<String> commandesDroit, List<String> commandesGauche, boolean consommer, int delaiTicks, String messageDelai,
-    Recette recette, DefinitionMeuble meuble, DefinitionBloc bloc
+    Recette recette, DefinitionMeuble meuble, DefinitionBloc bloc, String styleInfobulle
 ) {
 
     public static final Pattern ID_VALIDE = Pattern.compile("[a-z0-9_.\\-/]+");
@@ -89,7 +89,9 @@ public record DefinitionObjet(
             droit, gauche, sc != null && sc.getBoolean("consommer", false), sc == null ? 0 : sc.getInt("delai-ticks", 0),
             sc == null ? null : sc.getString("message-delai"),
             recette, s.isConfigurationSection("meuble") ? DefinitionMeuble.lire(id, s.getConfigurationSection("meuble"), problemes) : null,
-            s.isConfigurationSection("bloc") ? DefinitionBloc.lire(id, s.getConfigurationSection("bloc"), problemes) : null);
+            s.isConfigurationSection("bloc") ? DefinitionBloc.lire(id, s.getConfigurationSection("bloc"), problemes) : null,
+            // style d'infobulle (« babel:sacoche » : sprites tooltip/sacoche_background et _frame du pack)
+            s.getString("style-infobulle") == null || s.getString("style-infobulle").isBlank() ? null : s.getString("style-infobulle").trim().toLowerCase(java.util.Locale.ROOT));
     }
 
     private static String nettoyer(String chemin) {

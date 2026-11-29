@@ -102,7 +102,7 @@ public final class Modeles {
     /** Part de l'écart au regard que le corps du pantin rattrape à chaque tic en marche (1 : toujours face au regard), et écart maximal tête-corps. */
     private float pantinCorpsSuit = 0.3f, pantinTeteMax = 50f;
     /** Pendant une compétence, la tête du pantin suit le regard (pantin.tete-vivante) et ses jambes marchent quand le joueur avance (pantin.jambes-vivantes). */
-    private boolean pantinTeteVivante = true, pantinJambesVivantes = true;
+    private boolean pantinTeteVivante = true, pantinJambesVivantes = true, pantinCasqueSoi = false;
     /** Mouvements réduits aux jambes et compétences qui déplacent tout le corps, calculés une fois par animation. */
     private final Map<String, Animation> jambesCache = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, Boolean> corpsEntierCache = new java.util.concurrent.ConcurrentHashMap<>();
@@ -920,6 +920,7 @@ public final class Modeles {
             pantinTeteMax = (float) Math.max(0, Math.min(75, plugin.getConfig().getDouble("pantin.tete-max", 50)));
             pantinTeteVivante = plugin.getConfig().getBoolean("pantin.tete-vivante", true);
             pantinJambesVivantes = plugin.getConfig().getBoolean("pantin.jambes-vivantes", true);
+            pantinCasqueSoi = plugin.getConfig().getBoolean("pantin.casque-pour-soi", false);
             jambesCache.clear();
             corpsEntierCache.clear();
             billboardSoi = plugin.getConfig().getBoolean("pantin.soi-tourne-avec-la-camera", false);
@@ -2182,6 +2183,21 @@ public final class Modeles {
             });
         }
 
+        /** Le pantin a-t-il déjà été montré (première image visible envoyée) ? */
+        private boolean visibleUneFois;
+        private Runnable aLApparition;
+
+        /** Le pantin est-il déjà visible chez les clients ? */
+        public boolean visible() {
+            return visibleUneFois;
+        }
+
+        /** À lancer au tic qui suit sa première image visible (tout de suite s'il est déjà visible). */
+        public void quandVisible(Runnable r) {
+            if (visibleUneFois) r.run();
+            else aLApparition = r;
+        }
+
         boolean animationDemandee() {
             return forcee != null && !forceePartielle;
         }
@@ -2574,6 +2590,9 @@ public final class Modeles {
             Montures moAtt = montures();
             List<Display> affAtt = moAtt == null ? List.of() : affichages();
             boolean attente = monte() && moAtt != null && moAtt.actif() && !affAtt.isEmpty() && moAtt.enAttente(affAtt.get(0));
+            // première image visible : posée d'un coup (sans glisser depuis l'échelle 0 des images d'attente), et le vrai joueur
+            // ne disparaît qu'à ce moment-là (quandVisible) : avant, il disparaissait 2 ou 3 tics avant que son pantin se montre
+            boolean premiere = !attente && !visibleUneFois;
             // copie pour soi : reculée vers l'arrière du corps (l'avant du modèle regarde -z)
             // (pantin permanent debout : un peu plus quand il regarde par terre, de 20° à 80° vers le bas, voir pantinReculBas)
             float bas = 0f;
@@ -2602,12 +2621,12 @@ public final class Modeles {
                 if (attente) tr = new Transformation(tr.getTranslation(), tr.getLeftRotation(), new Vector3f(), tr.getRightRotation());
                 if (k < partiesSoi.length && partiesSoi[k] != null) {
                     envoyer(partiesSoi[k], repereSoi(new Transformation(new Vector3f(tr.getTranslation()).add(recul), tr.getLeftRotation(), tr.getScale(),
-                        tr.getRightRotation())), envoyeesSoi, k, intervalle);
+                        tr.getRightRotation())), envoyeesSoi, k, premiere ? 0 : intervalle);
                 }
                 if (!imageAutres || dejaEnvoyee(tr, envoyees[k])) continue;
                 envoyees[k] = tr;
                 d.setInterpolationDelay(0);
-                d.setInterpolationDuration(ivAutres(intervalle));
+                d.setInterpolationDuration(premiere ? 0 : ivAutres(intervalle));
                 d.setTransformation(tr);
             }
             // couches d'armure : même pose que l'os qui les porte (modèle généré à l'échelle 1, pivot en 8, 8, 8)
@@ -2655,16 +2674,27 @@ public final class Modeles {
                     // vue « main-du-jeu », hors animation demandée : l'arme de sa copie disparaît (il garde celle du jeu à la
                     // première personne). Vue « pantin » (défaut) : sa copie tient l'arme, la main du jeu est cachée.
                     boolean sansArme = (main(a) == 1 || main(a) == 2) && marqueVoulue();
-                    envoyer(armuresSoi[a], repereSoi(new Transformation(new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite)),
-                        armuresEnvoyeesSoi, a, intervalle);
+                    // pantin d'une compétence : sa copie ne porte pas de casque (le casque entourait la caméra : « je vois mon
+                    // casque à la place de moi », retour d'Antoine du 29 nov.) ; le pantin permanent a le shader qui l'efface
+                    boolean sansCasque = !permanent && !pantinCasqueSoi && (main(a) == 0 || main(a) == 3) && MarqueSoi.tete(modele, k);
+                    envoyer(armuresSoi[a], repereSoi(new Transformation(new Vector3f(tr).add(recul), rot, sansArme || sansCasque ? new Vector3f() : ech, droite)),
+                        armuresEnvoyeesSoi, a, premiere ? 0 : intervalle);
                 }
                 if (!imageAutres || dejaEnvoyee(t, armuresEnvoyees[a])) continue;
                 armuresEnvoyees[a] = t;
                 d.setInterpolationDelay(0);
-                d.setInterpolationDuration(ivAutres(intervalle));
+                d.setInterpolationDuration(premiere ? 0 : ivAutres(intervalle));
                 d.setTransformation(t);
             }
             if (aEtiquettes) etiquettes(poses, position(), intervalle);
+            if (premiere) {
+                visibleUneFois = true;
+                Runnable r = aLApparition;
+                aLApparition = null;
+                // le tic suivant : les morceaux sont alors arrivés chez les clients (une image où l'on voit les deux plutôt
+                // qu'une image où l'on ne voit personne)
+                if (r != null) Bukkit.getScheduler().runTask(plugin, r);
+            }
         }
 
         /**
