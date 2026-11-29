@@ -1,5 +1,20 @@
 # Journal des changements
 
+## 1.8.2 (novembre 2026) : le pantin seulement sur les compétences, et vivant
+
+Retours d'Antoine (29 nov.) : le pantin ne doit jouer que les compétences (combos et actives), comme du temps du
+Pugiliste ; un coup normal reste le coup du jeu. Et pendant une compétence, le pantin doit rester vivant : « il regarde là
+où tu regardes, ton corps il est pas raide ».
+
+- **Coups normaux** : `pantin.coups-temporaires` passe à `false` par défaut. Sur un serveur qui a déjà un `config.yml`,
+  mettre la clé à `false` à la main puis `/vorace reload`.
+- **Tête vivante** (`pantin.tete-vivante`) : pendant une compétence et la pose tenue entre deux coups d'un combo, la tête
+  du pantin suit le regard du joueur (en haut, en bas, sur les côtés) au lieu de rester figée par l'animation. Elle reste
+  figée seulement couché et pendant une caméra de cinéma (ultimes).
+- **Jambes vivantes** (`pantin.jambes-vivantes`) : quand le joueur avance pendant une compétence, les jambes du pantin
+  marchent ou courent sous le coup (le haut du corps garde l'animation), en fondu selon la vitesse. Une compétence qui
+  déplace tout le corps (roulade, bond : la racine tourne de plus de 25° ou glisse de plus de 3 pixels) garde ses jambes.
+
 ## 1.8.1 (novembre 2026) : le pantin seulement quand on tape
 
 Décision d'Antoine (28 nov.) : plus de joueur animé en permanence. Le joueur reste le joueur du jeu ; son pantin n'apparaît

@@ -758,7 +758,7 @@ public final class Pantins implements Listener {
      * jeu et disparaît (pantin.retour-secondes).
      */
     public boolean coupsTemporairesActifs() {
-        return actif() && !permanentActif() && plugin.getConfig().getBoolean("pantin.coups-temporaires", true);
+        return actif() && !permanentActif() && plugin.getConfig().getBoolean("pantin.coups-temporaires", false);
     }
 
     /** Le squelette du pantin a-t-il ce geste (le sien ou celui du modèle des mouvements) ? */

@@ -101,6 +101,11 @@ public final class Modeles {
     private float pantinTaille = 0.9375f;
     /** Part de l'écart au regard que le corps du pantin rattrape à chaque tic en marche (1 : toujours face au regard), et écart maximal tête-corps. */
     private float pantinCorpsSuit = 0.3f, pantinTeteMax = 50f;
+    /** Pendant une compétence, la tête du pantin suit le regard (pantin.tete-vivante) et ses jambes marchent quand le joueur avance (pantin.jambes-vivantes). */
+    private boolean pantinTeteVivante = true, pantinJambesVivantes = true;
+    /** Mouvements réduits aux jambes et compétences qui déplacent tout le corps, calculés une fois par animation. */
+    private final Map<String, Animation> jambesCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, Boolean> corpsEntierCache = new java.util.concurrent.ConcurrentHashMap<>();
     /** Couches d'armure du pantin fondues dans ses morceaux de peau (voir fondre) ; faux : un affichage par couche. */
     private boolean armuresFondues = true;
     /** Images presque identiques non renvoyées (voir Animateur.memeImage). */
@@ -913,6 +918,10 @@ public final class Modeles {
             pantinTaille = (float) Math.max(0.25, Math.min(4, plugin.getConfig().getDouble("pantin.taille", 0.9375)));
             pantinCorpsSuit = (float) Math.max(0.05, Math.min(1, plugin.getConfig().getDouble("pantin.corps-suit-regard", 0.3)));
             pantinTeteMax = (float) Math.max(0, Math.min(75, plugin.getConfig().getDouble("pantin.tete-max", 50)));
+            pantinTeteVivante = plugin.getConfig().getBoolean("pantin.tete-vivante", true);
+            pantinJambesVivantes = plugin.getConfig().getBoolean("pantin.jambes-vivantes", true);
+            jambesCache.clear();
+            corpsEntierCache.clear();
             billboardSoi = plugin.getConfig().getBoolean("pantin.soi-tourne-avec-la-camera", false);
             billboardYaw = (float) plugin.getConfig().getDouble("pantin.soi-tourne-avec-la-camera-decalage", 0);
             cameraCinema = plugin.getConfig().getBoolean("pantin.camera-ultimes", true);
@@ -2140,6 +2149,39 @@ public final class Modeles {
         }
 
         /** Une animation demandée (compétence, emote) est en cours, pas un simple geste par-dessus les mouvements. */
+        /** Mouvement réduit à ses jambes (os « jambe » et « pied ») : posé par-dessus une compétence quand le joueur marche. */
+        private Animation jambesSeules(Animation a) {
+            return jambesCache.computeIfAbsent(modele.id() + "|" + a.nom() + "|" + System.identityHashCode(a), k -> {
+                Map<String, ModeleBB.Canaux> os = new java.util.HashMap<>();
+                for (ModeleBB.Partie pt : modele.parties()) {
+                    String n = pt.nom().toLowerCase(java.util.Locale.ROOT);
+                    if (pt.uuid() == null || !(n.contains("jambe") || n.contains("pied") || n.contains("leg") || n.contains("foot"))) continue;
+                    ModeleBB.Canaux c = a.os().get(pt.uuid());
+                    if (c != null) os.put(pt.uuid(), c);
+                }
+                return os.isEmpty() ? null : new Animation(a.nom() + "#jambes", a.duree(), a.boucle(), os);
+            });
+        }
+
+        /**
+         * La compétence déplace-t-elle tout le corps (la racine tourne de plus de 25° ou glisse de plus de 3 pixels) ? Les jambes
+         * restent alors celles de l'animation, même en marchant.
+         */
+        private boolean corpsEntierAnime(Animation a) {
+            return corpsEntierCache.computeIfAbsent(modele.id() + "|" + a.nom() + "|" + System.identityHashCode(a), k -> {
+                for (ModeleBB.Partie pt : modele.parties()) {
+                    if (pt.parent() >= 0 || pt.uuid() == null) continue;
+                    ModeleBB.Canaux c = a.os().get(pt.uuid());
+                    if (c == null) continue;
+                    if (c.rotation() != null) for (ModeleBB.Cle cl : c.rotation())
+                        if (Math.abs(cl.x()) > 25 || Math.abs(cl.y()) > 25 || Math.abs(cl.z()) > 25 || cl.expressions() != null) return true;
+                    if (c.position() != null) for (ModeleBB.Cle cl : c.position())
+                        if (Math.abs(cl.x()) > 3 || Math.abs(cl.z()) > 3 || Math.abs(cl.y()) > 3 || cl.expressions() != null) return true;
+                }
+                return false;
+            });
+        }
+
         boolean animationDemandee() {
             return forcee != null && !forceePartielle;
         }
@@ -2291,8 +2333,11 @@ public final class Modeles {
                 if (nom != null && !nom.equals(auto)) { auto = nom; debutAuto = tic; }
                 if (nom == null) auto = null;
                 if (pantin && le instanceof Player) avancerPhase();
-                // pantin d'un joueur pendant une compétence ou couché : la tête reste à l'animation
-                boolean teteFigee = pantin && le instanceof Player && (animationDemandee() || auto("dormir"));
+                // pantin d'un joueur : la tête regarde où il regarde, compétences comprises (retour d'Antoine, 29 nov. : « il
+                // regarde là où tu regardes, ton corps il est pas raide ») ; elle ne reste à l'animation que couché ou pendant
+                // une caméra de cinéma
+                boolean teteFigee = pantin && le instanceof Player && (ancre != null || auto("dormir")
+                    || (animationDemandee() && !pantinTeteVivante));
                 if (suiviTete && Float.isNaN(regardYaw) && !teteFigee) {
                     teteYaw = limiter(enDegres(tete(le) - yaw), 75);
                     // pantin d'un joueur debout : la tête se penche autant que dans le jeu (pas à la nage, en vol ou couché :
@@ -2425,6 +2470,19 @@ public final class Modeles {
                 }
             }
             couches.add(new Animateur.Couche(pa, tp, poids, false));
+
+            // compétence jouée en marchant : les jambes marchent sous la compétence (le haut du corps garde le coup), sauf
+            // quand la compétence déplace tout le corps (roulade, bond, plongeon...) ; à l'arrêt, sa posture reste
+            if (pantin && pantinJambesVivantes && base instanceof Player && animationDemandee() && ancre == null && pa != null
+                && auto != null && !auto.equals("repos") && !corpsEntierAnime(pa)) {
+                Animation la = trouver(auto);
+                Animation jambes = la == null ? null : jambesSeules(la);
+                if (jambes != null) {
+                    double tl = auto.equals(phaseDe) && rythme(auto) != null && la.duree() > 0 ? phaseAuto % la.duree() : tempsPiste(la, debutAuto, true);
+                    float wj = (float) Math.min(1.0, vitesseAuto / 0.08);
+                    if (wj > 0.02f) couches.add(new Animateur.Couche(jambes, tl, wj, true));
+                }
+            }
 
             // geste de fond du pantin permanent (la main qui tient un objet) : sous les autres gestes, pas pendant une
             // compétence (elle anime elle-même les bras)
