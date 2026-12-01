@@ -262,6 +262,17 @@ public final class Vorace extends JavaPlugin {
         else surveillance.arreter();
     }
 
+    /** Relit objets, glyphes et modèles animés depuis le disque (sans refaire le pack). */
+    public void rechargerSources() {
+        try {
+            if (objets() != null) { objets().charger(true); rafraichirMeubles(); }
+            if (glyphes() != null) glyphes().charger();
+            if (modeles() != null) modeles().charger();
+        } catch (Throwable t) {
+            getLogger().warning("Relecture des objets, glyphes et modèles : " + t);
+        }
+    }
+
     /** Met à jour l'apparence des meubles posés après un changement des objets. */
     public void rafraichirMeubles() {
         if (meubles == null) return;
@@ -275,6 +286,9 @@ public final class Vorace extends JavaPlugin {
 
     /** Reconstruit le pack puis l'envoie à ceux qui l'attendent (et à tous si la config le demande). */
     public void reconstruire(Consumer<Constructeur.Resultat> ensuite) {
+        // des fichiers ont pu être copiés depuis le dernier chargement (modèles posés par un autre plugin après le démarrage) :
+        // on les relit avant de refaire le pack, sinon ils ne seraient jamais pris (et memoriser() les marquerait comme vus)
+        if (surveillance != null && surveillance.aChange()) rechargerSources();
         Constructeur.Resultat avant = packs.actuel();
         packs.construire(reglages, res -> {
             boolean change = avant == null || !avant.sha1().equals(res.sha1());

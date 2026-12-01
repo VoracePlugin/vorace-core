@@ -105,6 +105,16 @@ public final class VoraceAPI {
 
     // ------------------------------------------------------------------ modèles animés (0.6)
 
+    /**
+     * Relit les modèles animés, objets et glyphes depuis le disque puis refait le pack : à appeler après avoir copié des
+     * fichiers dans plugins/Vorace (un plugin qui pose ses modèles après le démarrage de Vorace).
+     */
+    public static void rechargerModeles() {
+        if (plugin == null) return;
+        plugin.rechargerSources();
+        plugin.reconstruire(null);
+    }
+
     /** Pose un modèle animé (fichier modeles-animes/<id>.bbmodel) ; renvoie son entité de base, ou null. */
     public static Entity poserModele(String id, org.bukkit.Location ou, float yaw, String animation) {
         if (plugin == null || plugin.modeles() == null) return null;

@@ -45,6 +45,14 @@ public final class Surveillance {
         signatureVue = derniereSignature;
     }
 
+    /**
+     * Vrai si un fichier source (pack, objets, glyphes, modèles animés) a changé depuis le dernier chargement : un autre plugin
+     * a pu copier ses modèles après le démarrage de Vorace. Coûte un parcours des dossiers (à ne pas appeler à chaque tick).
+     */
+    public boolean aChange() {
+        return signature() != derniereSignature;
+    }
+
     private void verifier() {
         long s = signature();
         if (s == derniereSignature) { signatureVue = s; return; }

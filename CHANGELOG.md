@@ -1,5 +1,15 @@
 # Journal des changements
 
+
+## 1.8.5
+
+- **Modèles copiés après le démarrage pris en compte** : quand un autre plugin pose ses modèles, objets ou glyphes dans
+  `plugins/Vorace` après le chargement (Matsuri Classes, les 250 PNJ de Matsuri Quêtes), la reconstruction du pack les relit
+  d'abord. Avant, `reconstruire()` refaisait le pack avec les anciens modèles et retenait les nouveaux fichiers comme déjà
+  vus : il fallait `/vorace reload` ou un redémarrage.
+- `VoraceAPI.rechargerModeles()` : relit modèles, objets et glyphes puis refait le pack (pour un plugin qui vient de copier
+  ses fichiers).
+
 ## 1.8.4 (novembre 2026) : casque effacé en F1 seulement
 
 Retour d'Antoine (29 nov., 13 h 31) : le casque doit disparaître en F1 mais pas en F5, « j'avais réussi à le faire avec
