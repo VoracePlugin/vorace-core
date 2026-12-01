@@ -1021,6 +1021,8 @@ public final class Modeles {
         private Location fixe;
         /** Joueurs qui voient le modèle ; null = tout le monde. */
         private java.util.Set<UUID> spectateurs;
+        /** Joueurs à qui ce modèle est caché (1.8.6), même s'il est visible de tous les autres. */
+        private final java.util.Set<UUID> caches = new java.util.HashSet<>();
         private float taille = 1f;
         /** Personne à portée : les entités d'affichage sont retirées. */
         boolean endormi = true;
@@ -1151,7 +1153,19 @@ public final class Modeles {
 
         public boolean prive() { return spectateurs != null; }
 
-        public boolean voit(UUID joueur) { return spectateurs == null || spectateurs.contains(joueur); }
+        public boolean voit(UUID joueur) { return !caches.contains(joueur) && (spectateurs == null || spectateurs.contains(joueur)); }
+
+        /** Cache (ou remontre) le modèle à ce joueur seulement ; les autres continuent de le voir comme avant. */
+        public void cachePour(Player joueur, boolean cache) {
+            if (joueur == null) return;
+            boolean change = cache ? caches.add(joueur.getUniqueId()) : caches.remove(joueur.getUniqueId());
+            if (!change) return;
+            if (cache) appliquerVisibilite();
+            else for (Display d : affichages()) if (spectateurs == null || spectateurs.contains(joueur.getUniqueId())) joueur.showEntity(plugin, d);
+            distanceJoueur = -1;
+        }
+
+        public boolean cache(UUID joueur) { return caches.contains(joueur); }
 
         private List<Display> affichages() {
             List<Display> l = new ArrayList<>(parties.length + etiquettes.length);
@@ -1171,7 +1185,11 @@ public final class Modeles {
             d.setVisibleByDefault(spectateurs == null);
             if (spectateurs != null) for (UUID u : spectateurs) {
                 Player j = Bukkit.getPlayer(u);
-                if (j != null) j.showEntity(plugin, d);
+                if (j != null && !caches.contains(u)) j.showEntity(plugin, d);
+            }
+            for (UUID u : caches) {
+                Player j = Bukkit.getPlayer(u);
+                if (j != null) j.hideEntity(plugin, d);
             }
         }
 
@@ -1218,6 +1236,8 @@ public final class Modeles {
                 }
             }
             distanceJoueur = meilleur == Double.MAX_VALUE ? Double.MAX_VALUE : Math.sqrt(meilleur);
+            // caché à certains joueurs : on le leur recache (nouvelles parties, joueur reconnecté)
+            if (!caches.isEmpty() && !endormi) appliquerVisibilite();
             if (distance <= 0) {
                 lointain = false;
                 if (endormi) reveiller();
@@ -1318,7 +1338,7 @@ public final class Modeles {
                 }
             }
             derniere = l;
-            if (spectateurs != null) appliquerVisibilite();
+            if (spectateurs != null || !caches.isEmpty()) appliquerVisibilite();
             Player soi = proprietaire == null ? null : Bukkit.getPlayer(proprietaire);
             if (soi != null && pantinCacherTete) {
                 // cachée d'abord ; teteProprietaire la remontre si elle s'éloigne des yeux

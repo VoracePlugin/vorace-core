@@ -1,6 +1,12 @@
 # Journal des changements
 
 
+## 1.8.6
+
+- `VoraceAPI.modeleCachePour(base, joueur, cache)` : cache le modèle d'une entité à un seul joueur, les autres le voient
+  toujours (nouvelles parties et joueur reconnecté compris). Sert à Matsuri Quêtes : le PNJ partagé est caché au joueur
+  qui a son propre guide du même nom.
+
 ## 1.8.5
 
 - **Modèles copiés après le démarrage pris en compte** : quand un autre plugin pose ses modèles, objets ou glyphes dans
