@@ -208,6 +208,18 @@ public final class VoraceAPI {
         return true;
     }
 
+    /**
+     * Cache (cache = vrai) ou remontre le modèle de cette entité à un seul joueur, les autres le voyant toujours (1.8.6).
+     * Faux si l'entité n'a pas de modèle. Pensez aussi à cacher l'entité elle-même (Player#hideEntity) si elle est cliquable.
+     */
+    public static boolean modeleCachePour(Entity base, Player joueur, boolean cache) {
+        if (plugin == null || plugin.modeles() == null) return false;
+        fr.vorace.modeles.Modeles.Instance i = plugin.modeles().instance(base);
+        if (i == null) return false;
+        i.cachePour(joueur, cache);
+        return true;
+    }
+
     // ------------------------------------------------------------------ paquets (0.7)
 
     /**
