@@ -209,6 +209,10 @@ pantin:
   # Essai : la copie que le joueur voit de lui-même tourne avec sa caméra à chaque image (affichages « billboard »), sans
   # attendre le serveur : plus de retard du corps quand il tourne vite à la première personne. Limite : en vue F5 de face,
   # la caméra est retournée et la copie aussi. Le décalage (degrés) corrige l'orientation si elle est fausse en jeu.
+  # Vue « pantin » : à la première personne, ses bras ne font pas les mouvements (marche, course, accroupi, saut) ; en F5
+  # et chez les autres, le pantin les fait. Une seconde copie de ses bras, sans les mouvements, n'est montrée qu'à la
+  # première personne (shader du pack) ; sa copie habituelle y est alors effacée en entier, hors compétence. false : avant.
+  premiere-personne-sans-mouvements: true
   soi-tourne-avec-la-camera: false
   soi-tourne-avec-la-camera-decalage: 0
   # Armures en volume sur le pantin : modèle d'équipement de la pièce (composant equippable, « babel:fer ») → .bbmodel de

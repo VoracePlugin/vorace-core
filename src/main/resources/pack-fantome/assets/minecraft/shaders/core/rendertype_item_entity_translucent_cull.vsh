@@ -10,6 +10,7 @@
 // Bras de sa propre copie du pantin (Vorace, MarqueSoi) : leur teinte porte une marque (deux bits bas des couleurs à
 // 1, 2, 1). À la première personne, la caméra est dans la tête, tout près d'eux : on les efface, la main du jeu tient
 // l'arme (comme « Vanilla Hands » de First-person Model). En F5, la caméra est à 4 blocs : le pantin est entier.
+// Copie « première personne » (marque 2, 1, 2) : l'inverse, visible tout près de la caméra seulement.
 
 in vec3 Position;
 in vec4 Color;
@@ -51,6 +52,11 @@ void main() {
     }
     ivec3 c = ivec3(round(Color.rgb * 255.0));
     if (!menu && (c.r & 3) == 1 && (c.g & 3) == 2 && (c.b & 3) == 1 && length(Position) < 1.75) {
+        voraceFantome = 1.0;
+    }
+    // copie « première personne » (marque 2, 1, 2) : ses bras sans les mouvements, effacés dès qu'on est en F5 (ou
+    // dans un menu : le personnage de l'inventaire n'en a pas besoin)
+    if ((c.r & 3) == 2 && (c.g & 3) == 1 && (c.b & 3) == 2 && (menu || length(Position) >= 1.75)) {
         voraceFantome = 1.0;
     }
 }
