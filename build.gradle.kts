@@ -112,14 +112,8 @@ dependencies {
 val classesDefinalisees = layout.buildDirectory.dir("classes-joueur-definalisees")
 val dossiersMain = sourceSets.main.get().output.classesDirs
 val pluginYml = file("src/main/resources/plugin.yml")
-val definaliser by tasks.registering {
-    dependsOn(tasks.named("classes"))
-    outputs.dir(classesDefinalisees)
-    doLast {
-        val nom = pluginYml.readLines().first { it.startsWith("main:") }.substringAfter(":").trim().trim('"', '\'')
-        val chemin = nom.replace('.', '/') + ".class"
-        val source = dossiersMain.files.map { File(it, chemin) }.first { it.exists() }
-        val b = source.readBytes()
+val classpathCompile = configurations.compileClasspath
+fun definaliserOctets(b: ByteArray, nom: String): ByteArray {
         fun u2(i: Int) = ((b[i].toInt() and 0xff) shl 8) or (b[i + 1].toInt() and 0xff)
         val n = u2(8)
         var i = 10
@@ -138,9 +132,27 @@ val definaliser by tasks.registering {
             k++
         }
         b[i + 1] = (b[i + 1].toInt() and 0xef).toByte()   // ACC_FINAL (0x0010) retiré
-        val cible = classesDefinalisees.get().file(chemin).asFile
-        cible.parentFile.mkdirs()
-        cible.writeBytes(b)
+        return b
+}
+val definaliser by tasks.registering {
+    dependsOn(tasks.named("classes"))
+    outputs.dir(classesDefinalisees)
+    doLast {
+        val nom = pluginYml.readLines().first { it.startsWith("main:") }.substringAfter(":").trim().trim('"', '\'')
+        val classes = mutableMapOf<String, ByteArray>()
+        val chemin = nom.replace('.', '/') + ".class"
+        classes[chemin] = dossiersMain.files.map { File(it, chemin) }.first { it.exists() }.readBytes()
+        // Vorace (vorace-item, vorace-mob en dépendent) : sa classe principale aussi, prise dans son jar
+        for (jar in classpathCompile.get().files.filter { it.name.endsWith(".jar") }) {
+            java.util.zip.ZipFile(jar).use { z ->
+                z.getEntry("fr/vorace/Vorace.class")?.let { e -> classes["fr/vorace/Vorace.class"] = z.getInputStream(e).readBytes() }
+            }
+        }
+        for ((c, octets) in classes) {
+            val cible = classesDefinalisees.get().file(c).asFile
+            cible.parentFile.mkdirs()
+            cible.writeBytes(definaliserOctets(octets, c))
+        }
     }
 }
 tasks.register<Test>("testsJoueur") {

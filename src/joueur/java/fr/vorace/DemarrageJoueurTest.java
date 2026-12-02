@@ -26,13 +26,14 @@ class DemarrageJoueurTest {
 
     @BeforeEach
     void avant() {
+        Outils.liberer();
         serveur = MockBukkit.mock();
         serveur.addSimpleWorld("world");
     }
 
     @AfterEach
     void apres() {
-        MockBukkit.unmock();
+        Outils.arreter(serveur);
     }
 
     private Plugin charger() {

@@ -32,6 +32,8 @@ jobs:
                   e = t.find("failure") if t.find("failure") is not None else t.find("error")
                   if e is None and t.find("skipped") is None:
                       ok += 1; print("BILAN OK    " + nom)
+                  elif t.find("skipped") is not None:
+                      sk = t.find("skipped"); print("BILAN PASSE " + nom + " | " + ((sk.get("message") or sk.text or "").strip().splitlines() or [""])[0][:300])
                   elif e is not None:
                       ko += 1; msg = (e.get("message") or e.text or "").strip().splitlines()
                       print("BILAN ECHEC " + nom + " | " + (msg[0][:400] if msg else ""))
