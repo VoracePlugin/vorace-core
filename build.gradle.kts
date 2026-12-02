@@ -107,11 +107,48 @@ dependencies {
     "joueurRuntimeOnly"("org.junit.platform:junit-platform-launcher:1.11.4")
     "joueurImplementation"("org.xerial:sqlite-jdbc:3.46.1.3")
 }
+// MockBukkit fait une sous-classe de la classe principale du plugin : elle ne doit pas être « final ». On en pose une copie
+// sans « final » devant le reste, pour les tests seulement (le jar livré ne change pas).
+val classesDefinalisees = layout.buildDirectory.dir("classes-joueur-definalisees")
+val dossiersMain = sourceSets.main.get().output.classesDirs
+val pluginYml = file("src/main/resources/plugin.yml")
+val definaliser by tasks.registering {
+    dependsOn(tasks.named("classes"))
+    outputs.dir(classesDefinalisees)
+    doLast {
+        val nom = pluginYml.readLines().first { it.startsWith("main:") }.substringAfter(":").trim().trim('"', '\'')
+        val chemin = nom.replace('.', '/') + ".class"
+        val source = dossiersMain.files.map { File(it, chemin) }.first { it.exists() }
+        val b = source.readBytes()
+        fun u2(i: Int) = ((b[i].toInt() and 0xff) shl 8) or (b[i + 1].toInt() and 0xff)
+        val n = u2(8)
+        var i = 10
+        var k = 1
+        while (k < n) {
+            val tag = b[i].toInt() and 0xff
+            i += 1
+            when (tag) {
+                1 -> i += 2 + u2(i)
+                3, 4, 9, 10, 11, 12, 17, 18 -> i += 4
+                5, 6 -> { i += 8; k++ }
+                7, 8, 16, 19, 20 -> i += 2
+                15 -> i += 3
+                else -> throw GradleException("classe $nom illisible (tag $tag)")
+            }
+            k++
+        }
+        b[i + 1] = (b[i + 1].toInt() and 0xef).toByte()   // ACC_FINAL (0x0010) retiré
+        val cible = classesDefinalisees.get().file(chemin).asFile
+        cible.parentFile.mkdirs()
+        cible.writeBytes(b)
+    }
+}
 tasks.register<Test>("testsJoueur") {
+    dependsOn(definaliser)
     group = "verification"
     description = "Tests joueur (MockBukkit) : ce qu'un joueur basique fait et qui ne doit jamais rater"
     testClassesDirs = joueur.output.classesDirs
-    classpath = joueur.runtimeClasspath
+    classpath = files(classesDefinalisees) + joueur.runtimeClasspath
     useJUnitPlatform()
     ignoreFailures = true
     testLogging {
