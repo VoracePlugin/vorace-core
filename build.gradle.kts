@@ -93,3 +93,29 @@ publishing {
         }
     }
 }
+
+// ---- Tests « joueur » (couche 1 du testeur de Babel) : MockBukkit + JUnit, « gradle testsJoueur ».
+// Ce qu'un joueur basique fait et qui ne doit jamais rater. Un échec n'arrête pas la compilation : le bilan est lu à part.
+val joueur: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+configurations[joueur.implementationConfigurationName].extendsFrom(configurations.compileOnly.get())
+dependencies {
+    "joueurImplementation"("org.mockbukkit.mockbukkit:mockbukkit-v1.21:4.43.1")
+    "joueurImplementation"("org.junit.jupiter:junit-jupiter:5.11.4")
+    "joueurRuntimeOnly"("org.junit.platform:junit-platform-launcher:1.11.4")
+    "joueurImplementation"("org.xerial:sqlite-jdbc:3.46.1.3")
+}
+tasks.register<Test>("testsJoueur") {
+    group = "verification"
+    description = "Tests joueur (MockBukkit) : ce qu'un joueur basique fait et qui ne doit jamais rater"
+    testClassesDirs = joueur.output.classesDirs
+    classpath = joueur.runtimeClasspath
+    useJUnitPlatform()
+    ignoreFailures = true
+    testLogging {
+        events("passed", "failed", "skipped")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
