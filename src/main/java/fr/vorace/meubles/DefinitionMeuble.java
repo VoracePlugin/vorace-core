@@ -34,12 +34,13 @@ import java.util.Locale;
  * @param viseeBoite   boîte du modèle, en blocs, autour de la position de l'ItemDisplay : x1, y1, z1, x2, y2, z2
  * @param permission   permission pour casser ou poser ce meuble (null : tout le monde)
  * @param adopter      étiquette (scoreboard) des ItemDisplay du décor déjà posés à reprendre comme ce meuble, ou null
+ * @param adopterModele item_model du décor déjà posé (si ce n'est pas celui de l'objet), ou null
  */
 public record DefinitionMeuble(
     List<int[]> blocs, float largeur, float hauteur, List<Point> sieges, int directions,
     boolean sol, boolean mur, boolean plafond, int lumiere, float taille, Point decalage, float rotationModele,
     int luminosite, int stockage, String titreStockage, String sonPose, String sonCasse, boolean butin, List<String> commandes,
-    boolean visee, float[] viseeBoite, String permission, String adopter
+    boolean visee, float[] viseeBoite, String permission, String adopter, String adopterModele
 ) {
 
     public boolean autorise(org.bukkit.entity.Player p) { return permission == null || p == null || p.hasPermission(permission); }
@@ -121,7 +122,7 @@ public record DefinitionMeuble(
             luminosite, stockage, s.getString("titre-stockage"),
             s.getString("son-pose", "block.wood.place"), s.getString("son-casse", "block.wood.break"),
             s.getBoolean("butin", true), s.getStringList("commandes"),
-            visee, boite, s.getString("permission"), s.getString("adopter"));
+            visee, boite, s.getString("permission"), s.getString("adopter"), s.getString("adopter-modele"));
     }
 
     private static void ajouterBloc(String id, String texte, List<int[]> blocs, List<String> problemes) {
@@ -149,6 +150,6 @@ public record DefinitionMeuble(
         return sb + "|" + largeur + "|" + hauteur + "|" + sieges + "|" + directions + "|" + sol + mur + plafond + "|" + lumiere
             + "|" + taille + "|" + decalage + "|" + rotationModele + "|" + luminosite + "|" + stockage + "|" + titreStockage
             + "|" + sonPose + "|" + sonCasse + "|" + butin + "|" + commandes + "|" + visee + java.util.Arrays.toString(viseeBoite)
-            + "|" + permission + "|" + adopter;
+            + "|" + permission + "|" + adopter + "|" + adopterModele;
     }
 }

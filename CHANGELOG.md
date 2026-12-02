@@ -1,5 +1,10 @@
 # Journal des changements
 
+## 1.8.9
+
+- `adopter-modele: ns:nom` (meuble) : le modèle du décor déjà posé à adopter, quand l'objet en a un autre (le décor d'Orario
+  posé en `orario:x`, l'objet en main en `orario_main:x`, petit en main et dans l'inventaire).
+
 ## 1.8.8
 
 - Meubles « visée » comme des blocs du jeu :

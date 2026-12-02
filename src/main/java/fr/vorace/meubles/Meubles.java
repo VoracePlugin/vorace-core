@@ -632,7 +632,11 @@ public final class Meubles {
             if (d.meuble() != null && d.meuble().visee()) {
                 if (d.meuble().permission() == null) libre = true; else perms.add(d.meuble().permission());
             }
-            if (d.meuble() != null && d.meuble().adopter() != null && d.modelePack() != null) m.put(d.modelePack(), d);
+            if (d.meuble() != null && d.meuble().adopter() != null) {
+                // (1.8.9) le décor posé peut avoir un autre modèle que l'objet (orario:x posé, orario_main:x en main)
+                String cle = d.meuble().adopterModele() != null ? d.meuble().adopterModele() : d.modelePack();
+                if (cle != null) m.put(cle.toLowerCase(java.util.Locale.ROOT), d);
+            }
         }
         adoptables = m;
         viseeLibre = libre;
