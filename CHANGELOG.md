@@ -1,5 +1,16 @@
 # Journal des changements
 
+## 1.8.7
+
+- **Meubles « visée »** (`hitbox: {visee: true, boite: [x1, y1, z1, x2, y2, z2]}`) : ni entité de clic ni barrière ; un coup
+  porté en visant la boîte du modèle (à la taille et au décalage de l'ItemDisplay) casse le meuble, s'il est plus près que le
+  premier bloc plein. Fait pour le décor d'une ville (des dizaines de milliers d'objets) : aucune entité en plus, on marche à
+  travers comme avant.
+- **`modele-pack: ns:nom`** : un objet prend un modèle d'objet déjà présent dans un pack des sources (rien n'est généré).
+- **`adopter: <étiquette>`** (meuble) : les ItemDisplay déjà posés qui portent cette étiquette et ce modèle deviennent ce
+  meuble à leur chargement, sans changer d'apparence (taille, décalage gardés).
+- **`permission: <permission>`** (meuble) : seuls ceux qui l'ont posent et cassent ce meuble.
+
 
 ## 1.8.6
 

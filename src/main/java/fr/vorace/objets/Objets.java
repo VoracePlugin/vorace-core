@@ -110,6 +110,13 @@ public final class Objets {
             }
         }
         definitions = lues;
+        if (plugin.meubles() != null) {
+            plugin.meubles().preparerAdoption(lues.values());
+            // (1.8.7) le décor des morceaux déjà chargés devient meuble tout de suite (les autres, à leur chargement)
+            int n = 0;
+            for (org.bukkit.World w : org.bukkit.Bukkit.getWorlds()) n += plugin.meubles().adopter(w.getEntitiesByClass(org.bukkit.entity.ItemDisplay.class));
+            if (n > 0) plugin.getLogger().info(n + " objet(s) du décor devenu(s) meuble(s)");
+        }
         for (DefinitionObjet d : lues.values()) cmd(d);
         sauverCmd();
         attribuerNumerosBlocs(lues.values(), problemes);
@@ -123,6 +130,7 @@ public final class Objets {
         List<Visuel> visuels = new ArrayList<>();
         List<GenerateurBlocs.Apparence> blocs = new ArrayList<>();
         for (DefinitionObjet d : definitions.values()) {
+            if (d.modelePack() != null) continue;     // modèle déjà dans un pack : rien à générer
             Integer teinte = d.couleur() != null && d.materiau().startsWith("leather_") ? (0xFF000000 | d.couleur()) : null;
             Integer numero = d.bloc() == null ? null : numeroBloc(d.id());
             String parent = numero != null && d.texture() == null && d.modele() == null ? GenerateurPack.NS + ":block/" + d.id() : null;
@@ -232,7 +240,12 @@ public final class Objets {
         pdc.set(cleNom, PersistentDataType.STRING, FusionDescription.empreinte(nom == null ? "" : texte(nom)));
         pdc.set(cleDescription, PersistentDataType.STRING, FusionDescription.joindre(empreintesLignes));
 
-        if (d.aUnVisuel()) {
+        if (d.modelePack() != null) {
+            NamespacedKey k = NamespacedKey.fromString(d.modelePack());
+            if (k != null) {
+                try { meta.setItemModel(k); } catch (NoSuchMethodError | RuntimeException ignore) { }
+            }
+        } else if (d.aUnVisuel()) {
             FormatPack f = plugin.packs().format();
             if (f != null && f.majeur() >= 42 && appliquerItemModel(meta, d.id())) {
                 // composant item_model : rien d'autre à faire

@@ -151,6 +151,7 @@ public final class Meubles {
      */
     public boolean poser(Player p, ItemStack objet, DefinitionObjet d, Block clique, BlockFace face, EquipmentSlot main, boolean protections) {
         DefinitionMeuble m = d.meuble();
+        if (!m.autorise(p)) { refus(p, "Tu ne peux pas poser ce meuble."); return false; }
         Block origine;
         float yaw;
         if (face == BlockFace.UP || (clique.isReplaceable() && clique.getType() != Material.LIGHT)) {
@@ -282,6 +283,7 @@ public final class Meubles {
     public boolean rafraichir(ItemDisplay e) {
         DefinitionObjet d = definition(e);
         if (d == null || d.meuble() == null) return false;
+        if (d.meuble().visee()) return false;   // (1.8.7) décor : il garde son apparence (taille, décalage d'origine)
         String v = e.getPersistentDataContainer().get(cleVersion, PersistentDataType.STRING);
         if (Integer.toHexString(d.hashCode()).equals(v)) return false;
         appliquerVisuel(e, d);
@@ -308,6 +310,7 @@ public final class Meubles {
      */
     public boolean casser(Player p, ItemDisplay disp, boolean rendre) {
         DefinitionObjet d = definition(disp);
+        if (p != null && d != null && d.meuble() != null && !d.meuble().autorise(p)) return false;
         Block origine = origine(disp);
         if (p != null && origine != null) {
             BlockBreakEvent ev = new BlockBreakEvent(origine, p);
@@ -558,4 +561,92 @@ public final class Meubles {
     public int nombreSieges() { return sieges.size(); }
 
     public Collection<ItemDisplay> siegesActifs() { return sieges; }
+
+    // ------------------------------------------------------------------ (1.8.7) meubles « visée » : le décor
+
+    /**
+     * Le meuble « visée » que ce joueur vise, plus près que le premier bloc plein sur sa ligne de vue, ou null. Aucune entité
+     * de clic : la boîte du modèle (définition, à la taille et au décalage de l'ItemDisplay) est testée au moment du coup.
+     */
+    public ItemDisplay vise(Player p, double portee) {
+        Location oeil = p.getEyeLocation();
+        org.bukkit.util.Vector dir = oeil.getDirection();
+        double limite = portee;
+        var bloc = p.getWorld().rayTraceBlocks(oeil, dir, portee, org.bukkit.FluidCollisionMode.NEVER, true);
+        if (bloc != null && bloc.getHitBlock() != null && bloc.getHitBlock().getType() != Material.BARRIER) {
+            limite = bloc.getHitPosition().distance(oeil.toVector());
+        }
+        ItemDisplay meilleur = null;
+        double mieux = limite;
+        for (Entity e : p.getWorld().getNearbyEntities(oeil, portee + 2, portee + 2, portee + 2, x -> x instanceof ItemDisplay && id(x) != null)) {
+            ItemDisplay disp = (ItemDisplay) e;
+            DefinitionObjet d = definition(disp);
+            if (d == null || d.meuble() == null || !d.meuble().visee()) continue;
+            org.bukkit.util.BoundingBox b = boite(disp, d.meuble());
+            var r = b.rayTrace(oeil.toVector(), dir, mieux);
+            if (r == null) continue;
+            double dist = r.getHitPosition().distance(oeil.toVector());
+            if (dist < mieux) { mieux = dist; meilleur = disp; }
+        }
+        return meilleur;
+    }
+
+    /** La boîte d'un meuble « visée » dans le monde : boîte du modèle tournée au quart près, à la taille de l'ItemDisplay. */
+    org.bukkit.util.BoundingBox boite(ItemDisplay disp, DefinitionMeuble m) {
+        float[] b = m.viseeBoite();
+        Transformation t = disp.getTransformation();
+        float sx = t.getScale().x(), sy = t.getScale().y(), sz = t.getScale().z();
+        Vector3f tr = t.getTranslation();
+        // la boîte tourne avec le meuble : au quart de tour près (un décor tourné de 45° garde une boîte un peu large)
+        int q = Math.floorMod(Math.round(disp.getLocation().getYaw() / 90f), 4);
+        double x1 = b[0], z1 = b[2], x2 = b[3], z2 = b[5];
+        for (int i = 0; i < q; i++) {
+            double nx1 = -z2, nx2 = -z1, nz1 = x1, nz2 = x2;
+            x1 = nx1; x2 = nx2; z1 = nz1; z2 = nz2;
+        }
+        Location l = disp.getLocation();
+        return new org.bukkit.util.BoundingBox(
+            l.getX() + tr.x() + Math.min(x1, x2) * sx, l.getY() + tr.y() + b[1] * sy, l.getZ() + tr.z() + Math.min(z1, z2) * sz,
+            l.getX() + tr.x() + Math.max(x1, x2) * sx, l.getY() + tr.y() + b[4] * sy, l.getZ() + tr.z() + Math.max(z1, z2) * sz);
+    }
+
+    /** item_model du pack → meuble à « adopter » (étiquette + définition), refait à chaque chargement des objets. */
+    private Map<String, DefinitionObjet> adoptables = Map.of();
+    private int adoptes;
+
+    public void preparerAdoption(Collection<DefinitionObjet> defs) {
+        Map<String, DefinitionObjet> m = new HashMap<>();
+        for (DefinitionObjet d : defs) {
+            if (d.meuble() != null && d.meuble().adopter() != null && d.modelePack() != null) m.put(d.modelePack(), d);
+        }
+        adoptables = m;
+    }
+
+    /**
+     * Le décor déjà posé (ItemDisplay portant l'étiquette « adopter » et le modèle d'un meuble) devient ce meuble, sans
+     * changer d'apparence : il se casse et se repose comme les autres. Rend le nombre d'entités reprises.
+     */
+    public int adopter(Collection<? extends Entity> entites) {
+        if (adoptables.isEmpty()) return 0;
+        int n = 0;
+        for (Entity e : entites) {
+            if (!(e instanceof ItemDisplay disp) || id(disp) != null) continue;
+            ItemStack it = disp.getItemStack();
+            if (it == null || !it.hasItemMeta() || !it.getItemMeta().hasItemModel()) continue;
+            NamespacedKey k = it.getItemMeta().getItemModel();
+            DefinitionObjet d = k == null ? null : adoptables.get(k.toString());
+            if (d == null || !disp.getScoreboardTags().contains(d.meuble().adopter())) continue;
+            Location l = disp.getLocation();
+            PersistentDataContainer pdc = disp.getPersistentDataContainer();
+            pdc.set(cleMeuble, PersistentDataType.STRING, d.id());
+            pdc.set(cleBlocs, PersistentDataType.STRING, Geometrie.ecrireBlocs(List.of()));
+            pdc.set(cleOrigine, PersistentDataType.STRING, l.getBlockX() + "," + l.getBlockY() + "," + l.getBlockZ());
+            pdc.set(cleYaw, PersistentDataType.STRING, Float.toString(l.getYaw()));
+            n++;
+        }
+        adoptes += n;
+        return n;
+    }
+
+    public int adoptes() { return adoptes; }
 }

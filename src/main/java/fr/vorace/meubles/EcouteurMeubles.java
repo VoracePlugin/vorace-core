@@ -45,6 +45,24 @@ public final class EcouteurMeubles implements Listener {
         return avant != null && t - avant < 120;
     }
 
+    /**
+     * (1.8.7) Coup sur un meuble « visée » (le décor) : pas d'entité à frapper, on regarde ce que vise le joueur. Passe avant
+     * le reste : le bloc derrière le meuble n'est ni frappé ni cassé.
+     */
+    @EventHandler(priority = EventPriority.LOW)
+    public void coupVise(PlayerInteractEvent e) {
+        Action a = e.getAction();
+        if (a != Action.LEFT_CLICK_AIR && a != Action.LEFT_CLICK_BLOCK) return;
+        if (e.getHand() == EquipmentSlot.OFF_HAND) return;
+        Player p = e.getPlayer();
+        ItemDisplay m = meubles().vise(p, p.getGameMode() == org.bukkit.GameMode.CREATIVE ? 5.0 : 4.5);
+        if (m == null) return;
+        DefinitionObjet d = meubles().definition(m);
+        if (d == null || d.meuble() == null || !d.meuble().autorise(p)) return;
+        e.setCancelled(true);
+        if (!dejaFait(p)) meubles().casser(p, m, true);
+    }
+
     @EventHandler(priority = EventPriority.NORMAL)
     public void clic(PlayerInteractEvent e) {
         Block b = e.getClickedBlock();
@@ -128,6 +146,7 @@ public final class EcouteurMeubles implements Listener {
 
     @EventHandler
     public void chargement(EntitiesLoadEvent e) {
+        meubles().adopter(e.getEntities());
         for (Entity x : e.getEntities()) {
             if (x instanceof ItemDisplay d && meubles().id(d) != null) meubles().rafraichir(d);
         }

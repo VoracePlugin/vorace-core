@@ -29,12 +29,20 @@ import java.util.Locale;
  * @param sonCasse     son joué au cassage
  * @param butin        rend l'objet quand on casse le meuble (hors créatif)
  * @param commandes    commandes exécutées au clic droit sur le meuble
+ * @param visee        (1.8.7) hitbox « visée » : aucune entité ni barrière ; un coup porté en visant la boîte du modèle
+ *                     le casse (meubles par dizaines de milliers : le décor d'une ville)
+ * @param viseeBoite   boîte du modèle, en blocs, autour de la position de l'ItemDisplay : x1, y1, z1, x2, y2, z2
+ * @param permission   permission pour casser ou poser ce meuble (null : tout le monde)
+ * @param adopter      étiquette (scoreboard) des ItemDisplay du décor déjà posés à reprendre comme ce meuble, ou null
  */
 public record DefinitionMeuble(
     List<int[]> blocs, float largeur, float hauteur, List<Point> sieges, int directions,
     boolean sol, boolean mur, boolean plafond, int lumiere, float taille, Point decalage, float rotationModele,
-    int luminosite, int stockage, String titreStockage, String sonPose, String sonCasse, boolean butin, List<String> commandes
+    int luminosite, int stockage, String titreStockage, String sonPose, String sonCasse, boolean butin, List<String> commandes,
+    boolean visee, float[] viseeBoite, String permission, String adopter
 ) {
+
+    public boolean autorise(org.bukkit.entity.Player p) { return permission == null || p == null || p.hasPermission(permission); }
 
     public boolean aHitboxBlocs() { return !blocs.isEmpty(); }
     public boolean aHitboxEntite() { return largeur > 0 && hauteur > 0; }
@@ -44,7 +52,15 @@ public record DefinitionMeuble(
         List<int[]> blocs = new ArrayList<>();
         float largeur = 0, hauteur = 0;
         Object hb = s.get("hitbox");
-        if (hb instanceof ConfigurationSection h) {
+        boolean visee = false;
+        float[] boite = null;
+        if (hb instanceof ConfigurationSection h && h.getBoolean("visee", false)) {
+            // hitbox: { visee: true, boite: [x1, y1, z1, x2, y2, z2] } -> ni entité ni barrière
+            visee = true;
+            List<Double> b = h.getDoubleList("boite");
+            boite = b.size() == 6 ? new float[] {b.get(0).floatValue(), b.get(1).floatValue(), b.get(2).floatValue(),
+                b.get(3).floatValue(), b.get(4).floatValue(), b.get(5).floatValue()} : new float[] {-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f};
+        } else if (hb instanceof ConfigurationSection h) {
             // hitbox: { largeur: 1, hauteur: 1 } -> entité non solide
             largeur = (float) h.getDouble("largeur", 1);
             hauteur = (float) h.getDouble("hauteur", 1);
@@ -102,7 +118,8 @@ public record DefinitionMeuble(
             (float) Math.max(0.01, s.getDouble("taille", 1.0)), decalage, (float) s.getDouble("rotation-modele", 0),
             luminosite, stockage, s.getString("titre-stockage"),
             s.getString("son-pose", "block.wood.place"), s.getString("son-casse", "block.wood.break"),
-            s.getBoolean("butin", true), s.getStringList("commandes"));
+            s.getBoolean("butin", true), s.getStringList("commandes"),
+            visee, boite, s.getString("permission"), s.getString("adopter"));
     }
 
     private static void ajouterBloc(String id, String texte, List<int[]> blocs, List<String> problemes) {
@@ -129,6 +146,7 @@ public record DefinitionMeuble(
         for (int[] b : blocs) sb.append(b[0]).append(',').append(b[1]).append(',').append(b[2]).append(';');
         return sb + "|" + largeur + "|" + hauteur + "|" + sieges + "|" + directions + "|" + sol + mur + plafond + "|" + lumiere
             + "|" + taille + "|" + decalage + "|" + rotationModele + "|" + luminosite + "|" + stockage + "|" + titreStockage
-            + "|" + sonPose + "|" + sonCasse + "|" + butin + "|" + commandes;
+            + "|" + sonPose + "|" + sonCasse + "|" + butin + "|" + commandes + "|" + visee + java.util.Arrays.toString(viseeBoite)
+            + "|" + permission + "|" + adopter;
     }
 }
