@@ -64,6 +64,12 @@ public final class EcouteurMeubles implements Listener {
         if (!dejaFait(p)) meubles().casser(p, m, true);
     }
 
+    /** (1.8.7) Molette sur un meuble du décor : l'objet passe dans la main, comme un bloc du jeu. */
+    @EventHandler(priority = EventPriority.LOW)
+    public void prendre(io.papermc.paper.event.player.PlayerPickItemEvent e) {
+        if (meubles().prendre(e.getPlayer())) e.setCancelled(true);
+    }
+
     @EventHandler(priority = EventPriority.NORMAL)
     public void clic(PlayerInteractEvent e) {
         Block b = e.getClickedBlock();

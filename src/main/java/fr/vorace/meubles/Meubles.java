@@ -647,7 +647,16 @@ public final class Meubles {
         if (adoptables.isEmpty()) return 0;
         int n = 0;
         for (Entity e : entites) {
-            if (!(e instanceof ItemDisplay disp) || id(disp) != null) continue;
+            if (!(e instanceof ItemDisplay disp)) continue;
+            if (id(disp) != null) {
+                if (disp.isGlowing() && !surlignes.containsValue(disp) && adoptables.containsValue(definition(disp))) disp.setGlowing(false);
+                // (1.8.7) décor adopté avant que son meuble ait des blocs : ses barrières sont posées une fois
+                if (!disp.getPersistentDataContainer().has(cleSolide, PersistentDataType.BYTE)) {
+                    DefinitionObjet dd = definition(disp);
+                    if (dd != null && dd.meuble() != null && dd.meuble().visee() && dd.meuble().adopter() != null) solidifier(disp, dd.meuble());
+                }
+                continue;
+            }
             ItemStack it = disp.getItemStack();
             if (it == null || !it.hasItemMeta() || !it.getItemMeta().hasItemModel()) continue;
             NamespacedKey k = it.getItemMeta().getItemModel();
@@ -659,6 +668,7 @@ public final class Meubles {
             pdc.set(cleBlocs, PersistentDataType.STRING, Geometrie.ecrireBlocs(List.of()));
             pdc.set(cleOrigine, PersistentDataType.STRING, l.getBlockX() + "," + l.getBlockY() + "," + l.getBlockZ());
             pdc.set(cleYaw, PersistentDataType.STRING, Float.toString(l.getYaw()));
+            solidifier(disp, d.meuble());
             n++;
         }
         adoptes += n;
@@ -666,4 +676,85 @@ public final class Meubles {
     }
 
     public int adoptes() { return adoptes; }
+
+    final NamespacedKey cleSolide = new NamespacedKey("vorace", "meuble-solide");
+
+    /** Les barrières d'un décor adopté (là où il n'y a que de l'air : rien dans la map n'est remplacé). */
+    private void solidifier(ItemDisplay disp, DefinitionMeuble m) {
+        PersistentDataContainer pdc = disp.getPersistentDataContainer();
+        pdc.set(cleSolide, PersistentDataType.BYTE, (byte) 1);
+        if (m.blocs().isEmpty()) return;
+        Block o = origine(disp);
+        if (o == null) return;
+        int q = Geometrie.quarts(yaw(disp));
+        List<int[]> poses = new ArrayList<>();
+        for (int[] b : m.blocs()) {
+            int[] r = Geometrie.tournerBloc(b, q);
+            Block x = o.getRelative(r[0], r[1], r[2]);
+            if (!x.getType().isAir()) continue;
+            x.setType(Material.BARRIER, false);
+            poses.add(new int[]{x.getX(), x.getY(), x.getZ()});
+        }
+        pdc.set(cleBlocs, PersistentDataType.STRING, Geometrie.ecrireBlocs(poses));
+    }
+
+    // ------------------------------------------------------------------ (1.8.7) contour du meuble visé, prise avec la molette
+
+    private final Map<UUID, ItemDisplay> surlignes = new HashMap<>();
+
+    /** Le meuble « visée » que chaque joueur qui peut le casser vise brille (contour), comme le contour d'un bloc. */
+    public void surligner() {
+        if (adoptables.isEmpty() && !viseeLibre && permissionsVisee.isEmpty()) return;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            ItemDisplay vise = peutViser(p) && p.getGameMode() != GameMode.SPECTATOR
+                ? vise(p, p.getGameMode() == GameMode.CREATIVE ? 5.0 : 4.5) : null;
+            ItemDisplay avant = vise == null ? surlignes.remove(p.getUniqueId()) : surlignes.put(p.getUniqueId(), vise);
+            if (vise != null && !vise.isGlowing()) vise.setGlowing(true);
+            if (avant != null && avant != vise) eteindre(avant);
+        }
+        surlignes.values().removeIf(d -> !d.isValid());
+    }
+
+    /** À l'arrêt : plus rien ne brille (le contour serait sauvegardé avec l'entité). */
+    public void eteindreTout() {
+        for (ItemDisplay d : surlignes.values()) if (d.isValid()) d.setGlowing(false);
+        surlignes.clear();
+    }
+
+    private void eteindre(ItemDisplay d) {
+        if (!surlignes.containsValue(d) && d.isValid()) d.setGlowing(false);
+    }
+
+    /**
+     * Molette (prendre le bloc) sur un meuble « visée » : comme pour un bloc du jeu, l'objet passe dans la main ; en créatif,
+     * il est créé s'il n'est pas dans l'inventaire. Vrai si c'était un meuble.
+     */
+    public boolean prendre(Player p) {
+        if (!peutViser(p)) return false;
+        ItemDisplay m = vise(p, p.getGameMode() == GameMode.CREATIVE ? 5.0 : 4.5);
+        if (m == null) return false;
+        DefinitionObjet d = definition(m);
+        if (d == null) return false;
+        var inv = p.getInventory();
+        int ici = -1;
+        for (int i = 0; i < 36; i++) {
+            ItemStack it = inv.getItem(i);
+            if (it != null && d.id().equals(plugin.objets().id(it))) { ici = i; break; }
+        }
+        int main = inv.getHeldItemSlot();
+        if (ici >= 0 && ici < 9) {
+            inv.setHeldItemSlot(ici);
+        } else if (ici >= 9) {
+            ItemStack tenu = inv.getItem(main);
+            inv.setItem(main, inv.getItem(ici));
+            inv.setItem(ici, tenu);
+        } else if (p.getGameMode() == GameMode.CREATIVE) {
+            int vide = -1;
+            for (int i = 0; i < 9; i++) { ItemStack it = inv.getItem(i); if (it == null || it.getType().isAir()) { vide = i; break; } }
+            if (vide < 0) vide = main;
+            inv.setItem(vide, plugin.objets().fabriquer(d, 1));
+            inv.setHeldItemSlot(vide);
+        }
+        return true;
+    }
 }

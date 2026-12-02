@@ -1,5 +1,13 @@
 # Journal des changements
 
+## 1.8.8
+
+- Meubles « visée » comme des blocs du jeu :
+  - **collision** : `blocs: [...]` dans leur hitbox pose des barrières (aussi sur le décor adopté, seulement là où il y a
+    de l'air) ;
+  - **contour** : le meuble visé brille pour qui peut le casser ;
+  - **molette** (prendre le bloc) : l'objet du meuble passe dans la main ; en créatif, il est créé s'il manque.
+
 ## 1.8.7
 
 - **Meubles « visée »** (`hitbox: {visee: true, boite: [x1, y1, z1, x2, y2, z2]}`) : ni entité de clic ni barrière ; un coup

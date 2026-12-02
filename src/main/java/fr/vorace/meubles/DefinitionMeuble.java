@@ -60,6 +60,8 @@ public record DefinitionMeuble(
             List<Double> b = h.getDoubleList("boite");
             boite = b.size() == 6 ? new float[] {b.get(0).floatValue(), b.get(1).floatValue(), b.get(2).floatValue(),
                 b.get(3).floatValue(), b.get(4).floatValue(), b.get(5).floatValue()} : new float[] {-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f};
+            // blocs: [...] : en plus, des barrières (collision, contour quand on le vise), comme un meuble ordinaire
+            for (String x : h.getStringList("blocs")) ajouterBloc(id, x, blocs, problemes);
         } else if (hb instanceof ConfigurationSection h) {
             // hitbox: { largeur: 1, hauteur: 1 } -> entité non solide
             largeur = (float) h.getDouble("largeur", 1);

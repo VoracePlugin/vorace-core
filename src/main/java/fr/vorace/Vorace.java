@@ -140,6 +140,8 @@ public final class Vorace extends JavaPlugin {
         try {
             meubles = new Meubles(this);
             Bukkit.getPluginManager().registerEvents(new EcouteurMeubles(this), this);
+            // (1.8.7) contour du meuble du décor visé
+            Bukkit.getScheduler().runTaskTimer(this, () -> { if (meubles != null) meubles.surligner(); }, 40L, 2L);
             Bukkit.getScheduler().runTaskTimer(this, meubles::nettoyerSieges, 100L, 100L);
         } catch (Throwable t) {
             getLogger().log(java.util.logging.Level.SEVERE, "Impossible d'activer les meubles", t);
@@ -222,6 +224,7 @@ public final class Vorace extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (meubles != null) meubles.eteindreTout();
         if (surveillance != null) surveillance.arreter();
         if (paquets != null) {
             try { paquets.arreter(); } catch (Throwable t) { getLogger().warning("Arrêt de la couche paquets : " + t); }
