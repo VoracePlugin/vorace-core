@@ -144,9 +144,8 @@ val definaliser by tasks.registering {
         classes[chemin] = dossiersMain.files.map { File(it, chemin) }.first { it.exists() }.readBytes()
         // Vorace (vorace-item, vorace-mob en dépendent) : sa classe principale aussi, prise dans son jar
         for (jar in classpathCompile.get().files.filter { it.name.endsWith(".jar") }) {
-            java.util.zip.ZipFile(jar).use { z ->
-                z.getEntry("fr/vorace/Vorace.class")?.let { e -> classes["fr/vorace/Vorace.class"] = z.getInputStream(e).readBytes() }
-            }
+            zipTree(jar).matching { include("fr/vorace/Vorace.class") }.files.firstOrNull()
+                ?.let { classes["fr/vorace/Vorace.class"] = it.readBytes() }
         }
         for ((c, octets) in classes) {
             val cible = classesDefinalisees.get().file(c).asFile
