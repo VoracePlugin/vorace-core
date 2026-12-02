@@ -18,6 +18,9 @@ commands:
     aliases: [emoji]
     permission: vorace.emojis
 permissions:
+  vorace.decor:
+    description: Casser et poser les meubles du décor (permission « vorace.decor » de leurs objets)
+    default: op
   vorace.admin:
     description: Toutes les commandes de Vorace
     default: op

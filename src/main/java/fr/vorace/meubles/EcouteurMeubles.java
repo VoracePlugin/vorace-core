@@ -55,6 +55,7 @@ public final class EcouteurMeubles implements Listener {
         if (a != Action.LEFT_CLICK_AIR && a != Action.LEFT_CLICK_BLOCK) return;
         if (e.getHand() == EquipmentSlot.OFF_HAND) return;
         Player p = e.getPlayer();
+        if (!meubles().peutViser(p)) return;            // un joueur qui ne peut casser aucun décor : pas de calcul à chaque coup
         ItemDisplay m = meubles().vise(p, p.getGameMode() == org.bukkit.GameMode.CREATIVE ? 5.0 : 4.5);
         if (m == null) return;
         DefinitionObjet d = meubles().definition(m);

@@ -614,12 +614,29 @@ public final class Meubles {
     private Map<String, DefinitionObjet> adoptables = Map.of();
     private int adoptes;
 
+    private boolean viseeLibre;
+    private Set<String> permissionsVisee = Set.of();
+
+    /** Ce joueur peut-il casser au moins un meuble « visée » ? */
+    public boolean peutViser(Player p) {
+        if (viseeLibre) return true;
+        for (String perm : permissionsVisee) if (p.hasPermission(perm)) return true;
+        return false;
+    }
+
     public void preparerAdoption(Collection<DefinitionObjet> defs) {
         Map<String, DefinitionObjet> m = new HashMap<>();
+        boolean libre = false;
+        Set<String> perms = new HashSet<>();
         for (DefinitionObjet d : defs) {
+            if (d.meuble() != null && d.meuble().visee()) {
+                if (d.meuble().permission() == null) libre = true; else perms.add(d.meuble().permission());
+            }
             if (d.meuble() != null && d.meuble().adopter() != null && d.modelePack() != null) m.put(d.modelePack(), d);
         }
         adoptables = m;
+        viseeLibre = libre;
+        permissionsVisee = perms;
     }
 
     /**
