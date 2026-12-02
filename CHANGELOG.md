@@ -1,5 +1,14 @@
 # Journal des changements
 
+## 1.9.0
+
+- **Première personne sans les mouvements** (`pantin.premiere-personne-sans-mouvements`, vrai par défaut, vue « pantin ») :
+  à la première personne, ses bras et ce qu'il tient ne font plus la marche, la course, l'accroupi ni le saut ; en F5 et
+  chez les autres, le pantin les fait toujours. Une seconde copie de ses bras, posée sur l'animation de repos (avec les
+  gestes : objet tenu, coups par-dessus), porte une nouvelle marque (2, 1, 2) que le shader du pack efface hors de la
+  première personne ; sa copie habituelle est alors marquée en entier (effacée à la première personne, entière en F5).
+  Pendant une compétence, rien ne change : c'est sa copie habituelle qui joue le coup.
+
 ## 1.8.9
 
 - `adopter-modele: ns:nom` (meuble) : le modèle du décor déjà posé à adopter, quand l'objet en a un autre (le décor d'Orario

@@ -25,20 +25,39 @@ public final class MarqueSoi {
     private MarqueSoi() {}
 
     static final int BITS = 0x030303, MARQUE = 0x010201;
+    /**
+     * Marque « loin » (2, 1, 2) : effacée par le shader <em>hors</em> de la première personne (à plus de 1,75 bloc de la
+     * caméra). Elle porte la copie « première personne » de ses bras, posée sans les mouvements (marche, course, accroupi,
+     * saut) : à la première personne on ne se voit ni baisser ni balancer les bras ; en F5 et chez les autres, si.
+     */
+    static final int MARQUE_LOIN = 0x020102;
 
     /** Couleur marquée (bras de sa propre copie). */
     static int marquer(int rgb) {
         return (rgb & 0xFFFFFF & ~BITS) | MARQUE;
     }
 
+    static int marquerLoin(int rgb) {
+        return (rgb & 0xFFFFFF & ~BITS) | MARQUE_LOIN;
+    }
+
     /** Couleur qui ne porte pas la marque par hasard (skin, cuir des pantins vus par les autres). */
     public static int eviter(int rgb) {
         rgb &= 0xFFFFFF;
-        return (rgb & BITS) == MARQUE ? rgb ^ 0x000001 : rgb;
+        return (rgb & BITS) == MARQUE || (rgb & BITS) == MARQUE_LOIN ? rgb ^ 0x000001 : rgb;
     }
 
     /** Copie marquée d'un objet du pantin : toutes ses teintes, celle du cuir comprise (blanc marqué par défaut). */
     static ItemStack marquer(ItemStack o) {
+        return marquer(o, false);
+    }
+
+    /** Copie marquée « loin » (copie première personne) : effacée en F5, visible à la première personne seulement. */
+    static ItemStack marquerLoin(ItemStack o) {
+        return marquer(o, true);
+    }
+
+    private static ItemStack marquer(ItemStack o, boolean loin) {
         if (o == null) return null;
         ItemStack c = o.clone();
         ItemMeta meta = c.getItemMeta();
@@ -46,11 +65,11 @@ public final class MarqueSoi {
         CustomModelDataComponent cmd = meta.getCustomModelDataComponent();
         List<Color> avant = cmd.getColors();
         List<Color> apres = new ArrayList<>(Math.max(1, avant.size()));
-        for (Color col : avant) apres.add(Color.fromRGB(marquer(col.asRGB())));
-        if (apres.isEmpty()) apres.add(Color.fromRGB(marquer(0xFFFFFF)));
+        for (Color col : avant) apres.add(Color.fromRGB(loin ? marquerLoin(col.asRGB()) : marquer(col.asRGB())));
+        if (apres.isEmpty()) apres.add(Color.fromRGB(loin ? marquerLoin(0xFFFFFF) : marquer(0xFFFFFF)));
         cmd.setColors(apres);
         meta.setCustomModelDataComponent(cmd);
-        if (meta instanceof LeatherArmorMeta cuir) cuir.setColor(Color.fromRGB(marquer(cuir.getColor().asRGB())));
+        if (meta instanceof LeatherArmorMeta cuir) cuir.setColor(Color.fromRGB(loin ? marquerLoin(cuir.getColor().asRGB()) : marquer(cuir.getColor().asRGB())));
         c.setItemMeta(meta);
         return c;
     }
