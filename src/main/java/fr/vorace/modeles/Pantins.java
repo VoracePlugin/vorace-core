@@ -467,16 +467,11 @@ public final class Pantins implements Listener {
     }
 
     /**
-     * Vue à la première personne des pantins permanents. « pantin » (comme le mod First-person Model) : le pantin tient
-     * l'objet, la main du jeu est cachée, à la première personne comme en F5. « main-du-jeu » : la main du jeu tient
-     * l'objet, les bras de sa copie sont effacés près de la caméra et sa copie ne tient rien hors compétence. Sans les
-     * objets cachés par paquets (ObjetsCaches), seule la seconde est possible.
+     * Vue à la première personne des pantins permanents : depuis le 3 déc., toujours « main-du-jeu ». Le joueur ne voit plus
+     * son pantin à la première personne (sa copie est effacée en entier par le shader du pack) : la main du jeu tient l'objet.
      */
     private boolean lireVue() {
-        if (caches == null || !caches.actif() || !plugin.getConfig().getBoolean("pantin.cacher-joueur", true)
-            || !plugin.getConfig().getBoolean("pantin.cacher-objets-soi", true)) return true;
-        String v = vueForcee != null ? vueForcee : plugin.getConfig().getString("pantin.permanent.premiere-personne", VUE_PANTIN);
-        return VUE_MAIN_DU_JEU.equalsIgnoreCase(v);
+        return true;
     }
 
     /** La main du jeu tient-elle l'objet à la première personne (vue « main-du-jeu ») ? Lu par les pantins à chaque image. */

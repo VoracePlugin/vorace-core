@@ -371,4 +371,13 @@ public final class VoraceAPI {
     public static boolean apparition(String modele, org.bukkit.Location ou, float yaw, String animation, float taille) {
         return plugin != null && plugin.modeles() != null && plugin.modeles().apparition(modele, ou, yaw, animation, taille) != null;
     }
+
+    /**
+     * Éclat d'impact en 3D (traits blancs, petits carrés, éclair) là où {@code source} touche {@code cible}, comme quand un
+     * joueur frappe un mob (Vorace le fait déjà seul pour les dégâts dont l'auteur est un joueur). {@code garde} : l'éclat
+     * plus grand d'un coup paré. Pour un plugin qui montre un coup sans dégâts du jeu. Faux si coupé (modeles.eclat-impact).
+     */
+    public static boolean eclat(Entity cible, Entity source, boolean garde) {
+        return plugin != null && plugin.modeles() != null && plugin.modeles().eclat(cible, source, garde);
+    }
 }

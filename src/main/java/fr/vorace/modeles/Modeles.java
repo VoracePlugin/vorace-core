@@ -72,6 +72,8 @@ public final class Modeles {
     /** Pantin d'un joueur : dernière pose gardée, puis retour à la pose du joueur du jeu avant l'échange (tics). */
     private int pauseFinTics = 2, sortieTics = 5;
     private boolean teinteDegats = true, suiviTete = true, effetsActifs = true;
+    /** Touche : tics d'éclair blanc (shader du pack) et d'arrêt sur l'impact (modeles.eclair-tics, modeles.arret-tics). */
+    private int eclairTics = 2, arretTics = 2;
     /** Pantin des joueurs : rotation (degrés) et décalage vertical (blocs) des têtes de joueur qui portent le skin. */
     private float peauRotationY = 0f, peauDecalageY = 0.25f;
     /** Pantin monté sur le joueur (passagers) : il suit le joueur sans aucun retard, même pour lui-même. */
@@ -85,24 +87,12 @@ public final class Modeles {
      * voient toujours la tête du pantin.
      */
     private boolean pantinCacherTete = false;
-    /**
-     * Copie du pantin pour son propre joueur, reculée de quelques pixels (comme le mod « First Person Model ») : à la
-     * première personne il voit ses bras et ses poings partir devant lui, sans avoir les épaules dans la caméra. Les autres
-     * voient le pantin à sa vraie place. 0 : pas de copie.
-     */
-    private float pantinRecul = 4f;
-    /**
-     * Recul de plus (pixels) quand il regarde par terre, pantin permanent seulement. Les yeux du jeu sont 3 pixels au-dessus
-     * du haut du torse : en regardant en bas, le torse et les épaules remplissaient l'écran. Le corps recule donc à mesure
-     * que le regard descend : il voit son ventre en bas de l'écran et ses pieds, comme quand on se regarde les pieds.
-     */
-    private float pantinReculBas = 5f;
     /** Taille du pantin d'un joueur : le jeu dessine ses joueurs à 0,9375 (30 pixels de haut, 1,875 bloc), pas à 1 (2 blocs). */
     private float pantinTaille = 0.9375f;
     /** Part de l'écart au regard que le corps du pantin rattrape à chaque tic en marche (1 : toujours face au regard), et écart maximal tête-corps. */
     private float pantinCorpsSuit = 0.3f, pantinTeteMax = 50f;
     /** Pendant une compétence, la tête du pantin suit le regard (pantin.tete-vivante) et ses jambes marchent quand le joueur avance (pantin.jambes-vivantes). */
-    private boolean pantinTeteVivante = true, pantinJambesVivantes = true, pantinCasqueSoi = false;
+    private boolean pantinTeteVivante = true, pantinJambesVivantes = true;
     /** Mouvements réduits aux jambes et compétences qui déplacent tout le corps, calculés une fois par animation. */
     private final Map<String, Animation> jambesCache = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, Boolean> corpsEntierCache = new java.util.concurrent.ConcurrentHashMap<>();
@@ -114,20 +104,6 @@ public final class Modeles {
     private int pantinFoule = 8;
     /** En marche, le corps se tourne vers là où il va (comme le jeu) ; faux : vers là où il regarde. */
     private boolean pantinCorpsVersMouvement = true;
-    /**
-     * Essai : la copie pour soi tourne avec la caméra du joueur, à chaque image, sans attendre le serveur (affichages en
-     * « billboard » vertical) ; plus de retard du corps quand on tourne vite. Le serveur envoie alors ses poses sans
-     * orientation (repère du décalage, en degrés). En vue F5 de face, la caméra est retournée : la copie aussi.
-     */
-    private boolean billboardSoi;
-    private float billboardYaw;
-    /**
-     * Retour du 2 déc. : « à la première personne, on ne doit pas se voir baisser (shift) ni bouger avec les déplacements ;
-     * en F5 et chez les autres, si ». Vue « pantin » : une seconde copie de ses bras et de ce qu'il tient, posée sans les
-     * mouvements, que le shader ne montre qu'à la première personne (MarqueSoi.MARQUE_LOIN) ; la copie habituelle, elle,
-     * est alors effacée en entier à la première personne (hors compétence) et reste entière en F5.
-     */
-    private boolean fpSansMouvements = true;
     /** Caméra de cinéma en montant le joueur sur un support (barre d'objets gardée, moins fluide) au lieu du mode spectateur. */
     private boolean cameraMonture;
     /** Caméra de cinéma pour les animations qui ont un os « camera » animé (ultimes). */
@@ -770,6 +746,36 @@ public final class Modeles {
         return i;
     }
 
+    /** Éclats d'impact livrés avec Vorace (exemples/modeles), voir modeles.eclat-impact. */
+    public static final String ECLAT_TOUCHE = "vorace_impact", ECLAT_GARDE = "vorace_garde";
+
+    /**
+     * Éclat en 3D (traits blancs, petits carrés, éclair au centre) là où {@code source} touche {@code cible} : sur le bord
+     * de la boîte de la cible tourné vers la source, à hauteur de ses yeux (bornée à la boîte), face à elle. {@code garde} :
+     * l'éclat plus grand d'un coup paré, devant la cible. Rien si modeles.eclat-impact est coupé ou si le modèle manque.
+     */
+    public boolean eclat(org.bukkit.entity.Entity cible, org.bukkit.entity.Entity source, boolean garde) {
+        if (cible == null || !plugin.getConfig().getBoolean("modeles.eclat-impact", true)) return false;
+        org.bukkit.util.BoundingBox b = cible.getBoundingBox();
+        org.bukkit.util.Vector centre = b.getCenter();
+        org.bukkit.util.Vector vers;
+        double hauteur = centre.getY();
+        if (source != null && source.getWorld().equals(cible.getWorld())) {
+            Location oeil = source instanceof org.bukkit.entity.LivingEntity v ? v.getEyeLocation() : source.getLocation();
+            vers = oeil.toVector().subtract(centre).setY(0);
+            hauteur = Math.max(b.getMinY() + 0.3, Math.min(b.getMaxY() - 0.2, oeil.getY() - 0.35));
+        } else {
+            vers = cible.getLocation().getDirection().setY(0);
+        }
+        if (vers.lengthSquared() < 1e-6) vers = new org.bukkit.util.Vector(0, 0, 1);
+        vers.normalize();
+        double demi = Math.max(0.2, Math.min(b.getWidthX(), b.getWidthZ()) / 2);
+        Location ou = new Location(cible.getWorld(), centre.getX(), hauteur, centre.getZ()).add(vers.clone().multiply(garde ? demi + 0.45 : demi * 0.9));
+        // l'avant du modèle (-z) regarde la source : lacet de la direction cible -> source
+        float lacet = (float) Math.toDegrees(Math.atan2(-vers.getX(), vers.getZ()));
+        return apparition(garde ? ECLAT_GARDE : ECLAT_TOUCHE, ou, lacet, garde ? "garde" : "touche", 1f) != null;
+    }
+
     /**
      * Donne aux prochaines apparitions du pantin de ce joueur un point à atteindre (le torse de sa cible) : un sort dessiné
      * pour une cible à deux blocs vole alors jusqu'à ce point, à n'importe quelle distance et hauteur (voir {@link Visee}).
@@ -908,6 +914,8 @@ public final class Modeles {
             distance = Math.max(0, plugin.getConfig().getInt("modeles.distance-affichage", 48));
             fonduTics = (int) Math.round(Math.max(0, Math.min(2, plugin.getConfig().getDouble("modeles.fondu-secondes", 0.2))) * 20);
             teinteDegats = plugin.getConfig().getBoolean("modeles.teinte-degats", true);
+            eclairTics = Math.max(0, Math.min(10, plugin.getConfig().getInt("modeles.eclair-tics", 2)));
+            arretTics = Math.max(0, Math.min(10, plugin.getConfig().getInt("modeles.arret-tics", 2)));
             suiviTete = plugin.getConfig().getBoolean("modeles.suivi-tete", true);
             effetsActifs = plugin.getConfig().getBoolean("modeles.effets", true);
             peauRotationY = (float) plugin.getConfig().getDouble("pantin.correction.rotation-y", 0);
@@ -916,8 +924,6 @@ public final class Modeles {
             pauseFinTics = (int) Math.round(Math.max(0, Math.min(1, plugin.getConfig().getDouble("pantin.pause-fin-secondes", 0.1))) * 20);
             sortieTics = (int) Math.round(Math.max(0, Math.min(1, plugin.getConfig().getDouble("pantin.retour-secondes", 0.25))) * 20);
             pantinCacherTete = plugin.getConfig().getBoolean("pantin.cacher-sa-tete", false);
-            pantinRecul = (float) Math.max(0, Math.min(12, plugin.getConfig().getDouble("pantin.recul-pour-soi", 4)));
-            pantinReculBas = (float) Math.max(0, Math.min(12, plugin.getConfig().getDouble("pantin.recul-regard-bas", 5)));
             pantinCorpsVersMouvement = plugin.getConfig().getBoolean("pantin.corps-vers-le-mouvement", true);
             economieImages = plugin.getConfig().getBoolean("modeles.economie-images", true);
             armuresFondues = plugin.getConfig().getBoolean("pantin.armures-fondues", true);
@@ -927,12 +933,8 @@ public final class Modeles {
             pantinTeteMax = (float) Math.max(0, Math.min(75, plugin.getConfig().getDouble("pantin.tete-max", 50)));
             pantinTeteVivante = plugin.getConfig().getBoolean("pantin.tete-vivante", true);
             pantinJambesVivantes = plugin.getConfig().getBoolean("pantin.jambes-vivantes", true);
-            pantinCasqueSoi = plugin.getConfig().getBoolean("pantin.casque-pour-soi", false);
             jambesCache.clear();
             corpsEntierCache.clear();
-            billboardSoi = plugin.getConfig().getBoolean("pantin.soi-tourne-avec-la-camera", false);
-            fpSansMouvements = plugin.getConfig().getBoolean("pantin.premiere-personne-sans-mouvements", true);
-            billboardYaw = (float) plugin.getConfig().getDouble("pantin.soi-tourne-avec-la-camera-decalage", 0);
             cameraCinema = plugin.getConfig().getBoolean("pantin.camera-ultimes", true);
             cameraMonture = "monture".equalsIgnoreCase(plugin.getConfig().getString("pantin.camera-mode", "spectateur"));
         } catch (Throwable t) {
@@ -1038,6 +1040,9 @@ public final class Modeles {
         boolean lointain;
         double distanceJoueur = -1;
         private long finTeinte = -1;
+        /** Fin de l'éclair blanc d'une touche (puis la teinte rouge) et de l'arrêt sur l'impact ; -1 : aucun. */
+        private long finEclair = -1, finArret = -1;
+        private ItemStack[] eclairs;
         private Pose[] dernieresPoses;
         /** Regard imposé par l'API (degrés, par rapport au corps) ; NaN = celui du mob. */
         private float regardYaw = Float.NaN, regardPitch = Float.NaN;
@@ -1181,8 +1186,6 @@ public final class Modeles {
             for (ItemDisplay d : armures) if (d != null && d.isValid()) l.add(d);
             for (ItemDisplay d : partiesSoi) if (d != null && d.isValid()) l.add(d);
             for (ItemDisplay d : armuresSoi) if (d != null && d.isValid()) l.add(d);
-            for (ItemDisplay d : partiesFP) if (d != null && d.isValid()) l.add(d);
-            for (ItemDisplay d : armuresFP) if (d != null && d.isValid()) l.add(d);
             for (TextDisplay d : etiquettes) if (d != null && d.isValid()) l.add(d);
             return l;
         }
@@ -1289,6 +1292,7 @@ public final class Modeles {
             etiquettes = new TextDisplay[aEtiquettes ? n : 0];
             objets = new ItemStack[n];
             rouges = null;
+            eclairs = null;
             finTeinte = -1;
             java.util.Arrays.fill(envoyees, null);
             float vue = porteeVue();
@@ -1332,7 +1336,6 @@ public final class Modeles {
             if (copieSoi() && proprio != null) {
                 partiesSoi = new ItemDisplay[n];
                 envoyeesSoi = new Transformation[n];
-                marqueSoi = marqueVoulue();
                 for (int k = 0; k < n; k++) {
                     if (parties[k] == null) continue;
                     String nomOs = modele.parties().get(k).nom();
@@ -1345,22 +1348,6 @@ public final class Modeles {
                     armuresSoi[a] = afficher(l, armureSoi(a), vue, false, proprio);
                     if (main(a) != 0) armuresSoi[a].setItemDisplayTransform(tenue(a));
                     proprio.hideEntity(plugin, armures[a]);
-                }
-                if (copieFP()) {
-                    partiesFP = new ItemDisplay[n];
-                    envoyeesFP = new Transformation[n];
-                    for (int k = 0; k < n; k++) {
-                        if (parties[k] == null || objets[k] == null || !partieFP(k)) continue;
-                        String nomOs = modele.parties().get(k).nom();
-                        partiesFP[k] = afficher(l, MarqueSoi.marquerLoin(objets[k]), vue, nomOs != null && nomOs.toLowerCase(Locale.ROOT).startsWith("lum_"), proprio);
-                    }
-                    armuresFP = new ItemDisplay[armures.length];
-                    armuresEnvoyeesFP = new Transformation[armures.length];
-                    for (int a = 0; a < armures.length; a++) {
-                        if (!armureFP(a)) continue;
-                        armuresFP[a] = afficher(l, MarqueSoi.marquerLoin(armureObjets.get(a)), vue, false, proprio);
-                        if (main(a) != 0) armuresFP[a].setItemDisplayTransform(tenue(a));
-                    }
                 }
             }
             derniere = l;
@@ -1428,93 +1415,32 @@ public final class Modeles {
             return true;
         }
 
-        /** Copie pour le joueur lui-même (voir pantinRecul) : morceaux et armure, et leurs dernières transformations. */
+        /**
+         * Copie pour le joueur lui-même : morceaux, armure et objets tenus, et leurs dernières transformations. Toute la copie
+         * est marquée (MarqueSoi) : le shader du pack l'efface à la première personne, où le joueur ne voit plus son pantin
+         * (retour d'Antoine du 3 déc. : « des fois c'est un peu bizarre ») ; en F5, il le voit entier, à sa vraie place. Les
+         * autres voient le pantin sans marque.
+         */
         private ItemDisplay[] partiesSoi = new ItemDisplay[0], armuresSoi = new ItemDisplay[0];
         private Transformation[] envoyeesSoi = new Transformation[0], armuresEnvoyeesSoi = new Transformation[0];
-        /** Copie « première personne » (fpSansMouvements) : bras et objets tenus, sans les mouvements ; vide sinon. */
-        private ItemDisplay[] partiesFP = new ItemDisplay[0], armuresFP = new ItemDisplay[0];
-        private Transformation[] envoyeesFP = new Transformation[0], armuresEnvoyeesFP = new Transformation[0];
-        /** Poses de l'image en cours sans les mouvements (null : pas calculées, la copie première personne se cache). */
-        private Pose[] posesFP;
 
-        /** Bras de sa copie marqués (effacés à la première personne, voir MarqueSoi) : état envoyé. */
-        private boolean marqueSoi;
-
-        /**
-         * Pantin permanent hors animation demandée : bras de sa copie marqués (à la première personne, la main du jeu
-         * tient l'arme ; en F5, le pantin entier). Pendant une compétence, ses bras restent visibles à la première personne.
-         */
-        private boolean marqueVoulue() {
-            return permanent && !animationDemandee() && (mainDuJeu() || copieFP());
-        }
-
-        /** Copie « première personne » sans les mouvements (vue « pantin », pantin permanent). */
-        boolean copieFP() {
-            return fpSansMouvements && permanent && copieSoi() && !mainDuJeu();
-        }
-
-        /** Morceau de sa copie habituelle effacé à la première personne quand la marque est posée : les bras, ou tout le corps avec la copie première personne. */
-        private boolean partieMarquable(int k) {
-            return copieFP() || MarqueSoi.bras(modele, k);
-        }
-
-        /** Morceau ou objet de la copie première personne : les bras et ce qu'ils portent ou tiennent. */
-        private boolean partieFP(int k) {
-            return k >= 0 && k < modele.parties().size() && MarqueSoi.bras(modele, k);
-        }
-
-        private boolean armureFP(int a) {
-            return main(a) == 1 || main(a) == 2 || (main(a) == 0 && a < armureOs.size() && partieFP(armureOs.get(a)));
-        }
-
-        /** Vue « main-du-jeu » (Pantins) : la main du jeu tient l'objet ; sinon c'est le pantin, à la première personne aussi. */
+        /** La main du jeu tient l'objet à la première personne (seule vue restante, voir Pantins.vueMainDuJeu). */
         private boolean mainDuJeu() {
             Pantins pa = plugin.pantins();
-            return pa != null && pa.vueMainDuJeu();
+            return pa == null || pa.vueMainDuJeu();
         }
 
         private ItemStack objetSoi(int k) {
             ItemStack o = objets[k];
-            return o != null && ((marqueSoi && partieMarquable(k)) || teteMarquee(k)) ? MarqueSoi.marquer(o) : o;
+            return o == null ? null : MarqueSoi.marquer(o);
         }
 
-        /**
-         * Pantin permanent : la tête de sa copie (et son casque) est toujours marquée, donc effacée à la première personne
-         * (comme First-person Model, qui ne dessine jamais la tête) et entière en F5. Sans cela, il voyait sa propre tête
-         * en regardant par terre : elle se penche avec le regard et passait devant la caméra.
-         */
-        private boolean teteMarquee(int k) {
-            // pantin d'une compétence aussi (retour d'Antoine du 29 nov. : le casque doit disparaître en F1, pas en F5)
-            return (permanent || !pantinCasqueSoi) && MarqueSoi.tete(modele, k);
-        }
-
-        /** Objet de sa copie pour une couche : couche d'armure d'un bras marquée comme le bras (pas les objets tenus). */
         private ItemStack armureSoi(int a) {
-            ItemStack o = armureObjets.get(a);
-            // avec la copie première personne, l'objet tenu de sa copie habituelle est marqué lui aussi (vu en F5 seulement)
-            boolean tenuFP = (main(a) == 1 || main(a) == 2) && copieFP();
-            return (main(a) == 0 || tenuFP) && ((marqueSoi && (tenuFP || partieMarquable(armureOs.get(a)))) || teteMarquee(armureOs.get(a))) ? MarqueSoi.marquer(o) : o;
-        }
-
-        /** Change la marque des bras de sa copie (début ou fin d'une compétence). */
-        private void majMarqueSoi() {
-            boolean voulu = marqueVoulue();
-            if (voulu == marqueSoi || partiesSoi.length == 0) return;
-            marqueSoi = voulu;
-            for (int k = 0; k < partiesSoi.length; k++) {
-                if (partiesSoi[k] != null && partiesSoi[k].isValid() && partieMarquable(k)) partiesSoi[k].setItemStack(objetSoi(k));
-            }
-            for (int a = 0; a < armuresSoi.length && a < armureObjets.size(); a++) {
-                boolean tenu = (main(a) == 1 || main(a) == 2) && copieFP();
-                if (armuresSoi[a] != null && armuresSoi[a].isValid() && (tenu || (main(a) == 0 && partieMarquable(armureOs.get(a))))) {
-                    armuresSoi[a].setItemStack(armureSoi(a));
-                }
-            }
+            return MarqueSoi.marquer(armureObjets.get(a));
         }
 
         boolean copieSoi() {
-            // pantin permanent : toujours une copie (ses bras y sont marqués pour la première personne), même sans recul
-            return pantin && mob && proprietaire != null && (pantinRecul > 0 || permanent) && !pantinCacherTete;
+            return pantin && mob && proprietaire != null && !pantinCacherTete;
         }
 
         /** Entité d'affichage d'un objet, montrée seulement au joueur {@code seul} s'il n'est pas null. */
@@ -1530,16 +1456,7 @@ public final class Modeles {
                 if (seul != null || spectateurs != null) e.setVisibleByDefault(false);
             });
             if (seul != null) seul.showEntity(plugin, d);
-            if (seul != null && billboardSoi && pantin) d.setBillboard(Display.Billboard.VERTICAL);
             return d;
-        }
-
-        /** Copie pour soi en billboard : la transformation ramenée dans le repère sans orientation (la caméra la tourne). */
-        private Transformation repereSoi(Transformation t) {
-            if (!billboardSoi) return t;
-            Quaternionf delta = new Quaternionf().rotateY((float) Math.toRadians(yaw - billboardYaw));
-            return new Transformation(delta.transform(new Vector3f(t.getTranslation())), new Quaternionf(delta).mul(t.getLeftRotation()),
-                t.getScale(), t.getRightRotation());
         }
 
         /** Image à ne pas renvoyer : la même, ou si proche de la dernière envoyée que l'écart ne se voit pas (Animateur.memeImage). */
@@ -1750,8 +1667,6 @@ public final class Modeles {
 
         /** Corps penché vers le regard (nage, vol, vrille), en degrés ; lissé d'un tic à l'autre. */
         private float inclinaison;
-        /** Part du recul « regard vers le bas » de sa copie (0 à 1), lissée. */
-        private float reculBas;
 
         /**
          * Penche le corps entier autour de la place du joueur (sa tête, à plat ventre) : positif = vers le bas. Le jeu fait
@@ -1825,8 +1740,6 @@ public final class Modeles {
             armures = new ItemDisplay[0];
             partiesSoi = new ItemDisplay[0];
             armuresSoi = new ItemDisplay[0];
-            partiesFP = new ItemDisplay[0];
-            armuresFP = new ItemDisplay[0];
             etiquettes = new TextDisplay[0];
         }
 
@@ -1867,13 +1780,11 @@ public final class Modeles {
             Montures mo = montures();
             if (mo != null && mo.actif()) mo.descendre(p, affichages());
             derniere = null;
-            // le joueur voit le vrai pantin (pas sa copie reculée)
+            // le joueur voit le vrai pantin (pas sa copie marquée, effacée près de la caméra)
             for (ItemDisplay d : parties) if (d != null) p.showEntity(plugin, d);
             for (ItemDisplay d : armures) if (d != null) p.showEntity(plugin, d);
             for (ItemDisplay d : partiesSoi) if (d != null) p.hideEntity(plugin, d);
             for (ItemDisplay d : armuresSoi) if (d != null) p.hideEntity(plugin, d);
-            for (ItemDisplay d : partiesFP) if (d != null) p.hideEntity(plugin, d);
-            for (ItemDisplay d : armuresFP) if (d != null) p.hideEntity(plugin, d);
             Location depart = p.getEyeLocation();
             p.getPersistentDataContainer().set(new NamespacedKey(plugin, CLE_CAMERA), PersistentDataType.STRING, modeAvant.name());
             ticsCamera = 0;
@@ -2184,20 +2095,43 @@ public final class Modeles {
                 return;
             }
             jouerAuto("degat");
+            // arrêt sur l'impact (comme INFERNO) : le modèle reste figé un instant sur la pose où il a été touché
+            if (arretTics > 0 && !endormi) finArret = tic + arretTics;
             if (!teinteDegats || endormi) return;
             if (rouges == null) {
                 rouges = new ItemStack[objets.length];
                 for (int k = 0; k < objets.length; k++) if (objets[k] != null) rouges[k] = Teinte.teinter(objets[k], COULEUR_DEGATS);
             }
-            boolean fait = false;
-            for (int k = 0; k < parties.length && k < rouges.length; k++) {
-                if (parties[k] != null && parties[k].isValid() && rouges[k] != null) { parties[k].setItemStack(rouges[k]); fait = true; }
+            ItemStack[] premiere = rouges;
+            if (eclairTics > 0) {
+                // éclair blanc d'abord (marque lue par le shader du pack), puis la teinte rouge
+                if (eclairs == null) {
+                    eclairs = new ItemStack[objets.length];
+                    for (int k = 0; k < objets.length; k++) if (objets[k] != null) eclairs[k] = Teinte.teinter(objets[k], MarqueSoi.eclair());
+                }
+                premiere = eclairs;
             }
-            if (fait) finTeinte = tic + 8;
+            boolean fait = false;
+            for (int k = 0; k < parties.length && k < premiere.length; k++) {
+                if (parties[k] != null && parties[k].isValid() && premiere[k] != null) { parties[k].setItemStack(premiere[k]); fait = true; }
+            }
+            if (!fait) return;
+            finEclair = premiere == eclairs ? tic + eclairTics : -1;
+            finTeinte = tic + (finEclair >= 0 ? eclairTics : 0) + 8;
+        }
+
+        /** Fin de l'éclair : le modèle passe au rouge des dégâts. */
+        private void finirEclair() {
+            finEclair = -1;
+            if (rouges == null) return;
+            for (int k = 0; k < parties.length && k < rouges.length; k++) {
+                if (parties[k] != null && parties[k].isValid() && rouges[k] != null) parties[k].setItemStack(rouges[k]);
+            }
         }
 
         private void finirTeinte() {
             finTeinte = -1;
+            finEclair = -1;
             for (int k = 0; k < parties.length && k < objets.length; k++) {
                 if (parties[k] != null && parties[k].isValid() && objets[k] != null) parties[k].setItemStack(objets[k]);
             }
@@ -2315,16 +2249,15 @@ public final class Modeles {
                     if (e.getValue().isSimilar(avantPeaux.get(k)) || k >= parties.length || parties[k] == null) continue;
                     objets[k] = e.getValue();
                     rouges = null;
+                    eclairs = null;
                     boolean rouge = finTeinte >= 0;
                     if (parties[k].isValid()) parties[k].setItemStack(rouge ? Teinte.teinter(objets[k], COULEUR_DEGATS) : objets[k]);
                     if (k < partiesSoi.length && partiesSoi[k] != null && partiesSoi[k].isValid()) partiesSoi[k].setItemStack(objetSoi(k));
-                    if (k < partiesFP.length && partiesFP[k] != null && partiesFP[k].isValid()) partiesFP[k].setItemStack(MarqueSoi.marquerLoin(objets[k]));
                 }
                 for (int a = 0; a < armureObjets.size(); a++) {
                     if (armureObjets.get(a).isSimilar(avantObjets.get(a))) continue;
                     if (armures[a] != null && armures[a].isValid()) armures[a].setItemStack(armureObjets.get(a));
                     if (a < armuresSoi.length && armuresSoi[a] != null && armuresSoi[a].isValid()) armuresSoi[a].setItemStack(armureSoi(a));
-                    if (a < armuresFP.length && armuresFP[a] != null && armuresFP[a].isValid()) armuresFP[a].setItemStack(MarqueSoi.marquerLoin(armureObjets.get(a)));
                 }
                 return;
             }
@@ -2490,7 +2423,17 @@ public final class Modeles {
                 derniere = l;
             }
 
+            if (finEclair >= 0 && tic >= finEclair) finirEclair();
             if (finTeinte >= 0 && tic >= finTeinte) finirTeinte();
+            if (finArret >= 0) {
+                if (tic < finArret) {
+                    // arrêt sur l'impact : toutes les pistes repartent un tic plus tard, aucune image n'est envoyée
+                    debutForcee++; debutAuto++; debutPleine++; debutAvant++; debutFondu++; debutSortie++; debutFond++; debutFondSortie++;
+                    if (finFond >= 0) finFond++;
+                    return true;
+                }
+                finArret = -1;
+            }
             if (tic % intervalle != 0 && intervalle > 1) return true;
 
             // fin d'une animation demandée
@@ -2645,16 +2588,6 @@ public final class Modeles {
                 if (VISEES.contains(g)) leve = g.equals("garde_bouclier") ? Math.max(-80f, Math.min(25f, l.getPitch())) : limiter(l.getPitch(), 85);
             }
             Pose[] poses = Animateur.posesCompletes(modele, couches, yaw, taille, teteYaw, tetePitch, leve);
-            // copie première personne : la pose de repos sous les mêmes gestes (fond, geste tenu, coup par-dessus), sans la
-            // marche, la course, l'accroupi ni le saut ; pendant une compétence (animation demandée), elle ne sert pas
-            posesFP = null;
-            if (partiesFP.length > 0 && !animationDemandee()) {
-                Animation repos = trouver("repos");
-                List<Animateur.Couche> cf = new ArrayList<>(couches.size());
-                cf.add(new Animateur.Couche(repos, repos == null ? 0 : tempsPiste(repos, debutAuto, true), 1f, false));
-                for (Animateur.Couche c : couches) if (c.partielle() && c != coucheJambes) cf.add(c);
-                posesFP = Animateur.posesCompletes(modele, cf, yaw, taille, teteYaw, tetePitch, leve);
-            }
             if (pantin && base instanceof Player) {
                 float cible = ancre == null && !animationDemandee() && (auto("nage") || auto("vol") || auto("vrille")) ? limiter(l.getPitch(), 90) : 0f;
                 inclinaison += (cible - inclinaison) * 0.35f;
@@ -2666,67 +2599,11 @@ public final class Modeles {
             return true;
         }
 
-        /**
-         * Copie première personne (bras et objets tenus) posée sans les mouvements. Elle descend de la hauteur dont la caméra
-         * descend quand il s'accroupit, pour rester au même endroit à l'écran. Hors image calculée (compétence, retour) :
-         * réduite à rien.
-         */
-        private void dessinerFP(Vector3f recul, Quaternionf droite, boolean attente, int intervalle, float siege) {
-            if (partiesFP.length == 0) return;
-            Pose[] pf = posesFP;
-            boolean montrer = pf != null && marqueSoi && !attente;
-            Player soi = proprietaire == null ? null : Bukkit.getPlayer(proprietaire);
-            float baisse = soi == null ? 0f : (float) Math.max(0, 1.62 - soi.getEyeHeight());
-            Vector3f decalage = new Vector3f(recul).sub(0, baisse, 0);
-            for (int k = 0; k < partiesFP.length; k++) {
-                if (partiesFP[k] == null) continue;
-                Pose p = pf == null || k >= pf.length ? null : pf[k];
-                Transformation tr;
-                if (!montrer || p == null) {
-                    tr = new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(), droite);
-                } else {
-                    Vector3f ech = peaux.containsKey(k) ? new Vector3f(p.echelle()).div((float) Math.max(1e-6, modele.parties().get(k).echelle())) : new Vector3f(p.echelle());
-                    Vector3f t = new Vector3f(p.translation()).add(decalage);
-                    if (siege != 0f && porte(partiesFP[k])) t.sub(0, siege, 0);   // passager du joueur, comme sa copie
-                    tr = new Transformation(t, p.rotation(), ech, droite);
-                }
-                envoyer(partiesFP[k], repereSoi(tr), envoyeesFP, k, intervalle);
-            }
-            for (int a = 0; a < armuresFP.length; a++) {
-                if (armuresFP[a] == null) continue;
-                int k = a < armureOs.size() ? armureOs.get(a) : -1;
-                Pose p = pf == null || k < 0 || k >= pf.length ? null : pf[k];
-                Transformation tr;
-                if (!montrer || p == null) {
-                    tr = new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(), droite);
-                } else {
-                    Vector3f ech = new Vector3f(p.echelle()).div((float) Math.max(1e-6, modele.parties().get(k).echelle()));
-                    if (a < armureEchelle.size()) ech.mul(armureEchelle.get(a));
-                    Vector3f t = new Vector3f(p.translation());
-                    Quaternionf rot = p.rotation();
-                    if (bouclierGauche(a)) {
-                        float e = ech.x;
-                        rot = new Quaternionf(p.rotation()).rotateY((float) (-Math.PI / 2));
-                        t.add(new Quaternionf(p.rotation()).transform(bout(a).add(-3f, 4f, 0).div(16f).mul(e)));
-                        t.add(new Quaternionf(rot).transform(new Vector3f(0.5f, 0.5f, 0.5f).mul(e)));
-                    } else if (main(a) == 1 || main(a) == 2) {
-                        t.add(new Quaternionf(p.rotation()).transform(bout(a).add(0, 0, -2f).div(16f).mul(ech)));
-                        rot = new Quaternionf(p.rotation()).mul(TENUE);
-                    }
-                    t.add(decalage);
-                    if (siege != 0f && porte(armuresFP[a])) t.sub(0, siege, 0);
-                    tr = new Transformation(t, rot, ech, droite);
-                }
-                envoyer(armuresFP[a], repereSoi(tr), armuresEnvoyeesFP, a, intervalle);
-            }
-        }
-
         /** Envoie une image du modèle : parties, couches d'armure et objets tenus, étiquettes. */
         private void dessiner(Pose[] poses, int intervalle) {
             // pantin permanent sans personne d'autre tout près : ses morceaux (pas la copie pour soi) moins souvent
             imageAutres = !permanent || ivAutres <= 1 || tic % ivAutres == 0;
             dernieresPoses = poses;
-            majMarqueSoi();
             teteProprietaire(poses);
             majCamera();
             Quaternionf droite = Animateur.demiTour();
@@ -2739,19 +2616,8 @@ public final class Modeles {
             // première image visible : posée d'un coup (sans glisser depuis l'échelle 0 des images d'attente), et le vrai joueur
             // ne disparaît qu'à ce moment-là (quandVisible) : avant, il disparaissait 2 ou 3 tics avant que son pantin se montre
             boolean premiere = !attente && !visibleUneFois;
-            // copie pour soi : reculée vers l'arrière du corps (l'avant du modèle regarde -z)
-            // (pantin permanent debout : un peu plus quand il regarde par terre, de 20° à 80° vers le bas, voir pantinReculBas)
-            float bas = 0f;
-            if (permanent && pantinReculBas > 0 && base instanceof Player && ancre == null && !animationDemandee() && !aPlat() && !auto("dormir")) {
-                bas = lisse(Math.max(0f, Math.min(1f, (base.getLocation().getPitch() - 20f) / 60f)));
-            }
-            reculBas += (bas - reculBas) * 0.5f;
-            if (Math.abs(bas - reculBas) < 0.01f) reculBas = bas;
-            // (pantin permanent : dans l'axe du regard, pas du corps, qui peut être tourné de 50° vers là où il va)
-            float axeRecul = permanent && base instanceof Player && ancre == null && !animationDemandee() ? base.getLocation().getYaw() : yaw;
-            Vector3f recul = partiesSoi.length == 0 ? new Vector3f()
-                : new Quaternionf().rotateY((float) (Math.PI - Math.toRadians(axeRecul))).transform(
-                    new Vector3f(0, 0, (pantinRecul + pantinReculBas * reculBas) / 16f * taille));
+            // copie pour soi : à la même place que le pantin des autres (plus de recul : elle n'est vue qu'en F5)
+            Vector3f recul = new Vector3f();
             for (int k = 0; k < parties.length; k++) {
                 ItemDisplay d = parties[k];
                 if (d == null || poses[k] == null || !d.isValid()) continue;
@@ -2766,7 +2632,7 @@ public final class Modeles {
                 }
                 if (attente) tr = new Transformation(tr.getTranslation(), tr.getLeftRotation(), new Vector3f(), tr.getRightRotation());
                 if (k < partiesSoi.length && partiesSoi[k] != null) {
-                    envoyer(partiesSoi[k], repereSoi(new Transformation(new Vector3f(tr.getTranslation()).add(recul), tr.getLeftRotation(), tr.getScale(),
+                    envoyer(partiesSoi[k], (new Transformation(new Vector3f(tr.getTranslation()).add(recul), tr.getLeftRotation(), tr.getScale(),
                         tr.getRightRotation())), envoyeesSoi, k, premiere ? 0 : intervalle);
                 }
                 if (!imageAutres || dejaEnvoyee(tr, envoyees[k])) continue;
@@ -2819,10 +2685,9 @@ public final class Modeles {
                 if (a < armuresSoi.length && armuresSoi[a] != null) {
                     // vue « main-du-jeu », hors animation demandée : l'arme de sa copie disparaît (il garde celle du jeu à la
                     // première personne). Vue « pantin » (défaut) : sa copie tient l'arme, la main du jeu est cachée.
-                    boolean sansArme = (main(a) == 1 || main(a) == 2) && marqueVoulue() && mainDuJeu();
-                    // la tête et le casque de sa copie sont marqués (teteMarquee) : le shader du pack les efface à la première
-                    // personne seulement (« je vois mon casque à la place de moi », 29 nov.), on les voit en F5
-                    envoyer(armuresSoi[a], repereSoi(new Transformation(new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite)),
+                    boolean sansArme = (main(a) == 1 || main(a) == 2) && permanent && !animationDemandee() && mainDuJeu();
+                    // toute sa copie est marquée : le shader du pack l'efface à la première personne, on la voit en F5
+                    envoyer(armuresSoi[a], (new Transformation(new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite)),
                         armuresEnvoyeesSoi, a, premiere ? 0 : intervalle);
                 }
                 if (!imageAutres || dejaEnvoyee(t, armuresEnvoyees[a])) continue;
@@ -2831,7 +2696,6 @@ public final class Modeles {
                 d.setInterpolationDuration(premiere ? 0 : ivAutres(intervalle));
                 d.setTransformation(t);
             }
-            dessinerFP(recul, droite, attente, premiere ? 0 : intervalle, siege);
             if (aEtiquettes) etiquettes(poses, position(), intervalle);
             if (premiere) {
                 visibleUneFois = true;
@@ -3090,8 +2954,8 @@ public final class Modeles {
             Files.createDirectories(dossier());
             Path liste = plugin.getDataFolder().toPath().resolve("donnees").resolve("exemples.txt");
             List<String> faits = new ArrayList<>(Files.isRegularFile(liste) ? Files.readAllLines(liste) : List.of());
-            // squelette du pantin des joueurs et mannequin des réactions : toujours remis s'ils manquent
-            for (String f : List.of("joueur.bbmodel", "mannequin_reactions.bbmodel", MOUVEMENTS + ".bbmodel")) {
+            // squelette du pantin des joueurs, mannequin des réactions et éclats d'impact : toujours remis s'ils manquent
+            for (String f : List.of("joueur.bbmodel", "mannequin_reactions.bbmodel", MOUVEMENTS + ".bbmodel", ECLAT_TOUCHE + ".bbmodel", ECLAT_GARDE + ".bbmodel")) {
                 Path c = dossier().resolve(f);
                 // squelette livré par une version précédente et pas retouché : remplacé par celui-ci
                 if (Files.isRegularFile(c) && SQUELETTES_ANCIENS.contains(empreinte(Files.readAllBytes(c)))) Files.delete(c);

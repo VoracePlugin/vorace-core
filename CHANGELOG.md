@@ -1,5 +1,24 @@
 # Journal des changements
 
+## 1.10.0
+
+Retour d'Antoine du 3 déc., après l'analyse de la vidéo INFERNO (« enlève toutes les parties qui faisaient le truc avec le
+pantin en F1 », « les trucs, il faut que ce soit des modèles 3D comme dans Inferno ») :
+
+- **On ne voit plus son pantin à la première personne.** Sa copie (morceaux, armure, objets tenus) est marquée en entier :
+  le shader du pack l'efface près de la caméra. À la première personne, on ne voit que les effets des compétences ; en F5
+  et chez les autres, le pantin est entier, à sa vraie place (plus de recul de la copie). Retirés : la copie « première
+  personne » sans les mouvements (1.9.0, marque 2, 1, 2), le recul de la copie (`recul-pour-soi`, `recul-regard-bas`),
+  `casque-pour-soi`, la copie qui tourne avec la caméra (`soi-tourne-avec-la-camera`) et la vue « pantin » des pantins
+  permanents (`premiere-personne`, `/vorace pantin vue` : la main du jeu tient toujours l'objet).
+- **Touche comme INFERNO** : un mob touché devient presque blanc pendant 2 tics (`modeles.eclair-tics`, marque 3, 0, 3 lue
+  par le shader du pack), reste figé le même temps sur sa pose (`modeles.arret-tics`, arrêt sur l'impact), puis rougit
+  comme avant.
+- **Éclats d'impact en 3D, sans particules** (`modeles.eclat-impact`) : quand un joueur frappe un mob, des traits blancs
+  partent du point touché (bord de la boîte du mob tourné vers lui, à hauteur de ses yeux), avec de petits carrés blancs
+  et un éclair au centre, en 0,25 s (modèle `vorace_impact`). Un coup paré au bouclier fait un éclat plus grand devant
+  celui qui pare (`vorace_garde`). Les deux modèles sont livrés et remis s'ils manquent. API : `VoraceAPI.eclat`.
+
 ## 1.9.0
 
 - **Première personne sans les mouvements** (`pantin.premiere-personne-sans-mouvements`, vrai par défaut, vue « pantin ») :

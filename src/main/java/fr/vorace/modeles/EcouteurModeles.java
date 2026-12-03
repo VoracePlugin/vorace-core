@@ -3,6 +3,7 @@ package fr.vorace.modeles;
 import fr.vorace.Vorace;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -37,7 +38,17 @@ public final class EcouteurModeles implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void degats(EntityDamageEvent e) {
         Modeles.Instance i = modeles().instance(e.getEntity());
-        if (i != null && i.surMob()) i.blesser();
+        Entity auteur = e.getDamageSource().getCausingEntity();
+        if (i != null && i.surMob()) {
+            // éclair blanc, arrêt sur l'impact, puis rouge (voir Instance.blesser) ; éclat en 3D si un joueur a frappé
+            i.blesser();
+            if (auteur instanceof Player && e.getFinalDamage() > 0) modeles().eclat(e.getEntity(), auteur, false);
+        }
+        // coup paré au bouclier : éclat plus grand devant celui qui pare
+        if (e.getEntity() instanceof Player p && p.isBlocking() && auteur != null && auteur != p
+                && (e.getCause() == EntityDamageEvent.DamageCause.ENTITY_ATTACK || e.getCause() == EntityDamageEvent.DamageCause.PROJECTILE)) {
+            modeles().eclat(p, auteur, true);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

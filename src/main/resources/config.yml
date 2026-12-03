@@ -95,6 +95,14 @@ modeles:
   suivi-tete: true
   # Le modèle rougit un instant quand son mob est touché (1.21.4 et plus).
   teinte-degats: true
+  # Touche (comme INFERNO, analyse du 3 déc.) : le modèle touché devient presque blanc pendant ces tics (shader du pack),
+  # se fige le même temps (arrêt sur l'impact), puis rougit. 0 : pas d'éclair, pas d'arrêt.
+  eclair-tics: 2
+  arret-tics: 2
+  # Éclat en 3D au point touché (modèle vorace_impact, sans particules) quand un joueur frappe un mob : traits blancs qui
+  # partent du point d'impact et s'effacent en 0,2 s. Garde : quand un joueur pare un coup au bouclier, un éclat plus
+  # grand devant lui (vorace_garde). false : aucun éclat.
+  eclat-impact: true
   # Sons et particules des clés « Effets » des animations de Blockbench.
   effets: true
 
@@ -107,18 +115,14 @@ pantin:
   preparer-a-la-connexion: true
   # Le vrai joueur disparaît pour les autres pendant l'animation (corps invisible, équipement caché).
   cacher-joueur: true
-  # Les morceaux du pantin sont des passagers du joueur : le corps suit le joueur sans aucun retard (y compris pour
-  # lui-même à la première personne). Avec monter-par-paquets (défaut), ils ne sont passagers que chez les clients et les
+  # Les morceaux du pantin sont des passagers du joueur : le corps suit le joueur sans aucun retard. Avec monter-par-paquets (défaut), ils ne sont passagers que chez les clients et les
   # téléportations marchent ; sinon, un plugin qui téléporte doit d'abord appeler VoraceAPI.arreterJoueur. false : ancien
   # suivi (le corps suit avec un léger retard).
   monter-sur-le-joueur: true
-  # Le joueur voit son propre pantin depuis ses yeux, tête comprise (le jeu n'en dessine pas l'intérieur). Sa copie est
-  # reculée de ce nombre de pixels (comme le mod « First Person Model ») : il voit ses bras et ses poings partir devant
-  # lui sans avoir les épaules dans la caméra. Les autres voient le pantin à sa vraie place. 0 : pas de recul.
-  recul-pour-soi: 4
-  # Pantin permanent : recul de plus (pixels) quand il regarde par terre. Les yeux du jeu sont juste au-dessus du torse :
-  # sans ce recul, le torse et les épaules remplissent l'écran dès qu'on baisse les yeux. 0 : désactivé.
-  recul-regard-bas: 5
+  # À la première personne, le joueur ne voit plus son pantin (retour du 3 déc. : « des fois c'est un peu bizarre ») : sa
+  # copie est effacée en entier par le shader du pack, il ne voit que les effets de ses compétences ; en F5 et chez les
+  # autres, le pantin est entier, à sa vraie place. (Les anciennes clés recul-pour-soi, recul-regard-bas, casque-pour-soi,
+  # premiere-personne, premiere-personne-sans-mouvements et soi-tourne-avec-la-camera ne servent plus.)
   # Taille du pantin des joueurs. Le jeu dessine ses joueurs à 0,9375 (1,875 bloc de haut) : à 1, le pantin fait 2 blocs et
   # son crâne entre dans le plafond d'un couloir de 2 blocs.
   taille: 0.9375
@@ -174,9 +178,6 @@ pantin:
   # corps (roulade, bond : la racine de l'animation tourne ou glisse) garde ses propres jambes.
   tete-vivante: true
   jambes-vivantes: true
-  # Pendant une compétence, la tête et le casque de la copie que voit le joueur lui-même sont effacés à la première personne
-  # (F1) par le shader du pack, comme pour le pantin permanent ; en F5 et pour les autres, ils restent. true : jamais effacés.
-  casque-pour-soi: false
   # Pantin permanent : le joueur est remplacé tout le temps par son pantin (pas seulement pendant une compétence). Le
   # pantin joue de lui-même le repos, la marche, la course, le recul, les pas de côté, l'accroupi, le saut, la chute, la
   # nage, ramper, l'échelle, assis, couché, le vol, la vrille ; les gestes par-dessus (main qui tient un objet, coup de
@@ -199,22 +200,6 @@ pantin:
     # au lieu de chaque tic (3 tics au-delà du triple) ; le jeu adoucit entre deux. Sa propre copie reste à chaque tic.
     # 0 : jamais. Avec beaucoup de joueurs, régler aussi « distance » ci-dessus (48 par exemple).
     foule: 8
-    # Qui tient l'objet à la première personne (essai en jeu : /vorace pantin vue pantin|main-du-jeu) :
-    #   pantin       comme le mod First-person Model : le pantin tient l'objet dans ses mains, à la première personne comme
-    #                en F5 ; la main du jeu est cachée (l'objet garde son icône dans la barre). Le joueur voit ses bras et
-    #                son arme bouger avec ses animations.
-    #   main-du-jeu  la main du jeu tient l'objet à la première personne ; les bras de son pantin sont effacés près de la
-    #                caméra (shader du pack) et son pantin ne tient rien hors compétence, même en F5.
-    premiere-personne: pantin
-  # Essai : la copie que le joueur voit de lui-même tourne avec sa caméra à chaque image (affichages « billboard »), sans
-  # attendre le serveur : plus de retard du corps quand il tourne vite à la première personne. Limite : en vue F5 de face,
-  # la caméra est retournée et la copie aussi. Le décalage (degrés) corrige l'orientation si elle est fausse en jeu.
-  # Vue « pantin » : à la première personne, ses bras ne font pas les mouvements (marche, course, accroupi, saut) ; en F5
-  # et chez les autres, le pantin les fait. Une seconde copie de ses bras, sans les mouvements, n'est montrée qu'à la
-  # première personne (shader du pack) ; sa copie habituelle y est alors effacée en entier, hors compétence. false : avant.
-  premiere-personne-sans-mouvements: true
-  soi-tourne-avec-la-camera: false
-  soi-tourne-avec-la-camera-decalage: 0
   # Armures en volume sur le pantin : modèle d'équipement de la pièce (composant equippable, « babel:fer ») → .bbmodel de
   # modeles-animes. Ce .bbmodel est une copie du squelette du joueur (mêmes noms d'os, mêmes pivots) dont les os sont rangés
   # dans des groupes « casque », « plastron », « jambieres », « bottes » ; les cubes de chaque os sont posés sur l'os du
