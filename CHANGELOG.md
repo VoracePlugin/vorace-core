@@ -1,5 +1,15 @@
 # Journal des changements
 
+## 1.11.0
+
+Compétences façon INFERNO (Devlog 2, analyse du 3 déc.) : trois effets 3D de plus, livrés et remis à chaque démarrage (comme
+les éclats, ce sont les effets de Vorace : pour en changer un, le copier sous un autre nom) :
+- `vorace_signal` (animation `lancer`) : losange doré au sol au lancement d'une compétence ;
+- `vorace_charge` (`charge`) : étincelles dorées qui montent en spirale autour du joueur, puis éclair « prêt » au-dessus de
+  son épaule ;
+- `vorace_etourdi` (`etourdi`, 1 s) : deux anneaux blancs qui tournent autour de la tête d'un monstre étourdi.
+Les éclats `vorace_impact` et `vorace_garde` sont maintenant remis eux aussi à chaque démarrage.
+
 ## 1.10.0
 
 Retour d'Antoine du 3 déc., après l'analyse de la vidéo INFERNO (« enlève toutes les parties qui faisaient le truc avec le

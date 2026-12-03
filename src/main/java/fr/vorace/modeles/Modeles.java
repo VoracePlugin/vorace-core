@@ -2954,11 +2954,15 @@ public final class Modeles {
             Files.createDirectories(dossier());
             Path liste = plugin.getDataFolder().toPath().resolve("donnees").resolve("exemples.txt");
             List<String> faits = new ArrayList<>(Files.isRegularFile(liste) ? Files.readAllLines(liste) : List.of());
-            // squelette du pantin des joueurs, mannequin des réactions et éclats d'impact : toujours remis s'ils manquent
-            for (String f : List.of("joueur.bbmodel", "mannequin_reactions.bbmodel", MOUVEMENTS + ".bbmodel", ECLAT_TOUCHE + ".bbmodel", ECLAT_GARDE + ".bbmodel")) {
+            // squelette du pantin des joueurs, mannequin des réactions et effets 3D de Vorace (éclats, signal, charge,
+            // étourdi) : toujours remis s'ils manquent ; les effets (vorace_*) sont remis à chaque démarrage (ce sont ceux de Vorace,
+            // refaits d'une version à l'autre : pour en changer un, le copier sous un autre nom)
+            for (String f : List.of("joueur.bbmodel", "mannequin_reactions.bbmodel", MOUVEMENTS + ".bbmodel", ECLAT_TOUCHE + ".bbmodel", ECLAT_GARDE + ".bbmodel",
+                    "vorace_signal.bbmodel", "vorace_charge.bbmodel", "vorace_etourdi.bbmodel")) {
                 Path c = dossier().resolve(f);
                 // squelette livré par une version précédente et pas retouché : remplacé par celui-ci
                 if (Files.isRegularFile(c) && SQUELETTES_ANCIENS.contains(empreinte(Files.readAllBytes(c)))) Files.delete(c);
+                if (f.startsWith("vorace_")) Files.deleteIfExists(c);
                 if (Files.exists(c)) continue;
                 try (InputStream in = plugin.getClass().getClassLoader().getResourceAsStream("exemples/modeles/" + f)) {
                     if (in != null) Files.copy(in, c);
