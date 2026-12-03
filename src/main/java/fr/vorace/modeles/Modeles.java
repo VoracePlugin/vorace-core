@@ -2813,9 +2813,9 @@ public final class Modeles {
                     // « @<os> » (1.13.0, effets 3D qui remplacent les particules) : l'effet naît là où est cet os à cet instant
                     // (« @milieu » : à mi-hauteur du modèle), tourné comme le modèle, sans viser ni voler
                     if (surOs != null) {
-                        Location l = surOs.equals("milieu") ? null : positionOs(surOs);
-                        if (l == null) l = position().add(0, modele.hauteur() / 32.0 * taille, 0);
-                        Instance fx = apparition(p[1], l, yaw, p[2], t * taille);
+                        Location lfx = surOs.equals("milieu") ? null : positionOs(surOs);
+                        if (lfx == null) lfx = position().add(0, modele.hauteur() / 32.0 * taille, 0);
+                        Instance fx = apparition(p[1], lfx, yaw, p[2], t * taille);
                         if (fx != null && spectateurs != null) {
                             List<Player> vus = new ArrayList<>();
                             for (UUID u : spectateurs) { Player j = Bukkit.getPlayer(u); if (j != null) vus.add(j); }
