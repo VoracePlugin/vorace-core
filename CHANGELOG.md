@@ -1,5 +1,10 @@
 # Journal des changements
 
+## 1.12.0
+
+- `VoraceAPI.aAnimation(modele, animation)` : savoir si un modèle a une animation avant de la jouer (Matsuri Cœur choisit la
+  variante « _une_main » ou « _deux_mains » d'une compétence selon l'arme tenue, retour d'Antoine du 3 déc.).
+
 ## 1.11.1
 
 - `construire-local.sh` (compilation sans Gradle) copie toutes les ressources, comme Gradle : le jar 1.11.0 compilé ainsi

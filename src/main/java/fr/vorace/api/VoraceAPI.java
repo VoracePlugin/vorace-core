@@ -380,4 +380,14 @@ public final class VoraceAPI {
     public static boolean eclat(Entity cible, Entity source, boolean garde) {
         return plugin != null && plugin.modeles() != null && plugin.modeles().eclat(cible, source, garde);
     }
+
+    /**
+     * Le modèle animé {@code modele} a-t-il l'animation {@code animation} ? Pour choisir une variante (« taille_une_main ») avant
+     * de l'envoyer à {@link #animerJoueur(Player, String, String)} : une animation absente y arrêterait le pantin en cours.
+     */
+    public static boolean aAnimation(String modele, String animation) {
+        if (plugin == null || plugin.modeles() == null || modele == null || animation == null) return false;
+        fr.vorace.modeles.ModeleBB m = plugin.modeles().modele(modele);
+        return m != null && m.animations().containsKey(animation.toLowerCase(java.util.Locale.ROOT));
+    }
 }
