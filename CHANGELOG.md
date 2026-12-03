@@ -1,5 +1,12 @@
 # Journal des changements
 
+## 1.13.0
+
+- Clé de script `apparition <modèle> <animation> [taille] @<os>` : le modèle naît à la position de cet os à cet instant
+  (`@milieu` : à mi-hauteur du modèle), tourné comme lui, sans viser. Sert aux effets 3D de MatsuriClasses (`fx_*`) qui
+  remplacent les particules des animations (retour d'Antoine du 3 déc. : « change toutes les particules des animations par
+  des vrais effets modélisés »).
+
 ## 1.12.0
 
 - `VoraceAPI.aAnimation(modele, animation)` : savoir si un modèle a une animation avant de la jouer (Matsuri Cœur choisit la

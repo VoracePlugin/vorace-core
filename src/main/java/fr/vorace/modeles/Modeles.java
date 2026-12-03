@@ -2792,20 +2792,36 @@ public final class Modeles {
                     else for (UUID u : spectateurs) { Player j = Bukkit.getPlayer(u); if (j != null) j.spawnParticle(p, l, sp.nombre(), r, r, r, sp.vitesse(), donnees, true); }
                 }
                 case "timeline" -> {
-                    // « apparition <modèle> <animation> [taille] [posee[=centre]] » : un modèle éphémère au même endroit, tourné
+                    // « apparition <modèle> <animation> [taille] [posee[=centre]] [@os] » : un modèle éphémère au même endroit, tourné
                     // pareil ; « posee » : visé, il est déplacé d'un bloc sur la cible au lieu d'être étiré jusqu'à elle (Visee.posee)
                     String[] p = e.valeur().trim().split("\\s+");
                     if (p.length < 3 || !p[0].equalsIgnoreCase("apparition")) return;
                     float t = 1f;
                     Float centre = null;
+                    String surOs = null;
                     for (int k = 3; k < p.length; k++) {
                         String x = p[k].toLowerCase(Locale.ROOT);
-                        if (x.startsWith("posee")) {
+                        if (x.startsWith("@") && x.length() > 1) {
+                            surOs = x.substring(1);
+                        } else if (x.startsWith("posee")) {
                             centre = Visee.CIBLE;
                             try { if (x.contains("=")) centre = Float.parseFloat(x.substring(x.indexOf('=') + 1)); } catch (NumberFormatException ignore) { }
                         } else {
                             try { t = Float.parseFloat(x); } catch (NumberFormatException ignore) { }
                         }
+                    }
+                    // « @<os> » (1.13.0, effets 3D qui remplacent les particules) : l'effet naît là où est cet os à cet instant
+                    // (« @milieu » : à mi-hauteur du modèle), tourné comme le modèle, sans viser ni voler
+                    if (surOs != null) {
+                        Location l = surOs.equals("milieu") ? null : positionOs(surOs);
+                        if (l == null) l = position().add(0, modele.hauteur() / 32.0 * taille, 0);
+                        Instance fx = apparition(p[1], l, yaw, p[2], t * taille);
+                        if (fx != null && spectateurs != null) {
+                            List<Player> vus = new ArrayList<>();
+                            for (UUID u : spectateurs) { Player j = Bukkit.getPlayer(u); if (j != null) vus.add(j); }
+                            fx.visiblePour(vus);
+                        }
+                        return;
                     }
                     Location ici = position();
                     // le joueur vise un point : l'apparition se tourne vers lui et vole jusqu'à lui
