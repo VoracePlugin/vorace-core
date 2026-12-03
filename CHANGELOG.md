@@ -1,5 +1,11 @@
 # Journal des changements
 
+## 1.11.1
+
+- `construire-local.sh` (compilation sans Gradle) copie toutes les ressources, comme Gradle : le jar 1.11.0 compilé ainsi
+  n'avait pas `pack-fantome/` (shaders du corps fantôme et de la copie pour soi, définitions des objets du jeu). Retour
+  d'Antoine du 3 déc. : pack « pété », pantin encore vu à la première personne, joueur invisible en F5.
+
 ## 1.11.0
 
 Compétences façon INFERNO (Devlog 2, analyse du 3 déc.) : trois effets 3D de plus, livrés et remis à chaque démarrage (comme
