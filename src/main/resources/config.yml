@@ -91,6 +91,10 @@ modeles:
   distance-affichage: 48
   # Durée du fondu entre deux animations (repos -> marche, entrée et sortie de « degat »...). 0 = coupure nette.
   fondu-secondes: 0.2
+  # (1.13.2) Fondu d'entrée des coups du pantin (animation jouée une fois, de 1,5 s au plus) : 0 = le coup part tout de
+  # suite de sa première image (le jeu adoucit entre deux images). Avec 0,2, la frappe des coups rapides (Tank) était
+  # mangée par le fondu et arrivait en retard sur le clic.
+  fondu-coups-secondes: 0.0
   # Les os de tête (« h_... », « head », « tete ») suivent le regard du mob.
   suivi-tete: true
   # Le modèle rougit un instant quand son mob est touché (1.21.4 et plus).

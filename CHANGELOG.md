@@ -1,5 +1,12 @@
 # Journal des changements
 
+## 1.13.2
+
+- Coups du pantin sans fondu d'entrée (`modeles.fondu-coups-secondes`, 0 par défaut) : une animation demandée jouée une
+  fois et courte (1,5 s au plus) part tout de suite de sa première image. Avec le fondu de 0,2 s, la frappe des coups
+  rapides (Tank : dans les 0,15 premières secondes) était mangée par le fondu et le geste arrivait en retard sur le clic
+  (retour d'Antoine du 4 déc.). Les boucles, gestes et mouvements gardent `modeles.fondu-secondes`.
+
 ## 1.13.1
 
 - `VoraceAPI.retenirApparitions(joueur, ms)` : retient pendant `ms` les apparitions qui volent du pantin de ce joueur (sorts

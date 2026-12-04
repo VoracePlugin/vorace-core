@@ -69,6 +69,12 @@ public final class Modeles {
     private final NamespacedKey clePose, cleMob, clePartie, cleTaille;
     /** Réglages (config.yml, section modeles). */
     private int intervalle = 2, distance = 48, fonduTics = 4;
+    /**
+     * (1.13.2) Fondu d'entrée d'un coup du pantin (animation demandée jouée une fois, courte) : 0 par défaut. Avec le fondu
+     * normal (0,2 s), le coup partait de la pose d'avant et sa frappe, souvent dans les 0,15 premières secondes (Tank), était
+     * mangée par le fondu : on voyait le geste arriver en retard sur le clic.
+     */
+    private int fonduCoupsTics = 0;
     /** Pantin d'un joueur : dernière pose gardée, puis retour à la pose du joueur du jeu avant l'échange (tics). */
     private int pauseFinTics = 2, sortieTics = 5;
     private boolean teinteDegats = true, suiviTete = true, effetsActifs = true;
@@ -934,6 +940,7 @@ public final class Modeles {
             intervalle = Math.max(1, Math.min(5, plugin.getConfig().getInt("modeles.intervalle-tics", 2)));
             distance = Math.max(0, plugin.getConfig().getInt("modeles.distance-affichage", 48));
             fonduTics = (int) Math.round(Math.max(0, Math.min(2, plugin.getConfig().getDouble("modeles.fondu-secondes", 0.2))) * 20);
+            fonduCoupsTics = (int) Math.round(Math.max(0, Math.min(2, plugin.getConfig().getDouble("modeles.fondu-coups-secondes", 0.0))) * 20);
             teinteDegats = plugin.getConfig().getBoolean("modeles.teinte-degats", true);
             eclairTics = Math.max(0, Math.min(10, plugin.getConfig().getInt("modeles.eclair-tics", 2)));
             arretTics = Math.max(0, Math.min(10, plugin.getConfig().getInt("modeles.arret-tics", 2)));
@@ -1043,6 +1050,9 @@ public final class Modeles {
         /** Animation complète affichée, et la précédente pendant le fondu. */
         private String pleine, avant;
         private long debutPleine, debutAvant, debutFondu = Long.MIN_VALUE / 2;
+        /** Durée (tics) du fondu d'entrée en cours, et vrai si l'animation demandée est un coup (voir fonduCoupsTics). */
+        private int fonduEnCours = 4;
+        private boolean entreeCoup;
         private boolean pleineBoucle, avantBoucle;
         /** Derniers temps vus pour les clés d'effet (animation complète, animation par-dessus). */
         private double tEffetPleine = -1e-9, tEffetDessus = -1e-9;
@@ -2018,6 +2028,7 @@ public final class Modeles {
             forcee = a.nom();
             forceeBoucle = boucle;
             forceePartielle = dessus;
+            entreeCoup = pantin && !dessus && !boucle && !a.boucle().equals("loop") && !a.boucle().equals("hold") && a.duree() <= 1.5;
             debutForcee = tic;
             debutRetour = -1;  // coup suivant d'un combo pendant le retour : il reprend, en fondu
             if (!mob) memoriser();
@@ -2497,11 +2508,15 @@ public final class Modeles {
             long pDebut = forcee != null && !forceePartielle ? debutForcee : debutAuto;
             boolean pBoucle = forcee != null && !forceePartielle && forceeBoucle;
             if (!java.util.Objects.equals(pNom, pleine) || pDebut != debutPleine) {
-                if (!java.util.Objects.equals(pNom, pleine) && fonduTics > 0) {
+                int fe = entreeCoup && pNom != null && pNom.equals(forcee) && !forceePartielle ? fonduCoupsTics : fonduTics;
+                if (!java.util.Objects.equals(pNom, pleine) && fe > 0) {
+                    fonduEnCours = fe;
                     avant = pleine;
                     debutAvant = debutPleine;
                     avantBoucle = pleineBoucle;
                     debutFondu = tic;
+                } else if (!java.util.Objects.equals(pNom, pleine)) {
+                    debutFondu = Long.MIN_VALUE / 2;   // coup sans fondu : le fondu d'avant (s'il courait encore) s'arrête
                 }
                 pleine = pNom;
                 debutPleine = pDebut;
@@ -2515,14 +2530,14 @@ public final class Modeles {
             boolean rythmee = pa != null && pleine.equals(auto) && pleine.equals(phaseDe) && rythme(pleine) != null && pa.duree() > 0;
             double tp = rythmee ? phaseAuto % pa.duree() : tempsPiste(pa, debutPleine, pleineBoucle);
             float poids = 1f;
-            if (tic - debutFondu < fonduTics) {
+            if (tic - debutFondu < fonduEnCours) {
                 // pantin d'un joueur qui apparaît : il part de la pose que le jeu donnait au vrai joueur
                 Animation aa = avant == null ? (pantin && base instanceof Player ? poseDuJeu() : null) : trouver(avant);
                 // un mouvement réglé sur la vitesse sort du fondu depuis la pose où il en était
                 double ta = aa != null && avant != null && avant.equals(phaseAvantDe) && rythme(avant) != null
                     ? phaseAvant + (tic - debutFondu) / 20.0 : tempsPiste(aa, debutAvant, avantBoucle);
                 couches.add(new Animateur.Couche(aa, ta, 1f, false));
-                poids = (tic - debutFondu) / (float) fonduTics;
+                poids = (tic - debutFondu) / (float) fonduEnCours;
                 if (avant == null && pantin && base instanceof Player && ancre == null) {
                     // le corps part de l'orientation du vrai joueur (en retard sur son regard) et tourne vers le regard
                     float regard = l.getYaw(), c = corps((LivingEntity) base);
