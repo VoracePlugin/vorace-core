@@ -1,5 +1,13 @@
 # Journal des changements
 
+## 1.14.0
+
+- **Pantin à la première personne, bras seulement** (retour d'Antoine du 4 déc. : « il faut toujours le système de pantin
+  comme à l'époque, on voit les bras, on voit pas le corps ») : la copie pour soi n'est plus effacée en entier. Ses bras,
+  leurs manches d'armure et les objets tenus restent visibles à la première personne ; tête, torse, jambes et leur armure
+  sont effacés près de la caméra. La copie est de nouveau reculée (`pantin.recul-pour-soi`, 4 pixels), comme avant 1.10.0.
+  Le geste du coup se voit donc à la première personne, et non plus seulement le bras du jeu.
+
 ## 1.13.2
 
 - Coups du pantin sans fondu d'entrée (`modeles.fondu-coups-secondes`, 0 par défaut) : une animation demandée jouée une

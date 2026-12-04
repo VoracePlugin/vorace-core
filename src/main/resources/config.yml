@@ -123,10 +123,12 @@ pantin:
   # téléportations marchent ; sinon, un plugin qui téléporte doit d'abord appeler VoraceAPI.arreterJoueur. false : ancien
   # suivi (le corps suit avec un léger retard).
   monter-sur-le-joueur: true
-  # À la première personne, le joueur ne voit plus son pantin (retour du 3 déc. : « des fois c'est un peu bizarre ») : sa
-  # copie est effacée en entier par le shader du pack, il ne voit que les effets de ses compétences ; en F5 et chez les
-  # autres, le pantin est entier, à sa vraie place. (Les anciennes clés recul-pour-soi, recul-regard-bas, casque-pour-soi,
-  # premiere-personne, premiere-personne-sans-mouvements et soi-tourne-avec-la-camera ne servent plus.)
+  # À la première personne, le joueur voit les BRAS de son pantin (et ce qu'ils tiennent), pas son corps (retour d'Antoine
+  # du 4 déc. : le système d'avant 1.10.0, mais sans le corps) : tête, torse, jambes et leur armure sont effacés près de la
+  # caméra par le shader du pack. En F5 et chez les autres, le pantin est entier.
+  # Sa copie est reculée de ce nombre de pixels (comme le mod « First Person Model ») : ses bras et son arme partent devant
+  # lui sans avoir les épaules dans la caméra. 0 : pas de recul.
+  recul-pour-soi: 4
   # Taille du pantin des joueurs. Le jeu dessine ses joueurs à 0,9375 (1,875 bloc de haut) : à 1, le pantin fait 2 blocs et
   # son crâne entre dans le plafond d'un couloir de 2 blocs.
   taille: 0.9375

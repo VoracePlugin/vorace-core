@@ -93,6 +93,11 @@ public final class Modeles {
      * voient toujours la tête du pantin.
      */
     private boolean pantinCacherTete = false;
+    /**
+     * (1.14.0) Recul (pixels) de la copie que le joueur voit de lui-même, comme avant 1.10.0 (mod « First Person Model ») :
+     * il voit ses bras et son arme partir devant lui sans avoir les épaules dans la caméra.
+     */
+    private float pantinRecul = 4f;
     /** Taille du pantin d'un joueur : le jeu dessine ses joueurs à 0,9375 (30 pixels de haut, 1,875 bloc), pas à 1 (2 blocs). */
     private float pantinTaille = 0.9375f;
     /** Part de l'écart au regard que le corps du pantin rattrape à chaque tic en marche (1 : toujours face au regard), et écart maximal tête-corps. */
@@ -952,6 +957,7 @@ public final class Modeles {
             pauseFinTics = (int) Math.round(Math.max(0, Math.min(1, plugin.getConfig().getDouble("pantin.pause-fin-secondes", 0.1))) * 20);
             sortieTics = (int) Math.round(Math.max(0, Math.min(1, plugin.getConfig().getDouble("pantin.retour-secondes", 0.25))) * 20);
             pantinCacherTete = plugin.getConfig().getBoolean("pantin.cacher-sa-tete", false);
+            pantinRecul = (float) Math.max(0, Math.min(12, plugin.getConfig().getDouble("pantin.recul-pour-soi", 4)));
             pantinCorpsVersMouvement = plugin.getConfig().getBoolean("pantin.corps-vers-le-mouvement", true);
             economieImages = plugin.getConfig().getBoolean("modeles.economie-images", true);
             armuresFondues = plugin.getConfig().getBoolean("pantin.armures-fondues", true);
@@ -1461,13 +1467,21 @@ public final class Modeles {
             return pa == null || pa.vueMainDuJeu();
         }
 
+        /**
+         * (1.14.0, retour d'Antoine du 4 déc. : « on voit les bras, on voit pas le corps ») : à la première personne, le
+         * joueur revoit son pantin comme avant 1.10.0, mais seulement ses bras (et ce qu'ils tiennent). Le reste de sa copie
+         * (tête, torse, jambes et leur armure) est marqué : le shader du pack l'efface tout près de la caméra. En F5, entier.
+         */
         private ItemStack objetSoi(int k) {
             ItemStack o = objets[k];
-            return o == null ? null : MarqueSoi.marquer(o);
+            if (o == null) return null;
+            return MarqueSoi.bras(modele, k) ? o : MarqueSoi.marquer(o);
         }
 
         private ItemStack armureSoi(int a) {
-            return MarqueSoi.marquer(armureObjets.get(a));
+            ItemStack o = armureObjets.get(a);
+            boolean bras = main(a) != 0 && main(a) != 3 || a < armureOs.size() && MarqueSoi.bras(modele, armureOs.get(a));
+            return bras ? o : MarqueSoi.marquer(o);
         }
 
         boolean copieSoi() {
@@ -2652,8 +2666,9 @@ public final class Modeles {
             // première image visible : posée d'un coup (sans glisser depuis l'échelle 0 des images d'attente), et le vrai joueur
             // ne disparaît qu'à ce moment-là (quandVisible) : avant, il disparaissait 2 ou 3 tics avant que son pantin se montre
             boolean premiere = !attente && !visibleUneFois;
-            // copie pour soi : à la même place que le pantin des autres (plus de recul : elle n'est vue qu'en F5)
-            Vector3f recul = new Vector3f();
+            // copie pour soi : reculée vers l'arrière du corps (l'avant du modèle regarde -z), comme avant 1.10.0
+            Vector3f recul = partiesSoi.length == 0 || pantinRecul <= 0 ? new Vector3f()
+                : new Quaternionf().rotateY((float) (Math.PI - Math.toRadians(yaw))).transform(new Vector3f(0, 0, pantinRecul / 16f * taille));
             for (int k = 0; k < parties.length; k++) {
                 ItemDisplay d = parties[k];
                 if (d == null || poses[k] == null || !d.isValid()) continue;
