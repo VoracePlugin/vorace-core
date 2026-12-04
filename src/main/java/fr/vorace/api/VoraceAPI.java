@@ -305,6 +305,14 @@ public final class VoraceAPI {
         if (plugin != null && plugin.modeles() != null) plugin.modeles().viser(joueur, cible);
     }
 
+    /**
+     * (1.13.1) Retient pendant {@code ms} les apparitions qui volent du pantin de ce joueur (sorts lancés), pas celles posées
+     * sur un os : pour un plugin qui fait voler lui-même un vrai projectile, à l'endroit exact visé. 0 l'annule.
+     */
+    public static void retenirApparitions(Player joueur, long ms) {
+        if (plugin != null && plugin.modeles() != null) plugin.modeles().retenirApparitions(joueur, ms);
+    }
+
     /** Arrête l'animation du pantin du joueur (il redevient visible). */
     public static void arreterJoueur(Player joueur) {
         if (plugin != null && plugin.pantins() != null) plugin.pantins().arreter(joueur);

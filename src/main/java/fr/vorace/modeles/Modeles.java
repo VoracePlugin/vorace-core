@@ -787,6 +787,27 @@ public final class Modeles {
         else visees.put(joueur.getUniqueId(), new Object[] {cible.clone(), System.currentTimeMillis() + 2000});
     }
 
+    /** Joueur → heure (ms) jusqu'à laquelle les apparitions qui volent de son pantin sont retenues (1.13.1). */
+    private final Map<UUID, Long> retenues = new HashMap<>();
+
+    /**
+     * Retient pendant {@code ms} les apparitions qui volent du pantin de ce joueur (les sorts lancés), pas celles posées sur
+     * un os (« @os » : pentacle, lueur dans la main) : un plugin qui fait voler lui-même un vrai projectile (matsuri-coeur,
+     * projectiles précis) évite ainsi d'en montrer deux. 0 l'annule.
+     */
+    public void retenirApparitions(Player joueur, long ms) {
+        if (joueur == null) return;
+        if (ms <= 0) retenues.remove(joueur.getUniqueId());
+        else retenues.put(joueur.getUniqueId(), System.currentTimeMillis() + ms);
+    }
+
+    private boolean retenue(UUID joueur) {
+        Long t = joueur == null ? null : retenues.get(joueur);
+        if (t == null) return false;
+        if (t < System.currentTimeMillis()) { retenues.remove(joueur); return false; }
+        return true;
+    }
+
     /** Le point visé par ce joueur s'il est encore valable et dans ce monde, sinon null. */
     private Location visee(UUID joueur, org.bukkit.World monde) {
         Object[] v = joueur == null ? null : visees.get(joueur);
@@ -2823,6 +2844,7 @@ public final class Modeles {
                         }
                         return;
                     }
+                    if (retenue(proprietaire)) return;   // un vrai projectile vole à sa place (retenirApparitions)
                     Location ici = position();
                     // le joueur vise un point : l'apparition se tourne vers lui et vole jusqu'à lui
                     float lacet = yaw;

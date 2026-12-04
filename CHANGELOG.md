@@ -1,5 +1,11 @@
 # Journal des changements
 
+## 1.13.1
+
+- `VoraceAPI.retenirApparitions(joueur, ms)` : retient pendant `ms` les apparitions qui volent du pantin de ce joueur (sorts
+  lancés), pas celles posées sur un os (`@os` : pentacle, lueur). Pour un plugin qui fait voler lui-même un vrai projectile
+  à l'endroit exact visé (matsuri-coeur 0.49.12) : on n'en voit plus deux.
+
 ## 1.13.0
 
 - Clé de script `apparition <modèle> <animation> [taille] @<os>` : le modèle naît à la position de cet os à cet instant
