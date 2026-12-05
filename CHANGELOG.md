@@ -1,5 +1,21 @@
 # Journal des changements
 
+## 1.21.0
+
+- **Sorts projetés dessinés par le mod** (`mod.dessin-sorts`, faux par défaut ; mod client 0.6.0, protocole 5) : un plugin
+  de combat lance un sort avec `VoraceAPI.lancerSortMod` et dit où il s'arrête avec `VoraceAPI.finSortMod` ; le mod le fait
+  voler lui-même sur la même ligne et à la même vitesse que le serveur, à chaque image, et le dessine en lumière (couleurs
+  ajoutées à l'image, sans texture) : `foudre` (vrai éclair en zigzag qui change 22 fois par seconde, avec ses branches,
+  arcs qui jaillissent à l'impact), `faisceau` (rayon de lumière enroulé de deux fils, anneau et rais à l'impact, puis il
+  s'amincit), toute autre valeur : une boule de lumière avec sa traînée. `VoraceAPI.sortsParLeMod` dit à qui ne plus montrer
+  les modèles d'entités du sort.
+- **Les sorts partent au clic** : un coup annoncé (`annoncerCoups`) peut porter son sort ; le mod du lanceur le fait partir
+  au clic, après le délai du geste, sur la ligne de son regard, et l'arrête sur le premier bloc ou la première créature de
+  son monde ; quand le serveur lance le même sort, il le reconnaît (pas de doublon) ; si le serveur s'arrête ailleurs, un
+  éclat est aussi dessiné au point du serveur ; sans réponse du serveur en 0,7 s, il s'efface.
+- `/vorace mod sorts [mod|entites]` (comparer avec les modèles d'avant) et `/vorace mod sort [foudre|faisceau]` (en lancer
+  un à l'essai, sans dégâts). Pas de lumière projetée sur les blocs autour (le jeu ne le permet pas sans shaders).
+
 ## 1.20.0
 
 - **Mobs, effets et modèles posés dessinés par le mod** (`mod.dessin-modeles`, faux par défaut ; mod client 0.5.0) : comme

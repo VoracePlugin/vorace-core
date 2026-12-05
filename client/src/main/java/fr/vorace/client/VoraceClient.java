@@ -41,6 +41,12 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -100,6 +106,8 @@ public final class VoraceClient implements ClientModInitializer {
     private record CorpsADessiner(int modele, int base, fr.vorace.modeles.Animateur.Pose[] poses, Vector3f recul, double[] place, int teinte) {}
 
     private final java.util.List<CorpsADessiner> corpsADessiner = new java.util.ArrayList<>();
+    /** Les sorts projetés (0.6.0). */
+    private final RenduSorts renduSorts = new RenduSorts();
     /** Joueurs dont le mod dessine le corps à cette image : le jeu ne dessine pas leur corps à lui (ni leur main). */
     private final java.util.Set<Integer> corpsDessines = new java.util.HashSet<>();
     private long corpsEnTout, quadsEnTout;
@@ -115,7 +123,14 @@ public final class VoraceClient implements ClientModInitializer {
         return "serveur=" + (serveur == null ? "aucun" : serveur) + " modeles=" + lecteur.modeles() + " pilotes=" + lecteur.pilotes()
             + " animations=" + lecteur.animations() + " affichages=" + posees + " poses=" + poseesEnTout + " dessines=" + dessines
             + " morceaux=" + dessinesEnTout + " corps=" + corpsDessines.size() + " corpsEnTout=" + corpsEnTout + " quads=" + quadsEnTout + " images=" + images
-            + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions();
+            + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions() + " " + sorts();
+    }
+
+    /** Sorts projetés depuis la connexion. */
+    String sorts() {
+        int[] s = lecteur.sorts().compteurs();
+        return "sortsRecus=" + s[0] + " sortsPredits=" + s[1] + " sortsReconnus=" + s[2] + " sortsEffaces=" + s[3] + " sortsEcarts=" + s[4]
+            + " sortsEnVol=" + lecteur.sorts().vols().size() + " sortsDessines=" + renduSorts.dessinesEnTout + " sortsQuads=" + renduSorts.quads;
     }
 
     /** Coups partis au clic depuis la connexion. */
@@ -188,6 +203,15 @@ public final class VoraceClient implements ClientModInitializer {
         }));
         WorldRenderEvents.START.register(this::dessiner);
         WorldRenderEvents.AFTER_ENTITIES.register(this::dessinerMorceaux);
+        // (0.6.0) les sorts : après l'eau et le verre, en lumière ajoutée à l'image
+        WorldRenderEvents.AFTER_TRANSLUCENT.register(contexte -> {
+            if (!actif) return;
+            try {
+                renduSorts.dessiner(contexte, lecteur.sorts(), System.nanoTime());
+            } catch (RuntimeException e) {
+                if (erreurs++ < 5) JOURNAL.warn("Dessin des sorts impossible", e);
+            }
+        });
 
         // /voracemod : état du mod ; /voracemod bascule : coupe ou remet le pilotage (pour comparer avec et sans)
         ClientCommandRegistrationCallback.EVENT.register((repartiteur, acces) -> repartiteur.register(
@@ -339,7 +363,7 @@ public final class VoraceClient implements ClientModInitializer {
         corpsADessiner.clear();
         corpsDessines.clear();
         dessines = 0;
-        if (!actif || monde == null || lecteur.modeles() == 0) return;
+        if (!actif || monde == null) return;
         float partiel = contexte.tickCounter().getGameTimeDeltaPartialTick(false);
         int[] n = {0};
         // à la première personne, le joueur ne voit de son pantin que les morceaux de sa copie faits pour ça (bras, objets
@@ -358,6 +382,42 @@ public final class VoraceClient implements ClientModInitializer {
                 public float hauteur(int entite) {
                     Entity e = monde.getEntity(entite);
                     return e == null ? Float.NaN : e.getBbHeight();
+                }
+
+                @Override
+                public double[] oeil() {
+                    if (jeu.player == null) return null;
+                    Vec3 o = jeu.player.getEyePosition(partiel), r = jeu.player.getViewVector(partiel);
+                    return new double[]{o.x, o.y, o.z, r.x, r.y, r.z};
+                }
+
+                @Override
+                public int moi() {
+                    return moi;
+                }
+
+                @Override
+                public double[] obstacle(double x, double y, double z, double dx, double dy, double dz, double longueur, double rayon) {
+                    // comme le serveur : les blocs (formes de collision, sans les liquides), puis les créatures (boîtes grossies du rayon)
+                    Vec3 de = new Vec3(x, y, z), a = new Vec3(x + dx * longueur, y + dy * longueur, z + dz * longueur);
+                    double meilleur = Double.MAX_VALUE;
+                    int genre = -1;
+                    BlockHitResult b = monde.clip(new ClipContext(de, a, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, jeu.player));
+                    if (b.getType() != HitResult.Type.MISS) {
+                        meilleur = b.getLocation().distanceTo(de);
+                        genre = Protocole.FIN_BLOC;
+                    }
+                    for (Entity e : monde.getEntities(jeu.player, new AABB(de, a).inflate(rayon + 0.5),
+                        e -> e instanceof LivingEntity l && l.isAlive() && !(e instanceof Player) && !(e instanceof ArmorStand))) {
+                        AABB boite = e.getBoundingBox().inflate(rayon);
+                        java.util.Optional<Vec3> h = boite.clip(de, a);
+                        double dd = h.isPresent() ? h.get().distanceTo(de) : boite.contains(de) ? 0 : Double.MAX_VALUE;
+                        if (dd < meilleur) {
+                            meilleur = dd;
+                            genre = Protocole.FIN_CIBLE;
+                        }
+                    }
+                    return genre < 0 ? null : new double[]{meilleur, genre};
                 }
             }, new Lecteur.Poseur() {
                 @Override

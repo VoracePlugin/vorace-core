@@ -38,7 +38,7 @@ public final class Protocole {
 
     public static final String CANAL = "vorace:mod";
     /** Version du protocole : le serveur ne parle qu'aux mods de la même version. */
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
 
     /** Client → serveur et serveur → client : version du protocole (int), version du mod ou du plugin (texte). */
     public static final byte BONJOUR = 0;
@@ -92,6 +92,17 @@ public final class Protocole {
      */
     public static final byte CORPS = 16;
 
+    /**
+     * (1.21.0) Un sort projeté part (Javelot de foudre, Faisceau...) : le mod le dessine lui-même, en vol droit à vitesse
+     * fixe, comme le serveur le fait avancer ; le lanceur qui l'a déjà fait partir au clic le reconnaît et garde son avance.
+     */
+    public static final byte SORT = 17;
+    /** Un sort projeté s'arrête : sur une cible, sur un bloc, ou au bout de sa portée (point exact donné par le serveur). */
+    public static final byte SORT_FIN = 18;
+
+    /** Fin d'un sort : au bout de sa portée, sur un bloc, sur une cible. */
+    public static final int FIN_PORTEE = 0, FIN_BLOC = 1, FIN_CIBLE = 2;
+
     /** Coups prévus : le clic ne compte pas quand le joueur vise un bloc (il mine). */
     public static final int PAS_SUR_BLOC = 1;
 
@@ -143,7 +154,32 @@ public final class Protocole {
      * Un coup que le serveur jouera si le joueur clique entre debutMs et finMs (millisecondes après l'arrivée du message ;
      * finMs négatif : sans limite).
      */
-    public record Coup(int anim, int debutMs, int finMs) {}
+    public record Coup(int anim, int debutMs, int finMs, Sort sort) {
+        public Coup(int anim, int debutMs, int finMs) {
+            this(anim, debutMs, finMs, null);
+        }
+    }
+
+    /**
+     * Un sort projeté, tel que le mod le dessine et le fait voler.
+     *
+     * @param style    dessin : « foudre », « faisceau »... (le mod dessine une boule de lumière pour un style qu'il ne connaît pas)
+     * @param couleur  couleur de la lueur (0xRRGGBB)
+     * @param taille   épaisseur (blocs)
+     * @param vitesse  blocs par tic du serveur (vol droit à vitesse fixe)
+     * @param portee   distance maximale (blocs, depuis son départ)
+     * @param rayon    rayon de ce qu'il touche (blocs)
+     * @param delaiMs  après le clic, le temps que le geste le lance (pour le faire partir au clic)
+     * @param depart   distance devant l'œil où il part (blocs)
+     */
+    public record Sort(String style, int couleur, float taille, float vitesse, float portee, float rayon, int delaiMs, float depart,
+                       boolean traverse) {}
+
+    /** Un sort projeté qui part : numéro, lanceur (entité), point de départ et direction (unitaire). */
+    public record Vol(int id, int lanceur, Sort sort, double x, double y, double z, float dx, float dy, float dz) {}
+
+    /** Fin d'un sort : numéro, genre ({@link #FIN_PORTEE}, {@link #FIN_BLOC}, {@link #FIN_CIBLE}), point exact, entité touchée (-1). */
+    public record FinSort(int id, int genre, double x, double y, double z, int entite) {}
 
     /**
      * @param memoireMs un clic donné jusqu'à tant de millisecondes avant le début du premier coup est retenu : il part à son début
@@ -308,6 +344,8 @@ public final class Protocole {
                 o.writeInt(c.anim());
                 o.writeInt(c.debutMs());
                 o.writeInt(c.finMs());
+                o.writeBoolean(c.sort() != null);
+                if (c.sort() != null) ecrireSort(o, c.sort());
             }
             o.writeShort(p.memoireMs());
             o.writeByte(p.drapeaux());
@@ -319,8 +357,64 @@ public final class Protocole {
         int instance = i.readInt();
         int n = i.readUnsignedByte();
         List<Coup> coups = new ArrayList<>(n);
-        for (int k = 0; k < n; k++) coups.add(new Coup(i.readInt(), i.readInt(), i.readInt()));
+        for (int k = 0; k < n; k++) {
+            int anim = i.readInt(), debut = i.readInt(), fin = i.readInt();
+            coups.add(new Coup(anim, debut, fin, i.readBoolean() ? lireSort(i) : null));
+        }
         return new Prevu(instance, coups, i.readUnsignedShort(), i.readUnsignedByte());
+    }
+
+    private static void ecrireSort(DataOutputStream o, Sort s) throws IOException {
+        o.writeUTF(s.style() == null ? "" : s.style());
+        o.writeInt(s.couleur());
+        o.writeFloat(s.taille());
+        o.writeFloat(s.vitesse());
+        o.writeFloat(s.portee());
+        o.writeFloat(s.rayon());
+        o.writeInt(s.delaiMs());
+        o.writeFloat(s.depart());
+        o.writeBoolean(s.traverse());
+    }
+
+    private static Sort lireSort(DataInputStream i) throws IOException {
+        return new Sort(i.readUTF(), i.readInt(), i.readFloat(), i.readFloat(), i.readFloat(), i.readFloat(), i.readInt(), i.readFloat(), i.readBoolean());
+    }
+
+    public static byte[] sort(Vol v) {
+        return ecrire(SORT, o -> {
+            o.writeInt(v.id());
+            o.writeInt(v.lanceur());
+            ecrireSort(o, v.sort());
+            o.writeDouble(v.x());
+            o.writeDouble(v.y());
+            o.writeDouble(v.z());
+            o.writeFloat(v.dx());
+            o.writeFloat(v.dy());
+            o.writeFloat(v.dz());
+        });
+    }
+
+    public static Vol lireSort(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        int id = i.readInt(), lanceur = i.readInt();
+        Sort s = lireSort(i);
+        return new Vol(id, lanceur, s, i.readDouble(), i.readDouble(), i.readDouble(), i.readFloat(), i.readFloat(), i.readFloat());
+    }
+
+    public static byte[] finSort(FinSort f) {
+        return ecrire(SORT_FIN, o -> {
+            o.writeInt(f.id());
+            o.writeByte(f.genre());
+            o.writeDouble(f.x());
+            o.writeDouble(f.y());
+            o.writeDouble(f.z());
+            o.writeInt(f.entite());
+        });
+    }
+
+    public static FinSort lireFinSort(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new FinSort(i.readInt(), i.readUnsignedByte(), i.readDouble(), i.readDouble(), i.readDouble(), i.readInt());
     }
 
     /** @param siege hauteur du siège du modèle (voir {@link Image}), pour que le mod puisse le poser sans image du serveur */

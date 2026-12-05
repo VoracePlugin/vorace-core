@@ -113,6 +113,11 @@ mod:
   # (1.20.0) Les autres modèles (mobs, effets des coups, modèles posés) dessinés par le mod, de la même façon : plus aucun
   # paquet d'entité pour eux. Mêmes réserves (mod obligatoire). Aussi : /vorace mod modeles mod|entites.
   dessin-modeles: false
+  # (1.21.0) Les sorts projetés (Javelot de foudre, Faisceau... ceux que le plugin de combat lance avec
+  # VoraceAPI.lancerSortMod) dessinés par le mod : vrais éclairs et rayons, lueur, à chaque image, partis au clic chez le
+  # lanceur. Le plugin de combat ne montre plus ses modèles de sort à ceux qui ont le mod. Aussi : /vorace mod sorts mod|entites,
+  # et /vorace mod sort <style> pour en lancer un à l'essai (sans dégâts).
+  dessin-sorts: false
 
 modeles:
   # Modèles animés (plugins/Vorace/modeles-animes/*.bbmodel) : nombre de tics entre deux images de l'animation.

@@ -103,6 +103,7 @@ public final class ModClient implements PluginMessageListener, Listener {
         obligatoire = plugin.getConfig().getBoolean("mod.obligatoire", false);
         dessin = lireDessin(plugin.getConfig().getString("mod.dessin-pantins", "entites"));
         dessinModeles = plugin.getConfig().getBoolean("mod.dessin-modeles", false);
+        dessinSorts = plugin.getConfig().getBoolean("mod.dessin-sorts", false);
         delaiRefus = Math.max(3, Math.min(60, plugin.getConfig().getInt("mod.delai-refus-secondes", 10))) * 20L;
         if (!actif) joueurs.clear();
         if (obligatoire && !actif) plugin.getLogger().warning("mod.obligatoire est sans effet : mod.actif est à false.");
@@ -118,6 +119,144 @@ public final class ModClient implements PluginMessageListener, Listener {
     private int dessin;
     private final Map<Integer, byte[]> peauxEcrites = new HashMap<>();
     private boolean dessinModeles;
+
+    // ------------------------------------------------------------------ sorts projetés dessinés par le mod (1.21.0)
+
+    private boolean dessinSorts;
+    /** Sorts en vol : qui les a reçus (pour leur dire où ils s'arrêtent), et à quel tic ils sont partis. */
+    private final Map<Integer, Object[]> sortsEnVol = new HashMap<>();
+
+    /** Les sorts projetés sont-ils dessinés par le mod (mod.dessin-sorts) ? */
+    public boolean dessineSorts() {
+        return actif && dessinSorts;
+    }
+
+    /** Règle mod.dessin-sorts et l'écrit dans config.yml. */
+    public void dessineSorts(boolean oui) {
+        plugin.getConfig().set("mod.dessin-sorts", oui);
+        ecrireDansConfig("dessin-sorts", String.valueOf(oui));
+        lireReglages();
+    }
+
+    /** Ce joueur voit-il les sorts dessinés par son mod (sinon : les modèles d'entités du plugin de combat) ? */
+    public boolean voitSorts(Player p) {
+        return dessineSorts() && p != null && joueurs.containsKey(p.getUniqueId());
+    }
+
+    /**
+     * Un sort projeté part : les joueurs qui ont le mod et sont assez près le dessinent ({@link Protocole#SORT}).
+     *
+     * @return son numéro (pour {@link #finSort}), 0 si personne ne le dessine
+     */
+    public int lancerSort(Player lanceur, Protocole.Sort s, Location depart, org.bukkit.util.Vector dir) {
+        if (!dessineSorts() || s == null || depart == null || depart.getWorld() == null || dir == null) return 0;
+        int id = suivant.getAndIncrement();
+        org.bukkit.util.Vector d = dir.clone().normalize();
+        byte[] m = Protocole.sort(new Protocole.Vol(id, lanceur == null ? -1 : lanceur.getEntityId(), s, depart.getX(), depart.getY(), depart.getZ(),
+            (float) d.getX(), (float) d.getY(), (float) d.getZ()));
+        double loin = Math.max(96, s.portee() + 64);
+        Set<UUID> recus = new HashSet<>();
+        for (Etat e : joueurs.values()) {
+            Player p = e.joueur;
+            if (!p.isOnline() || !p.getWorld().equals(depart.getWorld()) || p.getLocation().distanceSquared(depart) > loin * loin) continue;
+            envoyer(e, m);
+            recus.add(p.getUniqueId());
+        }
+        if (recus.isEmpty()) return 0;
+        sortsEnVol.put(id, new Object[]{recus, ticImages});
+        return id;
+    }
+
+    /** Un sort projeté s'arrête (point exact) : ceux qui le dessinent l'apprennent. */
+    public void finSort(int id, Location ou, int genre, org.bukkit.entity.Entity cible) {
+        Object[] v = id == 0 ? null : sortsEnVol.remove(id);
+        if (v == null || ou == null) return;
+        byte[] m = Protocole.finSort(new Protocole.FinSort(id, genre, ou.getX(), ou.getY(), ou.getZ(), cible == null ? -1 : cible.getEntityId()));
+        @SuppressWarnings("unchecked") Set<UUID> recus = (Set<UUID>) v[0];
+        for (UUID u : recus) {
+            Etat e = joueurs.get(u);
+            if (e != null) envoyer(e, m);
+        }
+    }
+
+    /**
+     * Un sort décrit par une table (API des autres plugins) : style, couleur (0xRRGGBB ou « #RRGGBB »), taille, vitesse
+     * (blocs par tic), portee, rayon, delai (ms), depart (blocs devant l'œil), traverse.
+     */
+    public static Protocole.Sort sortDepuis(Map<?, ?> m) {
+        if (m == null) return null;
+        Object c = m.get("couleur");
+        int couleur = 0xFFFFFF;
+        if (c instanceof Number n) couleur = n.intValue();
+        else if (c != null) {
+            try {
+                couleur = Integer.parseInt(c.toString().replace("#", "").replace("0x", ""), 16);
+            } catch (NumberFormatException ignore) { /* blanc */ }
+        }
+        return new Protocole.Sort(String.valueOf(m.get("style") == null ? "orbe" : m.get("style")), couleur & 0xFFFFFF, nombre(m, "taille", 0.5f),
+            nombre(m, "vitesse", 1.4f), nombre(m, "portee", 24f), nombre(m, "rayon", 0.15f), (int) nombre(m, "delai", 100f), nombre(m, "depart", 0.6f),
+            Boolean.TRUE.equals(m.get("traverse")) || "true".equals(String.valueOf(m.get("traverse"))));
+    }
+
+    private static float nombre(Map<?, ?> m, String cle, float defaut) {
+        Object o = m.get(cle);
+        if (o instanceof Number n) return n.floatValue();
+        if (o == null) return defaut;
+        try {
+            return Float.parseFloat(o.toString());
+        } catch (NumberFormatException e) {
+            return defaut;
+        }
+    }
+
+    /** Les styles que le mod sait dessiner, avec leurs réglages d'essai (/vorace mod sort). */
+    public static final Map<String, Protocole.Sort> STYLES = new java.util.LinkedHashMap<>();
+    static {
+        STYLES.put("foudre", new Protocole.Sort("foudre", 0x8FB8FF, 0.55f, 2.2f, 24f, 0.15f, 100, 0.6f, false));
+        STYLES.put("faisceau", new Protocole.Sort("faisceau", 0xFFC84A, 0.5f, 2.4f, 24f, 0.12f, 100, 0.6f, false));
+    }
+
+    /**
+     * Essai sans plugin de combat (/vorace mod sort) : un sort part du regard du joueur, avance comme ceux des combos (ligne
+     * droite, vitesse fixe, lancer de rayon sur chaque tic) et s'arrête sur le premier bloc ou la première créature. Aucun dégât.
+     */
+    public boolean essaiSort(Player p, String style) {
+        Protocole.Sort s = STYLES.get(style == null ? "" : style.toLowerCase(java.util.Locale.ROOT));
+        if (s == null || !dessineSorts()) return false;
+        Location oeil = p.getEyeLocation();
+        org.bukkit.util.Vector dir = oeil.getDirection().normalize();
+        Location depart = oeil.clone().add(dir.clone().multiply(s.depart()));
+        int id = lancerSort(p, s, depart, dir);
+        if (id == 0) return false;
+        Location pos = depart.clone();
+        double[] reste = {s.portee() - s.depart()};
+        Bukkit.getScheduler().runTaskTimer(plugin, tache -> {
+            double pas = Math.min(s.vitesse(), reste[0]);
+            org.bukkit.World w = pos.getWorld();
+            org.bukkit.util.RayTraceResult ent = w.rayTraceEntities(pos, dir, pas, s.rayon(),
+                e -> e instanceof org.bukkit.entity.LivingEntity && !e.equals(p) && !(e instanceof org.bukkit.entity.ArmorStand));
+            org.bukkit.util.RayTraceResult bloc = w.rayTraceBlocks(pos, dir, pas, org.bukkit.FluidCollisionMode.NEVER, true);
+            double dEnt = ent == null ? Double.MAX_VALUE : ent.getHitPosition().distance(pos.toVector());
+            double dBloc = bloc == null ? Double.MAX_VALUE : bloc.getHitPosition().distance(pos.toVector());
+            if (ent != null && dEnt <= dBloc) {
+                finSort(id, ent.getHitPosition().toLocation(w), Protocole.FIN_CIBLE, ent.getHitEntity());
+                tache.cancel();
+                return;
+            }
+            if (bloc != null) {
+                finSort(id, bloc.getHitPosition().toLocation(w), Protocole.FIN_BLOC, null);
+                tache.cancel();
+                return;
+            }
+            pos.add(dir.clone().multiply(pas));
+            reste[0] -= pas;
+            if (reste[0] <= 1e-3 || !p.isOnline()) {
+                finSort(id, pos, Protocole.FIN_PORTEE, null);
+                tache.cancel();
+            }
+        }, 1L, 1L);
+        return true;
+    }
 
     /**
      * Les autres modèles (mobs, effets des coups, modèles posés) sont-ils dessinés par le mod (mod.dessin-modeles) ? Comme
@@ -557,7 +696,9 @@ public final class ModClient implements PluginMessageListener, Listener {
                 if (a == null) continue;
                 int id = idAnimation(a);
                 if (e.animations.add(id)) envoyer(e, animationsEcrites.computeIfAbsent(id, k -> Protocole.animation(id, a)));
-                l.add(new Protocole.Coup(id, (Integer) c[1], (Integer) c[2]));
+                // (1.21.0) le sort que lance ce coup, pour qu'il parte aussi au clic
+                Protocole.Sort sort = c.length > 3 && c[3] instanceof Map<?, ?> m && dessineSorts() ? sortDepuis(m) : null;
+                l.add(new Protocole.Coup(id, (Integer) c[1], (Integer) c[2], sort));
             }
         }
         String cle = (i == null ? 0 : i.idMod) + "|" + l + "|" + memoireMs + "|" + drapeaux;
@@ -600,6 +741,8 @@ public final class ModClient implements PluginMessageListener, Listener {
     /** Fin du tic des modèles : les images de ce tic partent en un seul message par joueur. */
     void finDeTic() {
         ticImages++;
+        // sorts dont le plugin de combat n'a jamais dit la fin (arrêté entre deux) : oubliés au bout de 20 s
+        if (!sortsEnVol.isEmpty() && ticImages % 100 == 0) sortsEnVol.values().removeIf(v -> ticImages - (Long) v[1] > 400);
         for (Etat e : joueurs.values()) {
             if (e.lot.isEmpty()) continue;
             // au plus 200 modèles par message (bien en dessous de la limite d'un message de plugin)

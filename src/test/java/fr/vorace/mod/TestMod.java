@@ -412,6 +412,87 @@ public final class TestMod {
         });
         verifier(apres[0] == 0, "pantin dessiné par le mod : en veille (ou caché pour ce joueur), plus rien n'est dessiné");
 
+        // --- sorts projetés dessinés par le mod (1.21.0)
+        Protocole.Sort foudre = new Protocole.Sort("foudre", 0x8FB8FF, 0.55f, 2.2f, 24f, 0.15f, 100, 0.6f, false);
+        Protocole.Prevu prs = Protocole.lirePrevu(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 0, -1, foudre), new Protocole.Coup(11, 5, 9)), 0, 0)));
+        Protocole.Vol volRelu = Protocole.lireSort(Protocole.sort(new Protocole.Vol(42, 99, foudre, 1.5, 65.62, -3.25, 0.6f, 0f, 0.8f)));
+        Protocole.FinSort finRelue = Protocole.lireFinSort(Protocole.finSort(new Protocole.FinSort(42, Protocole.FIN_CIBLE, 4.5, 65.62, 0.75, 1234)));
+        verifier(prs.coups().get(0).sort().equals(foudre) && prs.coups().get(1).sort() == null && volRelu.equals(new Protocole.Vol(42, 99, foudre, 1.5, 65.62, -3.25, 0.6f, 0f, 0.8f))
+            && finRelue.equals(new Protocole.FinSort(42, Protocole.FIN_CIBLE, 4.5, 65.62, 0.75, 1234)), "sorts : annonce, départ et fin relus tels qu'écrits");
+        // vu par un autre joueur : il vole à la vitesse du serveur et s'arrête au point du serveur, quand il l'atteint
+        Lecteur lo = new Lecteur();
+        long s0 = 3_000_000_000L;
+        lo.recevoir(Protocole.sort(new Protocole.Vol(42, 99, foudre, 0, 64, 0, 0f, 0f, 1f)), s0);
+        Sorts.Vol vo = lo.sorts().vols().get(0);
+        double d1 = vo.distance(s0 + 100_000_000L);
+        lo.recevoir(Protocole.finSort(new Protocole.FinSort(42, Protocole.FIN_CIBLE, 0, 64, 6.0, 7)), s0 + 120_000_000L);
+        boolean volePlusLoin = vo.distance(s0 + 130_000_000L) > 4.4 && vo.apresFin(s0 + 130_000_000L) < 0;
+        double arret = vo.distance(s0 + 400_000_000L);
+        lo.dessiner(s0 + 1_000_000_000L, md, (e, tt, g, ee, d) -> { });
+        verifier(Math.abs(d1 - 4.4) < 1e-5 && volePlusLoin && Math.abs(arret - 6.0) < 1e-6 && vo.genre == Protocole.FIN_CIBLE && lo.sorts().vols().isEmpty(),
+            "sorts vus par un autre joueur : 4,4 blocs en 0,1 s (2,2 par tic), il continue jusqu'au point du serveur (6 blocs), s'y arrête, puis s'en va");
+        // lancé par le joueur de ce jeu : il part au clic, s'arrête sur l'obstacle vu ici, le serveur le reconnaît sans doublon
+        double[] obstacleA = {3.0};
+        Lecteur.Monde mm = new Lecteur.Monde() {
+            public float regard(int entite) { return 0f; }
+            public float hauteur(int entite) { return SIEGE; }
+            public double[] oeil() { return new double[]{0, 65.62, 0, 0, 0, 1}; }
+            public int moi() { return 99; }
+            public double[] obstacle(double x, double y, double z, double dx, double dy, double dz, double longueur, double rayon) {
+                double reste = obstacleA[0] - z;
+                return reste >= 0 && reste <= longueur ? new double[]{reste, Protocole.FIN_CIBLE} : null;
+            }
+        };
+        Lecteur lm = new Lecteur();
+        lm.recevoir(Protocole.squelette(1, m), 0);
+        lm.recevoir(Protocole.animation(10, essai), 0);
+        lm.recevoir(Protocole.pantin(new Protocole.Pantin(7, 1, 99, 1f, RECUL, true, trd.keySet().stream().mapToInt(Integer::intValue).toArray())), 0);
+        lm.recevoir(Protocole.liaisons(7, liaisons(pd, trd, 40f)), 0);
+        lm.recevoir(Protocole.veille(7, SIEGE), 0);
+        long c0 = 5_000_000_000L;
+        lm.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 0, -1, foudre)), 0, 0)), c0);
+        lm.dessiner(c0, mm, (e, tt, g, ee, d) -> { });
+        boolean clique = lm.clic(c0 + 10_000_000L, false);
+        lm.dessiner(c0 + 50_000_000L, mm, (e, tt, g, ee, d) -> { });
+        boolean pasEncore = lm.sorts().vols().isEmpty();
+        lm.dessiner(c0 + 120_000_000L, mm, (e, tt, g, ee, d) -> { });
+        Sorts.Vol vm = lm.sorts().vols().isEmpty() ? null : lm.sorts().vols().get(0);
+        boolean parti = vm != null && vm.predit && Math.abs(vm.z - 0.6) < 1e-6 && Math.abs(vm.y - 65.62) < 1e-9 && vm.departNs == c0 + 110_000_000L;
+        lm.dessiner(c0 + 200_000_000L, mm, (e, tt, g, ee, d) -> { });
+        boolean arrete = vm != null && Math.abs(vm.fin - 2.4) < 1e-6 && vm.genre == Protocole.FIN_CIBLE;
+        lm.recevoir(Protocole.depart(7, 10), c0 + 160_000_000L);
+        lm.recevoir(Protocole.sort(new Protocole.Vol(77, 99, foudre, 0.01, 65.62, 0.6, 0f, 0f, 1f)), c0 + 210_000_000L);
+        boolean reconnu = lm.sorts().vols().size() == 1 && vm.id == 77 && vm.confirme;
+        lm.recevoir(Protocole.finSort(new Protocole.FinSort(77, Protocole.FIN_CIBLE, 0.01, 65.62, 3.0, 5)), c0 + 260_000_000L);
+        boolean memeFin = lm.sorts().vols().size() == 1 && lm.sorts().compteurs()[4] == 0;
+        verifier(clique && pasEncore && parti && arrete && reconnu && memeFin,
+            "sorts partis au clic : le sort part 0,1 s après le clic (le geste) sur la ligne du regard, s'arrête sur l'obstacle vu ici (2,4 blocs), "
+                + "le serveur le reconnaît sans le dessiner deux fois, même point d'arrêt");
+        // le serveur s'arrête ailleurs (cible qui a bougé) : un éclat est aussi dessiné à son point
+        lm.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 0, -1, foudre)), 0, 0)), c0 + 900_000_000L);
+        lm.clic(c0 + 900_000_000L, false);
+        lm.dessiner(c0 + 1_100_000_000L, mm, (e, tt, g, ee, d) -> { });
+        lm.recevoir(Protocole.depart(7, 10), c0 + 1_100_000_000L);
+        lm.recevoir(Protocole.sort(new Protocole.Vol(78, 99, foudre, 0, 65.62, 0.6, 0f, 0f, 1f)), c0 + 1_150_000_000L);
+        lm.recevoir(Protocole.finSort(new Protocole.FinSort(78, Protocole.FIN_BLOC, 0, 65.62, 9.0, -1)), c0 + 1_200_000_000L);
+        boolean eclatEnPlus = lm.sorts().compteurs()[4] == 1 && lm.sorts().vols().stream().anyMatch(v -> v.eclatSeul && Math.abs(v.z - 9.0) < 1e-9);
+        // le serveur ne lance rien : le sort parti ici s'efface
+        obstacleA[0] = 99;
+        lm.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 0, -1, foudre)), 0, 0)), c0 + 3_000_000_000L);
+        lm.clic(c0 + 3_000_000_000L, false);
+        lm.dessiner(c0 + 3_200_000_000L, mm, (e, tt, g, ee, d) -> { });
+        int avantEfface = lm.sorts().vols().size();
+        lm.dessiner(c0 + 3_900_000_000L, mm, (e, tt, g, ee, d) -> { });
+        verifier(eclatEnPlus && avantEfface == 1 && lm.sorts().vols().isEmpty() && lm.sorts().compteurs()[3] == 1,
+            "sorts partis au clic : arrêt du serveur à 6,6 blocs du nôtre, éclat aussi au point du serveur ; sans réponse du serveur en 0,7 s, le sort s'efface");
+        // éclair : extrémités exactes, 2^n segments, écarts bornés
+        double[][] ec = Sorts.eclair(12345L, new double[]{0, 0, 0}, new double[]{0, 0, 10}, 1.0, 4);
+        double ecMax = 0;
+        for (double[] qe : ec) ecMax = Math.max(ecMax, Math.hypot(qe[0], qe[1]));
+        double[][] ec2 = Sorts.eclair(12345L, new double[]{0, 0, 0}, new double[]{0, 0, 10}, 1.0, 4);
+        verifier(ec.length == 17 && ec[0][2] == 0 && ec[16][2] == 10 && ecMax > 0.05 && ecMax < 2.0 && java.util.Arrays.deepEquals(ec, ec2),
+            "sorts : un éclair de 16 segments, extrémités exactes, écart au plus " + String.format("%.2f", ecMax) + " bloc, le même pour la même graine");
+
         // --- modèle non porté (effet, mob) dessiné par le mod : il suit sa base, ou glisse d'une place à la suivante
         Lecteur lp = new Lecteur();
         lp.exact(true);

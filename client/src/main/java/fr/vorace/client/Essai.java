@@ -47,7 +47,7 @@ final class Essai {
             }
             // coups au clic : à partir de la 38e seconde (le serveur d'essai ne joue alors plus rien sur le pantin), le bras se
             // lève toutes les 1,5 s, comme un clic du joueur ; d'abord à la première personne, puis de dos
-            if (t >= 760 && jeu.screen == null) {
+            if (t >= 760 && t < 1340 && jeu.screen == null) {
                 // à la première personne, le regard un peu baissé : les bras du pantin sont alors dans l'image
                 if (t == 760) {
                     jeu.options.setCameraType(CameraType.FIRST_PERSON);
@@ -68,6 +68,31 @@ final class Essai {
                     String nom = String.format("vorace_clic_%04d_%s.png", t, t % 30 == 1 ? "a" : t % 30 == 4 ? "b" : "c");
                     Screenshot.grab(jeu.gameDirectory, nom, jeu.getMainRenderTarget(), message -> JOURNAL.info("ESSAI CAPTURE {} cache={} {}", nom,
                         VoraceClient.cacheJoueur(), mod.etat()));
+                }
+            }
+            // (0.6.0) sorts projetés : le joueur en lance par /vorace mod sort, regard un peu baissé (ils s'arrêtent sur le sol
+            // à 7 ou 8 blocs) ; d'abord de dos, puis à la première personne ; trois ou quatre captures pendant chaque vol
+            if (t >= 1340 && jeu.screen == null) {
+                if (t == 1340) {
+                    jeu.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                    jeu.player.setXRot(12f);
+                }
+                if (t == 1440) {
+                    jeu.options.setCameraType(CameraType.FIRST_PERSON);
+                    jeu.player.setXRot(12f);
+                }
+                int[][] tirs = {{1360, 0}, {1400, 1}, {1450, 0}, {1490, 1}, {1530, 0}};
+                for (int[] tir : tirs) {
+                    if (t == tir[0]) {
+                        String style = tir[1] == 0 ? "foudre" : "faisceau";
+                        jeu.player.connection.sendCommand("vorace mod sort " + style);
+                        JOURNAL.info("ESSAI SORT t={} {} {}", t, style, mod.sorts());
+                    }
+                    int apres = t - tir[0];
+                    if (tir[0] < 1530 && (apres == 2 || apres == 4 || apres == 6 || apres == 10)) {
+                        String nom = String.format("vorace_sort_%04d_%s_%02d.png", tir[0], tir[1] == 0 ? "foudre" : "faisceau", apres);
+                        Screenshot.grab(jeu.gameDirectory, nom, jeu.getMainRenderTarget(), message -> JOURNAL.info("ESSAI CAPTURE {} {}", nom, mod.sorts()));
+                    }
                 }
             }
             if (t == secondes * 20) {

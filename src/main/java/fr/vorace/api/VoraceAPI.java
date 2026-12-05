@@ -274,13 +274,45 @@ public final class VoraceAPI {
      * chaque coup, changement d'arme, de mode) ; une annonce sert pour un seul clic.
      *
      * @param coups     chaque coup : {nom de l'animation (String), début (Integer, ms à partir de maintenant), fin (Integer,
-     *                  ms à partir de maintenant ; négatif : sans limite)} ; le premier dont la fenêtre contient le clic part
+     *                  ms à partir de maintenant ; négatif : sans limite), et (1.21.0, facultatif) le sort qu'il lance (Map,
+     *                  voir {@link #lancerSortMod})} ; le premier dont la fenêtre contient le clic part
      * @param memoireMs un clic donné jusqu'à tant de ms avant le début du premier coup est retenu : il part à son début
      * @param pasSurBloc vrai : un clic sur un bloc (miner) ne lance rien
      * @return faux si le joueur n'a pas le mod, ou si son pantin n'a aucune de ces animations
      */
     public static boolean annoncerCoups(Player joueur, String modele, java.util.List<Object[]> coups, int memoireMs, boolean pasSurBloc) {
         return plugin != null && plugin.pantins() != null && plugin.pantins().annoncerCoups(joueur, modele, coups, memoireMs, pasSurBloc, true);
+    }
+
+    /**
+     * (1.21.0) Ce joueur voit-il les sorts projetés dessinés par son mod (mod.dessin-sorts) ? Si oui, le plugin de combat ne
+     * doit pas lui montrer ses propres modèles de sort (ils seraient en double).
+     */
+    public static boolean sortsParLeMod(Player observateur) {
+        return plugin != null && plugin.modClient() != null && plugin.modClient().voitSorts(observateur);
+    }
+
+    /**
+     * (1.21.0) Un sort projeté part : les joueurs qui ont le mod le dessinent eux-mêmes, en vol droit à vitesse fixe depuis
+     * {@code depart} le long de {@code dir} (comme le plugin de combat doit le faire avancer). Le lanceur qui l'a déjà fait
+     * partir au clic (sort annoncé avec son coup, voir {@link #annoncerCoups}) le reconnaît.
+     *
+     * @param sort style (foudre, faisceau...), couleur (0xRRGGBB ou « #RRGGBB »), taille, vitesse (blocs par tic), portee,
+     *             rayon, delai (ms entre le clic et le départ), depart (blocs devant l'œil), traverse
+     * @return son numéro pour {@link #finSortMod}, 0 si personne ne le dessine
+     */
+    public static int lancerSortMod(Player lanceur, java.util.Map<String, Object> sort, org.bukkit.Location depart, org.bukkit.util.Vector dir) {
+        if (plugin == null || plugin.modClient() == null) return 0;
+        return plugin.modClient().lancerSort(lanceur, fr.vorace.modeles.ModClient.sortDepuis(sort), depart, dir);
+    }
+
+    /**
+     * (1.21.0) Un sort projeté s'arrête au point exact {@code ou}.
+     *
+     * @param genre 0 : bout de sa portée, 1 : un bloc, 2 : une cible ({@code cible})
+     */
+    public static void finSortMod(int id, org.bukkit.Location ou, int genre, org.bukkit.entity.Entity cible) {
+        if (plugin != null && plugin.modClient() != null) plugin.modClient().finSort(id, ou, genre, cible);
     }
 
     /** Plus aucun coup prévu pour ce joueur : son mod ne prédit plus rien jusqu'à la prochaine annonce. */

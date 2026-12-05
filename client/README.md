@@ -33,6 +33,12 @@ Avec `mod.dessin-pantins: corps`, le mod dessine le corps du joueur en pleine an
 du pantin (coudes, genoux, taille). Les deux moitiés d'un membre sont soudées à la jointure : pas de trou ni de
 chevauchement quand il plie. Pendant ce temps le joueur du jeu n'est pas dessiné ; dès que l'animation finit, il revient.
 
+## Les sorts (0.6.0)
+
+Avec `mod.dessin-sorts`, les sorts projetés (Javelot de foudre, Faisceau) sont dessinés par le mod en lumière, à chaque
+image, sur la ligne exacte du serveur : éclair en zigzag avec ses branches, rayon enroulé de fils de lumière, éclats à
+l'impact. Chez le lanceur, ils partent au clic.
+
 ## Dans le jeu
 
 - `/voracemod` : état du mod (serveur reconnu, modèles pilotés, animations reçues).

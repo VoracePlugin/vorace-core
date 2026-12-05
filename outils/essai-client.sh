@@ -15,7 +15,7 @@ cp "$JAR" plugins/
 mkdir -p plugins/Vorace
 # (aussi sur un bloc : à la première personne l'essai baisse le regard vers le sol pour avoir les bras du pantin dans l'image)
 # mod obligatoire et pantins dessinés par le mod : aucun morceau de pantin n'est envoyé au jeu comme entité
-printf 'pantin:\n  coups-temporaires: true\n  coups-temporaires-blocs: true\nmod:\n  obligatoire: true\n  dessin-pantins: %s\n  dessin-modeles: %s\n' "${VORACE_DESSIN:-corps}" "${VORACE_MODELES:-true}" > plugins/Vorace/config.yml
+printf 'pantin:\n  coups-temporaires: true\n  coups-temporaires-blocs: true\nmod:\n  obligatoire: true\n  dessin-pantins: %s\n  dessin-modeles: %s\n  dessin-sorts: true\n' "${VORACE_DESSIN:-corps}" "${VORACE_MODELES:-true}" > plugins/Vorace/config.yml
 URL=$(curl -fsSL "https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["downloads"]["server:default"]["url"])')
 echo "Paper : $URL"
 curl -fsSL -o paper.jar "$URL"
@@ -139,4 +139,10 @@ fi
 if [ "${VORACE_DESSIN:-corps}" = "corps" ]; then
   [ "${CORPS:-0}" -gt 500 ] || { echo "ECHEC : le mod n'a pas dessiné le corps du joueur (corpsEnTout=${CORPS:-0})"; exit 1; }
 fi
-echo "ESSAI REUSSI : $POSES poses d'entités, $MORCEAUX morceaux et $CORPS corps de joueur dessinés par le mod, $CONFIRMES coups partis au clic et confirmés"
+# sorts projetés : le serveur en a lancé, le mod les a reçus et dessinés
+SORTS=$(echo "$FIN" | grep -o 'sortsRecus=[0-9]*' | cut -d= -f2)
+SORTSD=$(echo "$FIN" | grep -o 'sortsDessines=[0-9]*' | cut -d= -f2)
+echo "Sorts : $SORTS reçus, dessinés sur $SORTSD images"
+[ "${SORTS:-0}" -ge 4 ] || { echo "ECHEC : le mod n'a presque reçu aucun sort (sortsRecus=${SORTS:-0})"; exit 1; }
+[ "${SORTSD:-0}" -ge 20 ] || { echo "ECHEC : le mod n'a presque pas dessiné de sort (sortsDessines=${SORTSD:-0})"; exit 1; }
+echo "ESSAI REUSSI : $SORTS sorts dessinés par le mod, $POSES poses d'entités, $MORCEAUX morceaux et $CORPS corps de joueur dessinés par le mod, $CONFIRMES coups partis au clic et confirmés"

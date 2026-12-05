@@ -36,6 +36,24 @@ public final class Lecteur {
 
         /** Hauteur de la boîte de l'entité (blocs), ou NaN si elle n'est pas là. */
         float hauteur(int entite);
+
+        /** (1.21.0) Le joueur de ce jeu : {x, y, z de l'œil, direction du regard}, ou null. */
+        default double[] oeil() {
+            return null;
+        }
+
+        /** (1.21.0) Entité du joueur de ce jeu, ou -1. */
+        default int moi() {
+            return -1;
+        }
+
+        /**
+         * (1.21.0) Premier obstacle sur un segment (bloc, ou créature autre que le joueur de ce jeu, boîte grossie de
+         * {@code rayon}) : {distance depuis le début, {@link Protocole#FIN_BLOC} ou {@link Protocole#FIN_CIBLE}}, ou null.
+         */
+        default double[] obstacle(double x, double y, double z, double dx, double dy, double dz, double longueur, double rayon) {
+            return null;
+        }
     }
 
     /** Reçoit la transformation d'une entité d'affichage (les objets passés sont réutilisés : les copier pour les garder). */
@@ -118,6 +136,17 @@ public final class Lecteur {
         long memoireNs;
         /** {animation, début (ns), fin (ns, Long.MAX_VALUE : sans limite)} */
         final List<long[]> coups = new ArrayList<>();
+        /** Le sort que lance chaque coup (null : aucun). */
+        final List<Protocole.Sort> sorts = new ArrayList<>();
+    }
+
+    /** (1.21.0) Les sorts projetés dessinés par le mod. */
+    private final Sorts sorts = new Sorts();
+    /** Entité du joueur de ce jeu (vue au dernier dessin). */
+    private int moi = -1;
+
+    public Sorts sorts() {
+        return sorts;
     }
 
     /** Un coup parti ici au clic, avant la réponse du serveur. */
@@ -194,6 +223,7 @@ public final class Lecteur {
 
     /** Oublie tout (déconnexion). */
     public void vider() {
+        sorts.vider();
         squelettes.clear();
         animations.clear();
         instances.clear();
@@ -229,6 +259,8 @@ public final class Lecteur {
             prediction = p;
             annonce = null;   // une annonce sert pour un seul clic : le serveur annonce la suite après chaque coup
             predites++;
+            // le sort de ce coup part aussi d'ici, quand le geste le lance
+            if (k < a.sorts.size() && a.sorts.get(k) != null) sorts.predire(p.departNs, a.sorts.get(k));
             return true;
         }
         return false;
@@ -378,10 +410,13 @@ public final class Lecteur {
                     for (Protocole.Coup c : p.coups()) {
                         a.coups.add(new long[]{c.anim(), maintenantNs + c.debutMs() * 1_000_000L,
                             c.finMs() < 0 ? Long.MAX_VALUE : maintenantNs + c.finMs() * 1_000_000L});
+                        a.sorts.add(c.sort());
                     }
                     annonce = a;
                 }
             }
+            case Protocole.SORT -> sorts.recevoir(Protocole.lireSort(message), maintenantNs, moi);
+            case Protocole.SORT_FIN -> sorts.finir(Protocole.lireFinSort(message), maintenantNs);
             case Protocole.GEL -> {
                 int[] g = Protocole.lireGel(message);
                 Instance i = instances.get(g[0]);
@@ -506,6 +541,8 @@ public final class Lecteur {
     public void dessiner(long maintenantNs, Monde monde, Poseur poseur) {
         double dt = dernierDessinNs == 0 ? 0 : Math.min(0.25, Math.max(0, (maintenantNs - dernierDessinNs) / 1e9));
         dernierDessinNs = maintenantNs;
+        moi = monde.moi();
+        sorts.avancer(maintenantNs, monde);
         float k = (float) (1 - Math.exp(-dt / DOUCEUR));
         Vector3f t = new Vector3f(), e = new Vector3f();
         Quaternionf g = new Quaternionf();
