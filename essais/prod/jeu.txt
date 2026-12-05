@@ -1,0 +1,71 @@
+[13:15:33] [Render thread/INFO]: Vorace Client 0.1.0 prêt (protocole 1).
+[13:15:39] [Render thread/INFO]: ESSAI EN JEU
+[13:15:39] [Render thread/INFO]: ESSAI t=0 ecran=class_434 serveur=aucun modeles=0 pilotes=0 animations=0 affichages=0 poses=0 images=0 erreurs=0 pilotage=oui
+[13:15:39] [Render thread/INFO]: ESSAI t=20 ecran=class_434 serveur=1.15.0 modeles=0 pilotes=0 animations=0 affichages=0 poses=0 images=0 erreurs=0 pilotage=oui
+[13:15:40] [Render thread/INFO]: ESSAI t=40 ecran=aucun serveur=1.15.0 modeles=0 pilotes=0 animations=0 affichages=0 poses=0 images=0 erreurs=0 pilotage=oui
+[13:15:41] [Render thread/INFO]: ESSAI t=60 ecran=aucun serveur=1.15.0 modeles=0 pilotes=0 animations=0 affichages=0 poses=0 images=0 erreurs=0 pilotage=oui
+[13:15:42] [Render thread/INFO]: ESSAI t=80 ecran=aucun serveur=1.15.0 modeles=0 pilotes=0 animations=0 affichages=0 poses=0 images=0 erreurs=0 pilotage=oui
+[13:15:43] [Render thread/INFO]: ESSAI t=100 ecran=aucun serveur=1.15.0 modeles=0 pilotes=0 animations=0 affichages=0 poses=0 images=0 erreurs=0 pilotage=oui
+[13:15:44] [Render thread/INFO]: ESSAI t=120 ecran=aucun serveur=1.15.0 modeles=0 pilotes=0 animations=0 affichages=0 poses=0 images=0 erreurs=0 pilotage=oui
+[13:15:45] [Render thread/INFO]: ESSAI t=140 ecran=aucun serveur=1.15.0 modeles=0 pilotes=0 animations=0 affichages=0 poses=0 images=0 erreurs=0 pilotage=oui
+[13:15:46] [Render thread/INFO]: ESSAI t=160 ecran=aucun serveur=1.15.0 modeles=1 pilotes=1 animations=1 affichages=7 poses=315 images=46 erreurs=0 pilotage=oui
+[13:15:46] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_00.png
+[13:15:47] [Render thread/INFO]: ESSAI t=180 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=3 affichages=18 poses=1238 images=104 erreurs=0 pilotage=oui
+[13:15:48] [Render thread/INFO]: ESSAI t=200 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=2318 images=164 erreurs=0 pilotage=oui
+[13:15:49] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_01.png
+[13:15:49] [Render thread/INFO]: ESSAI t=220 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=3380 images=223 erreurs=0 pilotage=oui
+[13:15:50] [Render thread/INFO]: ESSAI t=240 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=4388 images=279 erreurs=0 pilotage=oui
+[13:15:51] [Render thread/INFO]: ESSAI t=260 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=5432 images=337 erreurs=0 pilotage=oui
+[13:15:51] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_02.png
+[13:15:52] [Render thread/INFO]: ESSAI t=280 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=6476 images=395 erreurs=0 pilotage=oui
+[13:15:53] [Render thread/INFO]: ESSAI t=300 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=7538 images=454 erreurs=0 pilotage=oui
+[13:15:54] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_03.png
+[13:15:54] [Render thread/INFO]: ESSAI t=320 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=8618 images=514 erreurs=0 pilotage=oui
+[13:15:55] [Render thread/INFO]: ESSAI t=340 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=9626 images=570 erreurs=0 pilotage=oui
+[13:15:56] [Render thread/INFO]: ESSAI t=360 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=10688 images=629 erreurs=0 pilotage=oui
+[13:15:56] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_04.png
+[13:15:57] [Render thread/INFO]: ESSAI t=380 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=11750 images=688 erreurs=0 pilotage=oui
+[13:15:58] [Render thread/INFO]: ESSAI t=400 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=12812 images=747 erreurs=0 pilotage=oui
+[13:15:59] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_05.png
+[13:15:59] [Render thread/INFO]: ESSAI t=420 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=13892 images=807 erreurs=0 pilotage=oui
+[13:16:00] [Render thread/INFO]: ESSAI t=440 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=14954 images=866 erreurs=0 pilotage=oui
+[13:16:01] [Render thread/INFO]: ESSAI t=460 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=16016 images=925 erreurs=0 pilotage=oui
+[13:16:01] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_06.png
+[13:16:02] [Render thread/INFO]: ESSAI t=480 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=17078 images=984 erreurs=0 pilotage=oui
+[13:16:03] [Render thread/INFO]: ESSAI t=500 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=18140 images=1043 erreurs=0 pilotage=oui
+[13:16:04] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_07.png
+[13:16:04] [Render thread/INFO]: ESSAI t=520 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=19220 images=1103 erreurs=0 pilotage=oui
+[13:16:05] [Render thread/INFO]: ESSAI t=540 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=20282 images=1162 erreurs=0 pilotage=oui
+[13:16:06] [Render thread/INFO]: ESSAI t=560 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=21344 images=1221 erreurs=0 pilotage=oui
+[13:16:06] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_08.png
+[13:16:07] [Render thread/INFO]: ESSAI t=580 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=22406 images=1280 erreurs=0 pilotage=oui
+[13:16:08] [Render thread/INFO]: ESSAI t=600 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=23468 images=1339 erreurs=0 pilotage=oui
+[13:16:09] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_09.png
+[13:16:09] [Render thread/INFO]: ESSAI t=620 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=24530 images=1398 erreurs=0 pilotage=oui
+[13:16:10] [Render thread/INFO]: ESSAI t=640 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=25610 images=1458 erreurs=0 pilotage=oui
+[13:16:11] [Render thread/INFO]: ESSAI t=660 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=26672 images=1517 erreurs=0 pilotage=oui
+[13:16:11] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_10.png
+[13:16:12] [Render thread/INFO]: ESSAI t=680 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=27734 images=1576 erreurs=0 pilotage=oui
+[13:16:13] [Render thread/INFO]: ESSAI t=700 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=28796 images=1635 erreurs=0 pilotage=oui
+[13:16:14] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_11.png
+[13:16:14] [Render thread/INFO]: ESSAI t=720 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=29876 images=1695 erreurs=0 pilotage=oui
+[13:16:15] [Render thread/INFO]: ESSAI t=740 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=30938 images=1754 erreurs=0 pilotage=oui
+[13:16:16] [Render thread/INFO]: ESSAI t=760 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=32000 images=1813 erreurs=0 pilotage=oui
+[13:16:16] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_12.png
+[13:16:17] [Render thread/INFO]: ESSAI t=780 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=33062 images=1872 erreurs=0 pilotage=oui
+[13:16:18] [Render thread/INFO]: ESSAI t=800 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=34124 images=1931 erreurs=0 pilotage=oui
+[13:16:19] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_13.png
+[13:16:19] [Render thread/INFO]: ESSAI t=820 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=35186 images=1990 erreurs=0 pilotage=oui
+[13:16:20] [Render thread/INFO]: ESSAI t=840 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=36248 images=2049 erreurs=0 pilotage=oui
+[13:16:21] [Render thread/INFO]: ESSAI t=860 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=37310 images=2108 erreurs=0 pilotage=oui
+[13:16:21] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_14.png
+[13:16:22] [Render thread/INFO]: ESSAI t=880 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=38390 images=2168 erreurs=0 pilotage=oui
+[13:16:23] [Render thread/INFO]: ESSAI t=900 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=39452 images=2227 erreurs=0 pilotage=oui
+[13:16:24] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_15.png
+[13:16:24] [Render thread/INFO]: ESSAI t=920 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=40514 images=2286 erreurs=0 pilotage=oui
+[13:16:25] [Render thread/INFO]: ESSAI t=940 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=41576 images=2345 erreurs=0 pilotage=oui
+[13:16:26] [Render thread/INFO]: ESSAI t=960 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=42656 images=2405 erreurs=0 pilotage=oui
+[13:16:26] [IO-Worker-1/INFO]: ESSAI CAPTURE vorace_16.png
+[13:16:27] [Render thread/INFO]: ESSAI t=980 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=43718 images=2464 erreurs=0 pilotage=oui
+[13:16:28] [Render thread/INFO]: ESSAI t=1000 ecran=aucun serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=44780 images=2523 erreurs=0 pilotage=oui
+[13:16:28] [Render thread/INFO]: ESSAI FIN serveur=1.15.0 modeles=2 pilotes=2 animations=5 affichages=18 poses=44780 images=2523 erreurs=0 pilotage=oui
