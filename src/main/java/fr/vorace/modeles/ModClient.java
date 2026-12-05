@@ -1,0 +1,283 @@
+package fr.vorace.modeles;
+
+import fr.vorace.Vorace;
+import fr.vorace.mod.Protocole;
+import fr.vorace.modeles.ModeleBB.Animation;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.messaging.PluginMessageListener;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Le côté serveur du mod client de Vorace (1.15.0) : les joueurs qui ont le mod reçoivent, en plus des entités d'affichage
+ * que tout le monde reçoit, de quoi recalculer eux-mêmes les poses des modèles animés à chaque image de leur écran
+ * (squelette, animations, couches en cours : voir {@link Protocole}). Pour les joueurs sans le mod, rien ne change.
+ *
+ * Un joueur a le mod quand son jeu a dit bonjour sur le canal « vorace:mod » avec la même version du protocole.
+ */
+public final class ModClient implements PluginMessageListener, Listener {
+
+    private static final AtomicInteger IDS = new AtomicInteger(1);
+
+    static int prochainId() { return IDS.getAndIncrement(); }
+
+    private final Vorace plugin;
+    private boolean actif = true, tous = true;
+    private double portee2 = 96 * 96;
+
+    /** Ce qu'un joueur qui a le mod a déjà reçu. */
+    private static final class Etat {
+        final Player joueur;
+        final String version;
+        final Set<Integer> squelettes = new HashSet<>(), animations = new HashSet<>();
+        /** Par modèle affiché : {version de ses entités, révision de ses liaisons} déjà envoyées. */
+        final Map<Integer, int[]> instances = new HashMap<>();
+        final List<Protocole.Image> lot = new ArrayList<>();
+        long messages, octets;
+
+        Etat(Player joueur, String version) {
+            this.joueur = joueur;
+            this.version = version;
+        }
+    }
+
+    private final Map<UUID, Etat> joueurs = new HashMap<>();
+    private final IdentityHashMap<ModeleBB, Integer> clesModeles = new IdentityHashMap<>();
+    private final IdentityHashMap<Animation, Integer> idsAnimations = new IdentityHashMap<>();
+    /** Animations fabriquées à la volée (« vorace:pose_du_jeu ») : reconnues à leur contenu, pas à l'objet. */
+    private final Map<String, Integer> idsContenu = new HashMap<>();
+    private final Map<Integer, byte[]> animationsEcrites = new HashMap<>();
+    private final Map<Integer, byte[]> squelettesEcrits = new HashMap<>();
+    private final AtomicInteger suivant = new AtomicInteger(1);
+    /** Par modèle affiché, pour chaque couche de sa dernière image : {temps, tic, vitesse} (pour mesurer la vitesse de l'animation). */
+    private final Map<Integer, Map<Long, double[]>> tempsPrecedents = new HashMap<>();
+    private long ticImages;
+
+    public ModClient(Vorace plugin) {
+        this.plugin = plugin;
+        lireReglages();
+        Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, Protocole.CANAL);
+        Bukkit.getMessenger().registerIncomingPluginChannel(plugin, Protocole.CANAL, this);
+    }
+
+    public void lireReglages() {
+        actif = plugin.getConfig().getBoolean("mod.actif", true);
+        tous = !"pantins".equalsIgnoreCase(plugin.getConfig().getString("mod.modeles", "tous"));
+        double portee = Math.max(16, Math.min(256, plugin.getConfig().getDouble("mod.portee", 96)));
+        portee2 = portee * portee;
+        if (!actif) joueurs.clear();
+    }
+
+    public void arreter() {
+        Bukkit.getMessenger().unregisterIncomingPluginChannel(plugin, Protocole.CANAL);
+        Bukkit.getMessenger().unregisterOutgoingPluginChannel(plugin, Protocole.CANAL);
+        joueurs.clear();
+    }
+
+    /** Vrai si au moins un joueur en ligne a le mod (sinon rien n'est calculé pour lui). */
+    public boolean ecoute() {
+        return actif && !joueurs.isEmpty();
+    }
+
+    /** Ce joueur a-t-il le mod (même version du protocole) ? */
+    public boolean aLeMod(Player p) {
+        return p != null && joueurs.containsKey(p.getUniqueId());
+    }
+
+    /** Pour /vorace mod : « nom (version du mod, messages, octets) » de chaque joueur qui a le mod. */
+    public List<String> resume() {
+        List<String> l = new ArrayList<>();
+        for (Etat e : joueurs.values()) {
+            l.add(e.joueur.getName() + " (mod " + e.version + ", " + e.instances.size() + " modèle(s), " + e.animations.size() + " animation(s), "
+                + e.messages + " message(s), " + e.octets / 1024 + " Ko)");
+        }
+        return l;
+    }
+
+    /** Les modèles ont été relus : tout est à renvoyer (les identifiants ne sont jamais réutilisés). */
+    public void modelesRelus() {
+        clesModeles.clear();
+        idsAnimations.clear();
+        idsContenu.clear();
+        animationsEcrites.clear();
+        squelettesEcrits.clear();
+        tempsPrecedents.clear();
+        for (Etat e : joueurs.values()) {
+            e.squelettes.clear();
+            e.animations.clear();
+            e.instances.clear();
+        }
+    }
+
+    // ------------------------------------------------------------------ poignée de main
+
+    @Override
+    public void onPluginMessageReceived(String canal, Player joueur, byte[] message) {
+        if (!actif || !Protocole.CANAL.equals(canal) || Protocole.type(message) != Protocole.BONJOUR) return;
+        try {
+            Object[] b = Protocole.lireBonjour(message);
+            int version = (Integer) b[0];
+            String mod = (String) b[1];
+            if (mod.length() > 32) mod = mod.substring(0, 32);
+            // on répond toujours : un mod d'une autre version sait ainsi pourquoi il n'est pas servi
+            joueur.sendPluginMessage(plugin, Protocole.CANAL, Protocole.bonjour(plugin.getPluginMeta().getVersion()));
+            if (version != Protocole.VERSION) {
+                plugin.getLogger().info("Mod client de " + joueur.getName() + " : protocole " + version + " (ici " + Protocole.VERSION
+                    + "), il jouera sans le mod.");
+                joueurs.remove(joueur.getUniqueId());
+                return;
+            }
+            joueurs.put(joueur.getUniqueId(), new Etat(joueur, mod));
+            plugin.getLogger().info("Mod client : " + joueur.getName() + " (mod " + mod + ").");
+        } catch (Exception ex) {
+            plugin.getLogger().warning("Mod client : bonjour illisible de " + joueur.getName() + " (" + ex + ")");
+        }
+    }
+
+    @EventHandler
+    public void depart(PlayerQuitEvent e) {
+        joueurs.remove(e.getPlayer().getUniqueId());
+    }
+
+    // ------------------------------------------------------------------ images
+
+    /** Appelé par un modèle après chaque image : envoie son état aux joueurs qui ont le mod et qui le voient. */
+    void image(Modeles.Instance i) {
+        if (!ecoute() || i.couchesMod == null) return;
+        if (!tous && !i.pantin) return;
+        Location l = i.position();
+        Protocole.Image image = null;
+        List<Animation> anims = null;
+        for (Etat e : joueurs.values()) {
+            Player p = e.joueur;
+            if (!p.isOnline() || !p.getWorld().equals(l.getWorld()) || p.getLocation().distanceSquared(l) > portee2 || !i.voit(p.getUniqueId())) continue;
+            if (image == null) {
+                anims = new ArrayList<>(i.couchesMod.size());
+                image = construire(i, anims);
+            }
+            connaitre(e, i);
+            for (Animation a : anims) {
+                if (a == null) continue;
+                int id = idAnimation(a);
+                if (e.animations.add(id)) envoyer(e, animationsEcrites.computeIfAbsent(id, k -> Protocole.animation(id, a)));
+            }
+            e.lot.add(image);
+        }
+        i.liaisonsChangees.clear();
+    }
+
+    /** L'image d'un modèle : ses couches (avec la vitesse mesurée de chaque animation) et ses angles. */
+    private Protocole.Image construire(Modeles.Instance i, List<Animation> anims) {
+        Map<Long, double[]> avant = tempsPrecedents.computeIfAbsent(i.idMod, k -> new HashMap<>());
+        Map<Long, double[]> maintenant = new HashMap<>();
+        List<Protocole.CoucheImage> couches = new ArrayList<>(i.couchesMod.size());
+        long tic = plugin.modeles().ticCourant();
+        for (Animateur.Couche c : i.couchesMod) {
+            Animation a = c.anim();
+            anims.add(a);
+            int id = idAnimation(a);
+            long cle = ((long) id << 1) | (c.partielle() ? 1 : 0);
+            // deux couches de la même animation et du même rôle dans une image (rare) : la seconde garde sa propre mesure
+            while (maintenant.containsKey(cle)) cle += 1L << 40;
+            double[] prec = avant.get(cle);
+            float vitesse = 1f;
+            if (prec != null && tic > prec[1]) {
+                double v = (c.temps() - prec[0]) / ((tic - prec[1]) / 20.0);
+                // une boucle qui repart au début donne un écart négatif : on garde la vitesse d'avant
+                vitesse = v < -0.01 || v > 4 ? (float) prec[2] : (float) Math.max(0, v);
+            }
+            maintenant.put(cle, new double[]{c.temps(), tic, vitesse});
+            couches.add(new Protocole.CoucheImage(id, (float) c.temps(), c.poids(), vitesse, c.partielle()));
+        }
+        tempsPrecedents.put(i.idMod, maintenant);
+        return new Protocole.Image(i.idMod, i.yaw, i.teteYawMod, i.tetePitchMod, i.leveMod, i.inclinaisonMod, i.regardMod, i.siegeMod, couches);
+    }
+
+    /** Envoie au joueur ce qu'il ne sait pas encore du modèle : squelette, entités d'affichage, liaisons. */
+    private void connaitre(Etat e, Modeles.Instance i) {
+        int[] connu = e.instances.get(i.idMod);
+        if (connu != null && connu[0] == i.versionMod && connu[1] == i.revisionMod) return;
+        boolean entier = connu == null || connu[0] != i.versionMod;
+        if (entier) {
+            Integer cle = clesModeles.get(i.modele);
+            if (cle == null) clesModeles.put(i.modele, cle = suivant.getAndIncrement());
+            final int c = cle;
+            if (e.squelettes.add(c)) envoyer(e, squelettesEcrits.computeIfAbsent(c, k -> Protocole.squelette(c, i.modele)));
+            envoyer(e, Protocole.pantin(new Protocole.Pantin(i.idMod, c, i.base == null ? -1 : i.base.getEntityId(), i.tailleMod(), i.reculMod(),
+                i.pantin && i.base instanceof Player, i.entitesMod())));
+        }
+        // toutes les liaisons si le joueur découvre ces entités ou s'il a manqué des changements ; sinon seulement les nouvelles
+        boolean suivi = !entier && connu[1] + i.liaisonsChangees.size() == i.revisionMod;
+        List<Protocole.Liaison> l = suivi ? i.liaisonsChangees : new ArrayList<>(i.liaisonsMod.values());
+        if (!l.isEmpty()) envoyer(e, Protocole.liaisons(i.idMod, l));
+        e.instances.put(i.idMod, new int[]{i.versionMod, i.revisionMod});
+    }
+
+    private int idAnimation(Animation a) {
+        if (a == null) return -1;
+        if (a.nom() != null && a.nom().startsWith("vorace:")) {
+            byte[] ecrit = Protocole.animation(0, a);
+            String cle = a.nom() + "|" + ecrit.length + "|" + Arrays.hashCode(ecrit);
+            return idsContenu.computeIfAbsent(cle, k -> {
+                int id = suivant.getAndIncrement();
+                animationsEcrites.put(id, Protocole.animation(id, a));
+                return id;
+            });
+        }
+        Integer id = idsAnimations.get(a);
+        if (id == null) idsAnimations.put(a, id = suivant.getAndIncrement());
+        return id;
+    }
+
+    /** Arrêt sur l'impact d'un modèle : ses animations se figent chez le mod aussi. */
+    void gel(Modeles.Instance i, int tics) {
+        if (!ecoute() || tics <= 0) return;
+        byte[] m = Protocole.gel(i.idMod, tics);
+        for (Etat e : joueurs.values()) if (e.instances.containsKey(i.idMod)) envoyer(e, m);
+    }
+
+    /** Le modèle n'existe plus. */
+    void fin(Modeles.Instance i) {
+        tempsPrecedents.remove(i.idMod);
+        if (joueurs.isEmpty()) return;
+        byte[] m = Protocole.fin(i.idMod);
+        for (Etat e : joueurs.values()) {
+            if (e.instances.remove(i.idMod) != null) envoyer(e, m);
+            e.lot.removeIf(im -> im.instance() == i.idMod);
+        }
+    }
+
+    /** Fin du tic des modèles : les images de ce tic partent en un seul message par joueur. */
+    void finDeTic() {
+        ticImages++;
+        for (Etat e : joueurs.values()) {
+            if (e.lot.isEmpty()) continue;
+            // au plus 200 modèles par message (bien en dessous de la limite d'un message de plugin)
+            for (int k = 0; k < e.lot.size(); k += 200) envoyer(e, Protocole.images(e.lot.subList(k, Math.min(e.lot.size(), k + 200))));
+            e.lot.clear();
+        }
+        // modèles disparus sans passer par fin() : leurs mesures ne s'accumulent pas
+        if (ticImages % 1200 == 0 && tempsPrecedents.size() > 4096) tempsPrecedents.clear();
+    }
+
+    private void envoyer(Etat e, byte[] message) {
+        if (!e.joueur.isOnline()) return;
+        e.joueur.sendPluginMessage(plugin, Protocole.CANAL, message);
+        e.messages++;
+        e.octets += message.length;
+    }
+}

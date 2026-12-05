@@ -1,0 +1,443 @@
+package fr.vorace.mod;
+
+import fr.vorace.modeles.Animateur.Pose;
+import fr.vorace.modeles.ModeleBB;
+import fr.vorace.modeles.ModeleBB.Animation;
+import fr.vorace.modeles.ModeleBB.Canaux;
+import fr.vorace.modeles.ModeleBB.Cle;
+import fr.vorace.modeles.Molang;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.DataFormatException;
+import java.util.zip.Deflater;
+import java.util.zip.Inflater;
+
+/**
+ * Messages échangés entre Vorace et son mod client (canal « vorace:mod »), sans Bukkit ni Minecraft : ce fichier est
+ * compilé tel quel dans le plugin et dans le mod.
+ *
+ * Principe : le serveur garde toute la logique des modèles animés (quelle animation, quel fondu, où regarde la tête). Il
+ * n'envoie plus au mod des poses toutes faites, mais ce qui sert à les calculer : le squelette, les animations, et à chaque
+ * image la liste des couches d'animation (laquelle, à quel instant, avec quel poids). Le mod recalcule alors la pose à
+ * chaque image de l'écran (60 fois par seconde et plus) avec le même {@link fr.vorace.modeles.Animateur} que le serveur,
+ * au lieu de glisser d'une pose à l'autre dix fois par seconde. Un joueur sans le mod ne reçoit rien de tout cela.
+ *
+ * Un message : un octet de type, puis son contenu (grands entiers en gros-boutiste, comme DataOutputStream).
+ */
+public final class Protocole {
+
+    public static final String CANAL = "vorace:mod";
+    /** Version du protocole : le serveur ne parle qu'aux mods de la même version. */
+    public static final int VERSION = 1;
+
+    /** Client → serveur et serveur → client : version du protocole (int), version du mod ou du plugin (texte). */
+    public static final byte BONJOUR = 0;
+    /** Squelette d'un modèle (compressé). */
+    public static final byte SQUELETTE = 2;
+    /** Une animation (compressée). */
+    public static final byte ANIMATION = 3;
+    /** Un modèle affiché : son squelette et ses entités d'affichage. */
+    public static final byte PANTIN = 4;
+    /** Place de chaque entité d'affichage par rapport à son os. */
+    public static final byte LIAISONS = 5;
+    /** Images : l'état des couches d'animation d'un ou plusieurs modèles. */
+    public static final byte IMAGES = 6;
+    /** Le modèle n'existe plus. */
+    public static final byte FIN = 7;
+    /** Arrêt sur l'impact : les animations du modèle se figent pendant tant de tics. */
+    public static final byte GEL = 8;
+
+    /** Affichage : copie que le joueur voit de lui-même (reculée de {@link Pantin#recul()}). */
+    public static final int SOI = 1;
+    /** Affichage : passager du joueur (le jeu le pose au sommet de sa boîte : on redescend de sa hauteur). */
+    public static final int PORTE = 2;
+
+    private Protocole() {}
+
+    // ------------------------------------------------------------------ données
+
+    /** @param entiteBase entité qui porte le modèle (joueur, mob), ou -1 ; @param regard vrai si c'est le pantin d'un joueur */
+    public record Pantin(int instance, int modele, int entiteBase, float taille, float recul, boolean joueur, int[] entites) {}
+
+    /**
+     * Place d'une entité d'affichage dans le repère de son os : à partir de la pose p de l'os,
+     * translation = p.translation + avant + p.rotation(decalage × p.echelle), rotation gauche = p.rotation × rotation,
+     * échelle = p.echelle × rapport, rotation droite = droite. « avant » : la hauteur du porteur et le recul de la copie pour soi.
+     */
+    public record Liaison(int entite, int os, int drapeaux, Vector3f decalage, Quaternionf rotation, Vector3f rapport, Quaternionf droite) {
+
+        /** Vrai si les deux liaisons donnent la même image à l'œil. */
+        public boolean proche(Liaison o) {
+            return o != null && os == o.os && drapeaux == o.drapeaux && decalage.distanceSquared(o.decalage) < 1e-8f
+                && rapport.distanceSquared(o.rapport) < 1e-8f && pareil(rotation, o.rotation) && pareil(droite, o.droite);
+        }
+
+        private static boolean pareil(Quaternionf a, Quaternionf b) {
+            // moins de 0,16° d'écart : le bruit des calculs en flottants (de l'ordre de 1e-7 sur ce produit) ne compte pas
+            double p = Math.abs((double) a.x * b.x + (double) a.y * b.y + (double) a.z * b.z + (double) a.w * b.w);
+            return p > 0.999999;
+        }
+    }
+
+    /** @param anim identifiant de l'animation, ou -1 pour la pose de base ; @param vitesse secondes d'animation par seconde */
+    public record CoucheImage(int anim, float temps, float poids, float vitesse, boolean partielle) {}
+
+    /**
+     * @param regard lacet du regard du joueur au moment de l'image (NaN : le modèle n'est pas le pantin d'un joueur)
+     * @param siege  hauteur de la boîte du porteur (0 : les morceaux ne sont pas ses passagers)
+     */
+    public record Image(int instance, float yaw, float teteYaw, float tetePitch, float leve, float inclinaison, float regard, float siege,
+                        List<CoucheImage> couches) {}
+
+    // ------------------------------------------------------------------ liaisons
+
+    /**
+     * La liaison qui redonne la transformation (t, gauche, echelle, droite) à partir de la pose p de l'os.
+     * @param avant décalage du monde déjà compris dans t (hauteur du porteur, recul) ; null s'il n'y en a pas
+     * @return null si l'os est réduit à rien (échelle nulle) : on garde alors la liaison d'avant
+     */
+    public static Liaison lier(int entite, int os, int drapeaux, Pose p, Vector3f avant, Vector3f t, Quaternionf gauche, Vector3f echelle,
+                               Quaternionf droite) {
+        Vector3f e = p.echelle();
+        if (Math.abs(e.x) < 1e-6f || Math.abs(e.y) < 1e-6f || Math.abs(e.z) < 1e-6f) return null;
+        Quaternionf inv = new Quaternionf(p.rotation()).invert();
+        Vector3f d = new Vector3f(t).sub(p.translation());
+        if (avant != null) d.sub(avant);
+        d.rotate(inv).div(e);
+        return new Liaison(entite, os, drapeaux, d, new Quaternionf(inv).mul(gauche), new Vector3f(echelle).div(e), new Quaternionf(droite));
+    }
+
+    /** Le décalage du monde d'un affichage : hauteur du porteur et recul de la copie pour soi (vers l'arrière du corps). */
+    public static Vector3f avant(int drapeaux, float siege, float recul, float yaw) {
+        Vector3f a = new Vector3f();
+        if ((drapeaux & SOI) != 0 && recul != 0f) new Quaternionf().rotateY((float) (Math.PI - Math.toRadians(yaw))).transform(a.set(0, 0, recul));
+        if ((drapeaux & PORTE) != 0) a.y -= siege;
+        return a;
+    }
+
+    /** Applique une liaison à la pose de son os : remplit t, gauche et echelle (la rotation droite est celle de la liaison). */
+    public static void poser(Liaison l, Pose p, Vector3f avant, Vector3f t, Quaternionf gauche, Vector3f echelle) {
+        t.set(l.decalage()).mul(p.echelle()).rotate(p.rotation()).add(p.translation()).add(avant);
+        gauche.set(p.rotation()).mul(l.rotation());
+        echelle.set(p.echelle()).mul(l.rapport());
+    }
+
+    // ------------------------------------------------------------------ écriture
+
+    public static byte[] bonjour(String version) {
+        return ecrire(BONJOUR, o -> { o.writeInt(VERSION); o.writeUTF(version == null ? "" : version); });
+    }
+
+    public static byte[] squelette(int cle, ModeleBB m) {
+        byte[] corps = ecrire((byte) 0, o -> {
+            o.writeUTF(m.id() == null ? "" : m.id());
+            o.writeShort(m.parties().size());
+            for (ModeleBB.Partie p : m.parties()) {
+                o.writeUTF(p.nom() == null ? "" : p.nom());
+                o.writeUTF(p.uuid() == null ? "" : p.uuid());
+                o.writeShort(p.parent());
+                for (int k = 0; k < 3; k++) o.writeDouble(p.pivot()[k]);
+                for (int k = 0; k < 3; k++) o.writeDouble(p.rotation()[k]);
+                o.writeDouble(p.echelle());
+            }
+        });
+        return ecrire(SQUELETTE, o -> { o.writeInt(cle); ecrireCompresse(o, corps); });
+    }
+
+    public static byte[] animation(int id, Animation a) {
+        byte[] corps = ecrire((byte) 0, o -> {
+            o.writeUTF(a.nom() == null ? "" : a.nom());
+            o.writeDouble(a.duree());
+            o.writeUTF(a.boucle() == null ? "once" : a.boucle());
+            o.writeShort(a.os().size());
+            for (Map.Entry<String, Canaux> e : a.os().entrySet()) {
+                o.writeUTF(e.getKey());
+                ecrireCles(o, e.getValue().position());
+                ecrireCles(o, e.getValue().rotation());
+                ecrireCles(o, e.getValue().echelle());
+            }
+        });
+        return ecrire(ANIMATION, o -> { o.writeInt(id); ecrireCompresse(o, corps); });
+    }
+
+    private static void ecrireCles(DataOutputStream o, List<Cle> cles) throws IOException {
+        o.writeShort(cles == null ? 0 : cles.size());
+        if (cles == null) return;
+        for (Cle c : cles) {
+            o.writeDouble(c.temps());
+            o.writeDouble(c.x());
+            o.writeDouble(c.y());
+            o.writeDouble(c.z());
+            o.writeUTF(c.interpolation() == null ? "linear" : c.interpolation());
+            Molang[] e = c.expressions();
+            int masque = 0;
+            if (e != null) for (int k = 0; k < 3; k++) if (e[k] != null) masque |= 1 << k;
+            o.writeByte(masque);
+            for (int k = 0; k < 3; k++) if ((masque & (1 << k)) != 0) o.writeUTF(e[k].source());
+        }
+    }
+
+    public static byte[] pantin(Pantin p) {
+        return ecrire(PANTIN, o -> {
+            o.writeInt(p.instance());
+            o.writeInt(p.modele());
+            o.writeInt(p.entiteBase());
+            o.writeFloat(p.taille());
+            o.writeFloat(p.recul());
+            o.writeBoolean(p.joueur());
+            o.writeShort(p.entites().length);
+            for (int e : p.entites()) o.writeInt(e);
+        });
+    }
+
+    public static byte[] liaisons(int instance, List<Liaison> liaisons) {
+        return ecrire(LIAISONS, o -> {
+            o.writeInt(instance);
+            o.writeShort(liaisons.size());
+            for (Liaison l : liaisons) {
+                o.writeInt(l.entite());
+                o.writeShort(l.os());
+                o.writeByte(l.drapeaux());
+                ecrire(o, l.decalage());
+                ecrire(o, l.rotation());
+                ecrire(o, l.rapport());
+                ecrire(o, l.droite());
+            }
+        });
+    }
+
+    public static byte[] images(List<Image> images) {
+        return ecrire(IMAGES, o -> {
+            o.writeShort(images.size());
+            for (Image i : images) {
+                o.writeInt(i.instance());
+                o.writeFloat(i.yaw());
+                o.writeFloat(i.teteYaw());
+                o.writeFloat(i.tetePitch());
+                o.writeFloat(i.leve());
+                o.writeFloat(i.inclinaison());
+                o.writeFloat(i.regard());
+                o.writeFloat(i.siege());
+                o.writeByte(i.couches().size());
+                for (CoucheImage c : i.couches()) {
+                    o.writeInt(c.anim());
+                    o.writeFloat(c.temps());
+                    o.writeFloat(c.poids());
+                    o.writeFloat(c.vitesse());
+                    o.writeBoolean(c.partielle());
+                }
+            }
+        });
+    }
+
+    public static byte[] fin(int instance) {
+        return ecrire(FIN, o -> o.writeInt(instance));
+    }
+
+    public static byte[] gel(int instance, int tics) {
+        return ecrire(GEL, o -> { o.writeInt(instance); o.writeShort(tics); });
+    }
+
+    // ------------------------------------------------------------------ lecture
+
+    /** Type du message (son premier octet), ou -1 s'il est vide. */
+    public static int type(byte[] message) {
+        return message == null || message.length == 0 ? -1 : message[0];
+    }
+
+    public static DataInputStream contenu(byte[] message) {
+        return new DataInputStream(new ByteArrayInputStream(message, 1, message.length - 1));
+    }
+
+    /** @return {version du protocole, version du mod ou du plugin} */
+    public static Object[] lireBonjour(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new Object[]{i.readInt(), i.readUTF()};
+    }
+
+    /** Le squelette d'un modèle : ses os sans leurs cubes ni ses textures (le mod n'en a pas besoin pour calculer les poses). */
+    public static Map.Entry<Integer, ModeleBB> lireSquelette(byte[] message) throws IOException {
+        DataInputStream tete = contenu(message);
+        int cle = tete.readInt();
+        DataInputStream i = new DataInputStream(new ByteArrayInputStream(lireCompresse(tete)));
+        i.readByte();
+        String id = i.readUTF();
+        int n = i.readUnsignedShort();
+        List<ModeleBB.Partie> parties = new ArrayList<>(n);
+        for (int k = 0; k < n; k++) {
+            String nom = i.readUTF(), uuid = i.readUTF();
+            int parent = i.readShort();
+            double[] pivot = {i.readDouble(), i.readDouble(), i.readDouble()};
+            double[] rotation = {i.readDouble(), i.readDouble(), i.readDouble()};
+            double echelle = i.readDouble();
+            parties.add(new ModeleBB.Partie(nom.isEmpty() ? null : nom, uuid.isEmpty() ? null : uuid, parent, pivot, rotation, List.of(), echelle));
+        }
+        return Map.entry(cle, new ModeleBB(id, parties, List.of(), Map.of(), 0, 0));
+    }
+
+    public static Map.Entry<Integer, Animation> lireAnimation(byte[] message) throws IOException {
+        DataInputStream tete = contenu(message);
+        int id = tete.readInt();
+        DataInputStream i = new DataInputStream(new ByteArrayInputStream(lireCompresse(tete)));
+        i.readByte();
+        String nom = i.readUTF();
+        double duree = i.readDouble();
+        String boucle = i.readUTF();
+        int n = i.readUnsignedShort();
+        Map<String, Canaux> os = new LinkedHashMap<>();
+        for (int k = 0; k < n; k++) {
+            String uuid = i.readUTF();
+            os.put(uuid, new Canaux(lireCles(i), lireCles(i), lireCles(i)));
+        }
+        return Map.entry(id, new Animation(nom, duree, boucle, os));
+    }
+
+    private static List<Cle> lireCles(DataInputStream i) throws IOException {
+        int n = i.readUnsignedShort();
+        List<Cle> cles = new ArrayList<>(n);
+        for (int k = 0; k < n; k++) {
+            double temps = i.readDouble(), x = i.readDouble(), y = i.readDouble(), z = i.readDouble();
+            String interpolation = i.readUTF();
+            int masque = i.readUnsignedByte();
+            Molang[] e = null;
+            if (masque != 0) {
+                e = new Molang[3];
+                for (int a = 0; a < 3; a++) if ((masque & (1 << a)) != 0) e[a] = Molang.compiler(i.readUTF());
+            }
+            cles.add(new Cle(temps, x, y, z, interpolation, e));
+        }
+        return cles;
+    }
+
+    public static Pantin lirePantin(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        int instance = i.readInt(), modele = i.readInt(), base = i.readInt();
+        float taille = i.readFloat(), recul = i.readFloat();
+        boolean joueur = i.readBoolean();
+        int[] entites = new int[i.readUnsignedShort()];
+        for (int k = 0; k < entites.length; k++) entites[k] = i.readInt();
+        return new Pantin(instance, modele, base, taille, recul, joueur, entites);
+    }
+
+    /** @return {identifiant du modèle affiché, liste des liaisons} */
+    public static Map.Entry<Integer, List<Liaison>> lireLiaisons(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        int instance = i.readInt();
+        int n = i.readUnsignedShort();
+        List<Liaison> l = new ArrayList<>(n);
+        for (int k = 0; k < n; k++) {
+            int entite = i.readInt(), os = i.readShort(), drapeaux = i.readUnsignedByte();
+            l.add(new Liaison(entite, os, drapeaux, lireVecteur(i), lireRotation(i), lireVecteur(i), lireRotation(i)));
+        }
+        return Map.entry(instance, l);
+    }
+
+    public static List<Image> lireImages(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        int n = i.readUnsignedShort();
+        List<Image> images = new ArrayList<>(n);
+        for (int k = 0; k < n; k++) {
+            int instance = i.readInt();
+            float yaw = i.readFloat(), teteYaw = i.readFloat(), tetePitch = i.readFloat(), leve = i.readFloat(), inclinaison = i.readFloat();
+            float regard = i.readFloat(), siege = i.readFloat();
+            int nc = i.readUnsignedByte();
+            List<CoucheImage> couches = new ArrayList<>(nc);
+            for (int c = 0; c < nc; c++) couches.add(new CoucheImage(i.readInt(), i.readFloat(), i.readFloat(), i.readFloat(), i.readBoolean()));
+            images.add(new Image(instance, yaw, teteYaw, tetePitch, leve, inclinaison, regard, siege, couches));
+        }
+        return images;
+    }
+
+    public static int lireFin(byte[] message) throws IOException {
+        return contenu(message).readInt();
+    }
+
+    /** @return {identifiant du modèle affiché, tics} */
+    public static int[] lireGel(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new int[]{i.readInt(), i.readUnsignedShort()};
+    }
+
+    // ------------------------------------------------------------------ outils
+
+    private interface Ecrivain { void ecrire(DataOutputStream o) throws IOException; }
+
+    private static byte[] ecrire(byte type, Ecrivain e) {
+        ByteArrayOutputStream b = new ByteArrayOutputStream(64);
+        try (DataOutputStream o = new DataOutputStream(b)) {
+            o.writeByte(type);
+            e.ecrire(o);
+        } catch (IOException ex) {
+            throw new IllegalStateException(ex);   // jamais : on écrit en mémoire
+        }
+        return b.toByteArray();
+    }
+
+    private static void ecrire(DataOutputStream o, Vector3f v) throws IOException {
+        o.writeFloat(v.x);
+        o.writeFloat(v.y);
+        o.writeFloat(v.z);
+    }
+
+    private static void ecrire(DataOutputStream o, Quaternionf q) throws IOException {
+        o.writeFloat(q.x);
+        o.writeFloat(q.y);
+        o.writeFloat(q.z);
+        o.writeFloat(q.w);
+    }
+
+    private static Vector3f lireVecteur(DataInputStream i) throws IOException {
+        return new Vector3f(i.readFloat(), i.readFloat(), i.readFloat());
+    }
+
+    private static Quaternionf lireRotation(DataInputStream i) throws IOException {
+        return new Quaternionf(i.readFloat(), i.readFloat(), i.readFloat(), i.readFloat());
+    }
+
+    private static void ecrireCompresse(DataOutputStream o, byte[] clair) throws IOException {
+        Deflater d = new Deflater(Deflater.BEST_SPEED);
+        d.setInput(clair);
+        d.finish();
+        ByteArrayOutputStream b = new ByteArrayOutputStream(clair.length / 2 + 16);
+        byte[] tampon = new byte[4096];
+        while (!d.finished()) b.write(tampon, 0, d.deflate(tampon));
+        d.end();
+        o.writeInt(clair.length);
+        o.writeInt(b.size());
+        b.writeTo(o);
+    }
+
+    private static byte[] lireCompresse(DataInputStream i) throws IOException {
+        int clair = i.readInt(), n = i.readInt();
+        if (clair < 0 || clair > 16 * 1024 * 1024 || n < 0 || n > 16 * 1024 * 1024) throw new IOException("taille refusée : " + clair);
+        byte[] donnees = new byte[n];
+        i.readFully(donnees);
+        Inflater inf = new Inflater();
+        inf.setInput(donnees);
+        byte[] res = new byte[clair];
+        try {
+            int lu = 0;
+            while (lu < clair && !inf.finished()) {
+                int k = inf.inflate(res, lu, clair - lu);
+                if (k == 0 && (inf.needsInput() || inf.needsDictionary())) break;
+                lu += k;
+            }
+            if (lu != clair) throw new IOException("message compressé incomplet");
+        } catch (DataFormatException ex) {
+            throw new IOException(ex);
+        } finally {
+            inf.end();
+        }
+        return res;
+    }
+}

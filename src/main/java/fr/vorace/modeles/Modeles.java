@@ -158,6 +158,8 @@ public final class Modeles {
     private final Map<UUID, Object[]> visees = new HashMap<>();
     private BukkitTask tache;
     private long tic;
+    /** Tic des modèles (pour le mod client : mesure de la vitesse des animations). */
+    long ticCourant() { return tic; }
     /** Dernière erreur du calcul des animations (affichée par /vorace modele info). */
     private volatile String derniereErreur;
     private boolean erreurJournalisee;
@@ -195,6 +197,10 @@ public final class Modeles {
 
     public void charger() {
         lireReglages();
+        if (plugin.modClient() != null) {
+            plugin.modClient().lireReglages();
+            plugin.modClient().modelesRelus();
+        }
         installerExemple();
         Map<String, ModeleBB> lus = new LinkedHashMap<>();
         List<String> problemes = new ArrayList<>();
@@ -1010,6 +1016,8 @@ public final class Modeles {
                 }
             }
         }
+        ModClient modc = plugin.modClient();
+        if (modc != null) modc.finDeTic();
     }
 
     /** Gestes de visée du pantin : leurs bras suivent le regard vers le haut ou le bas (voir Animateur.posesCompletes). */
@@ -1041,6 +1049,17 @@ public final class Modeles {
         final Entity base;
         final boolean mob;
         float yaw;
+        // ---- mod client (1.15.0, voir ModClient et fr.vorace.mod.Protocole) ----
+        /** Identifiant de ce modèle affiché pour le mod ; versionMod change quand ses entités d'affichage sont refaites. */
+        final int idMod = ModClient.prochainId();
+        int versionMod, revisionMod;
+        /** Place de chaque entité d'affichage par rapport à son os (par identifiant d'entité), et celles qui ont changé depuis la dernière image. */
+        final Map<Integer, fr.vorace.mod.Protocole.Liaison> liaisonsMod = new HashMap<>();
+        final List<fr.vorace.mod.Protocole.Liaison> liaisonsChangees = new ArrayList<>();
+        /** Ce qui a servi à calculer la dernière image : le mod refait le même calcul à chaque image de l'écran. */
+        List<Animateur.Couche> couchesMod;
+        float teteYawMod, tetePitchMod, leveMod, inclinaisonMod, regardMod = Float.NaN, siegeMod;
+        private boolean gelMod;
         ItemDisplay[] parties = new ItemDisplay[0];
         private TextDisplay[] etiquettes = new TextDisplay[0];
         private ItemStack[] objets = new ItemStack[0], rouges;
@@ -1165,6 +1184,8 @@ public final class Modeles {
 
         /** Appelé une fois quand le modèle disparaît (pantin : le joueur redevient visible). */
         void finir() {
+            ModClient modc = plugin.modClient();
+            if (modc != null) modc.fin(this);
             finCinema();
             Runnable r = fin;
             fin = null;
@@ -1778,6 +1799,9 @@ public final class Modeles {
         }
 
         void supprimerParties() {
+            versionMod++;
+            liaisonsMod.clear();
+            liaisonsChangees.clear();
             Montures mo = montures();
             if (mo != null) mo.oublier(affichages());
             for (Display d : affichages()) d.remove();
@@ -2473,12 +2497,18 @@ public final class Modeles {
             if (finTeinte >= 0 && tic >= finTeinte) finirTeinte();
             if (finArret >= 0) {
                 if (tic < finArret) {
+                    if (!gelMod) {
+                        gelMod = true;
+                        ModClient modc = plugin.modClient();
+                        if (modc != null) modc.gel(this, (int) (finArret - tic));
+                    }
                     // arrêt sur l'impact : toutes les pistes repartent un tic plus tard, aucune image n'est envoyée
                     debutForcee++; debutAuto++; debutPleine++; debutAvant++; debutFondu++; debutSortie++; debutFond++; debutFondSortie++;
                     if (finFond >= 0) finFond++;
                     return true;
                 }
                 finArret = -1;
+                gelMod = false;
             }
             if (tic % intervalle != 0 && intervalle > 1) return true;
 
@@ -2513,6 +2543,7 @@ public final class Modeles {
                 List<Animateur.Couche> couches = List.of(new Animateur.Couche(retourAnim, retourTemps, 1f, false),
                     new Animateur.Couche(poseDuJeu(), 0, w, false));
                 Pose[] poses = Animateur.posesCompletes(modele, couches, yaw, taille, teteYaw, tetePitch);
+                noterMod(couches, teteYaw, tetePitch, 0f, 0f, l);
                 dessiner(poses, intervalle);
                 return true;
             }
@@ -2645,8 +2676,54 @@ public final class Modeles {
                 if (inclinaison != 0f) poses = pencher(poses, inclinaison);
             }
             if (visee != null) poses = visee.appliquer(modele, poses);
+            // un modèle visé (sort tendu vers sa cible) n'est pas piloté par le mod : ses poses sont déformées après coup
+            if (visee == null) noterMod(couches, teteYaw, tetePitch, leve, pantin && base instanceof Player ? inclinaison : 0f, l);
+            else couchesMod = null;
             dessiner(poses, intervalle);
             return true;
+        }
+
+        /** Mod client : recul (blocs) de la copie que le joueur voit de lui-même ; 0 s'il n'en a pas. */
+        float reculMod() {
+            return partiesSoi.length == 0 || pantinRecul <= 0 ? 0f : pantinRecul / 16f * taille;
+        }
+
+        /** Mod client : identifiants des entités d'affichage du modèle (morceaux, armures, objets tenus, copies pour soi). */
+        int[] entitesMod() {
+            List<Integer> l = new ArrayList<>();
+            for (ItemDisplay[] t : new ItemDisplay[][]{parties, armures, partiesSoi, armuresSoi}) {
+                for (ItemDisplay d : t) if (d != null && d.isValid()) l.add(d.getEntityId());
+            }
+            int[] r = new int[l.size()];
+            for (int k = 0; k < r.length; k++) r[k] = l.get(k);
+            return r;
+        }
+
+        float tailleMod() { return taille; }
+
+        /** Garde ce qui a servi à calculer cette image, pour le mod client (envoyé par ModClient à la fin de dessiner). */
+        private void noterMod(List<Animateur.Couche> couches, float teteYaw, float tetePitch, float leve, float inclinaison, Location l) {
+            couchesMod = couches;
+            teteYawMod = teteYaw;
+            tetePitchMod = tetePitch;
+            leveMod = leve;
+            inclinaisonMod = inclinaison;
+            // pantin d'un joueur debout : le mod fait suivre le corps au regard qu'il voit lui-même, sans attendre le serveur
+            regardMod = pantin && base instanceof Player pj && ancre == null && !pj.isSleeping() ? l.getYaw() : Float.NaN;
+        }
+
+        /** Mod client : note la place d'une entité d'affichage par rapport à son os, si elle a changé. */
+        private void lierMod(Display d, int os, Pose p, Vector3f t, Quaternionf gauche, Vector3f echelle, Quaternionf droite, boolean porte,
+                             boolean soi, float siege, Vector3f recul) {
+            int drapeaux = (soi ? fr.vorace.mod.Protocole.SOI : 0) | (porte ? fr.vorace.mod.Protocole.PORTE : 0);
+            Vector3f avant = new Vector3f();
+            if (porte) avant.y -= siege;
+            if (soi) avant.add(recul);
+            fr.vorace.mod.Protocole.Liaison li = fr.vorace.mod.Protocole.lier(d.getEntityId(), os, drapeaux, p, avant, t, gauche, echelle, droite);
+            if (li == null || li.proche(liaisonsMod.get(li.entite()))) return;
+            liaisonsMod.put(li.entite(), li);
+            liaisonsChangees.add(li);
+            revisionMod++;
         }
 
         /** Envoie une image du modèle : parties, couches d'armure et objets tenus, étiquettes. */
@@ -2658,6 +2735,9 @@ public final class Modeles {
             majCamera();
             Quaternionf droite = Animateur.demiTour();
             float siege = monte() ? (float) base.getHeight() : 0f;
+            ModClient modc = plugin.modClient();
+            boolean mod = modc != null && modc.ecoute() && couchesMod != null;
+            siegeMod = siege;
             // morceaux tout juste refaits, pas encore montés chez les clients (Montures) : invisibles en attendant, au lieu
             // d'apparaître une fraction de seconde sous les pieds du joueur
             Montures moAtt = montures();
@@ -2682,9 +2762,14 @@ public final class Modeles {
                     tr = new Transformation(new Vector3f(tr.getTranslation()).sub(0, siege, 0), tr.getLeftRotation(), tr.getScale(), tr.getRightRotation());
                 }
                 if (attente) tr = new Transformation(tr.getTranslation(), tr.getLeftRotation(), new Vector3f(), tr.getRightRotation());
+                boolean porteK = siege != 0f && porte(d);
+                if (mod) lierMod(d, k, p, tr.getTranslation(), tr.getLeftRotation(), tr.getScale(), tr.getRightRotation(), porteK, false, siege, recul);
                 if (k < partiesSoi.length && partiesSoi[k] != null) {
-                    envoyer(partiesSoi[k], (new Transformation(new Vector3f(tr.getTranslation()).add(recul), tr.getLeftRotation(), tr.getScale(),
-                        tr.getRightRotation())), envoyeesSoi, k, premiere ? 0 : intervalle);
+                    Transformation trSoi = new Transformation(new Vector3f(tr.getTranslation()).add(recul), tr.getLeftRotation(), tr.getScale(),
+                        tr.getRightRotation());
+                    if (mod) lierMod(partiesSoi[k], k, p, trSoi.getTranslation(), trSoi.getLeftRotation(), trSoi.getScale(), trSoi.getRightRotation(),
+                        porteK, true, siege, recul);
+                    envoyer(partiesSoi[k], trSoi, envoyeesSoi, k, premiere ? 0 : intervalle);
                 }
                 if (!imageAutres || dejaEnvoyee(tr, envoyees[k])) continue;
                 envoyees[k] = tr;
@@ -2733,11 +2818,14 @@ public final class Modeles {
                 }
                 if (attente) ech = new Vector3f();
                 Transformation t = new Transformation(tr, rot, ech, droite);
+                boolean porteA = siege != 0f && porte(d);
+                if (mod) lierMod(d, k, p, tr, rot, ech, droite, porteA, false, siege, recul);
                 if (a < armuresSoi.length && armuresSoi[a] != null) {
                     // vue « main-du-jeu », hors animation demandée : l'arme de sa copie disparaît (il garde celle du jeu à la
                     // première personne). Vue « pantin » (défaut) : sa copie tient l'arme, la main du jeu est cachée.
                     boolean sansArme = (main(a) == 1 || main(a) == 2) && permanent && !animationDemandee() && mainDuJeu();
                     // toute sa copie est marquée : le shader du pack l'efface à la première personne, on la voit en F5
+                    if (mod) lierMod(armuresSoi[a], k, p, new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite, porteA, true, siege, recul);
                     envoyer(armuresSoi[a], (new Transformation(new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite)),
                         armuresEnvoyeesSoi, a, premiere ? 0 : intervalle);
                 }
@@ -2748,6 +2836,7 @@ public final class Modeles {
                 d.setTransformation(t);
             }
             if (aEtiquettes) etiquettes(poses, position(), intervalle);
+            if (mod) modc.image(this);
             if (premiere) {
                 visibleUneFois = true;
                 Runnable r = aLApparition;

@@ -67,6 +67,9 @@ public final class Vorace extends JavaPlugin {
     public Glyphes glyphes() { return glyphes; }
     public Modeles modeles() { return modeles; }
     public fr.vorace.modeles.Pantins pantins() { return pantins; }
+    private fr.vorace.modeles.ModClient modClient;
+    /** Le lien avec le mod client (1.15.0) ; null si les modèles animés n'ont pas pu être chargés. */
+    public fr.vorace.modeles.ModClient modClient() { return modClient; }
     public fr.vorace.interfaces.Menus menus() { return menus; }
     /** Couche paquets, ou null si désactivée (config « paquets.actif »). */
     public fr.vorace.paquets.Paquets paquets() { return paquets; }
@@ -124,6 +127,15 @@ public final class Vorace extends JavaPlugin {
         } catch (Throwable t) {
             modeles = null;
             getLogger().log(java.util.logging.Level.SEVERE, "Impossible de charger les modèles animés", t);
+        }
+        if (modeles != null) {
+            try {
+                modClient = new fr.vorace.modeles.ModClient(this);
+                Bukkit.getPluginManager().registerEvents(modClient, this);
+            } catch (Throwable t) {
+                modClient = null;
+                getLogger().log(java.util.logging.Level.WARNING, "Lien avec le mod client impossible", t);
+            }
         }
         VoraceAPI.initialiser(this);
         demarrerHebergement();
@@ -234,6 +246,10 @@ public final class Vorace extends JavaPlugin {
         }
         if (modeles != null) {
             try { modeles.arreter(); } catch (Throwable t) { getLogger().warning("Arrêt des modèles animés : " + t); }
+        }
+        if (modClient != null) {
+            try { modClient.arreter(); } catch (Throwable t) { getLogger().warning("Arrêt du lien avec le mod client : " + t); }
+            modClient = null;
         }
         if (blocs != null) {
             try { blocs.arreter(); } catch (Throwable t) { getLogger().warning("Arrêt des blocs : " + t); }

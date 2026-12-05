@@ -79,6 +79,16 @@ menus:
   # false = coffres normaux du jeu, avec des vitres violettes et roses.
   fond-dessine: true
 
+mod:
+  # Mod client de Vorace (1.15.0, facultatif pour les joueurs) : un joueur qui a le mod reçoit de quoi recalculer lui-même
+  # les poses des modèles animés à chaque image de son écran (60 fois par seconde et plus), au lieu de glisser d'une pose à
+  # l'autre dix fois par seconde. Les joueurs sans le mod ne reçoivent rien de plus et voient tout comme avant.
+  actif: true
+  # tous : pantins des joueurs, mobs et effets ; pantins : seulement les pantins des joueurs
+  modeles: tous
+  # un joueur qui a le mod reçoit les images des modèles à moins de tant de blocs
+  portee: 96
+
 modeles:
   # Modèles animés (plugins/Vorace/modeles-animes/*.bbmodel) : nombre de tics entre deux images de l'animation.
   # 1 = le plus fluide, 2 = deux fois moins de données envoyées aux joueurs (le jeu adoucit entre les images).

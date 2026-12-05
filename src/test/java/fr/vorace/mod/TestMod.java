@@ -1,0 +1,213 @@
+package fr.vorace.mod;
+
+import fr.vorace.modeles.Animateur;
+import fr.vorace.modeles.Animateur.Pose;
+import fr.vorace.modeles.LecteurBBModel;
+import fr.vorace.modeles.ModeleBB;
+import fr.vorace.modeles.ModeleBB.Animation;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Mod client : les messages se relisent tels qu'ils ont été écrits, et le lecteur du mod retrouve, à l'instant d'une image du
+ * serveur, exactement les transformations que le serveur a données à ses entités d'affichage ; entre deux images, il suit la
+ * courbe de l'animation (et non la corde entre deux poses).
+ */
+public final class TestMod {
+    static int echecs = 0;
+    static void verifier(boolean ok, String quoi) { System.out.println((ok ? "OK    " : "ECHEC ") + quoi); if (!ok) echecs++; }
+
+    static ModeleBB lire(String nom) throws Exception {
+        try (InputStream in = TestMod.class.getClassLoader().getResourceAsStream("exemples/modeles/" + nom + ".bbmodel")) {
+            return LecteurBBModel.lire(nom, new String(in.readAllBytes(), StandardCharsets.UTF_8), new ArrayList<>());
+        }
+    }
+
+    /** Ce que le serveur donnerait à une entité d'affichage : {translation, gauche, échelle, droite}. */
+    record Transfo(Vector3f t, Quaternionf g, Vector3f e, Quaternionf d) {}
+
+    static final float SIEGE = 1.8f, RECUL = 0.25f;
+    static final Quaternionf TENUE = new Quaternionf().rotateX((float) Math.toRadians(-90)).rotateY((float) Math.toRadians(180));
+
+    /** Comme Modeles.dessiner : un morceau par os (entité 1000 + k), sa copie pour soi (2000 + k), un objet tenu par os (3000 + k). */
+    static Map<Integer, Transfo> serveur(ModeleBB m, Pose[] poses, float yaw) {
+        Map<Integer, Transfo> r = new HashMap<>();
+        Quaternionf droite = Animateur.demiTour();
+        Vector3f recul = new Quaternionf().rotateY((float) (Math.PI - Math.toRadians(yaw))).transform(new Vector3f(0, 0, RECUL));
+        for (int k = 0; k < poses.length; k++) {
+            Pose p = poses[k];
+            if (p == null) continue;
+            Vector3f ech = new Vector3f(p.echelle()).div((float) m.parties().get(k).echelle());
+            Vector3f t = new Vector3f(p.translation()).sub(0, SIEGE, 0);
+            r.put(1000 + k, new Transfo(t, new Quaternionf(p.rotation()), ech, droite));
+            r.put(2000 + k, new Transfo(new Vector3f(t).add(recul), new Quaternionf(p.rotation()), ech, droite));
+            Vector3f to = new Vector3f(t).add(new Quaternionf(p.rotation()).transform(new Vector3f(1f, -3f, -2f).div(16f).mul(ech)));
+            r.put(3000 + k, new Transfo(to, new Quaternionf(p.rotation()).mul(TENUE), new Vector3f(ech).mul(0.625f), droite));
+        }
+        return r;
+    }
+
+    static List<Protocole.Liaison> liaisons(Pose[] poses, Map<Integer, Transfo> tr, float yaw) {
+        List<Protocole.Liaison> l = new ArrayList<>();
+        Vector3f recul = new Quaternionf().rotateY((float) (Math.PI - Math.toRadians(yaw))).transform(new Vector3f(0, 0, RECUL));
+        for (Map.Entry<Integer, Transfo> e : tr.entrySet()) {
+            int k = e.getKey() % 1000;
+            boolean soi = e.getKey() / 1000 == 2;
+            Vector3f avant = new Vector3f(0, -SIEGE, 0);
+            if (soi) avant.add(recul);
+            Transfo t = e.getValue();
+            Protocole.Liaison li = Protocole.lier(e.getKey(), k, Protocole.PORTE | (soi ? Protocole.SOI : 0), poses[k], avant, t.t(), t.g(), t.e(), t.d());
+            if (li != null) l.add(li);
+        }
+        return l;
+    }
+
+    static double ecart(Transfo a, Vector3f t, Quaternionf g, Vector3f e, Quaternionf d) {
+        // on compare les matrices : deux décompositions différentes peuvent donner la même image
+        org.joml.Matrix4f ma = new org.joml.Matrix4f().translate(a.t()).rotate(a.g()).scale(a.e()).rotate(a.d());
+        org.joml.Matrix4f mb = new org.joml.Matrix4f().translate(t).rotate(g).scale(e).rotate(d);
+        float[] fa = ma.get(new float[16]), fb = mb.get(new float[16]);
+        double max = 0;
+        for (int k = 0; k < 16; k++) max = Math.max(max, Math.abs(fa[k] - fb[k]));
+        return max;
+    }
+
+    public static void main(String[] args) throws Exception {
+        ModeleBB m = lire("joueur");
+        Animation essai = m.animations().get("essai"), salut = m.animations().get("salut");
+        verifier(essai != null && salut != null, "modèle joueur : animations essai et salut");
+
+        // --- les messages se relisent
+        Map.Entry<Integer, ModeleBB> sq = Protocole.lireSquelette(Protocole.squelette(7, m));
+        boolean memesOs = sq.getKey() == 7 && sq.getValue().parties().size() == m.parties().size();
+        for (int k = 0; memesOs && k < m.parties().size(); k++) {
+            ModeleBB.Partie a = m.parties().get(k), b = sq.getValue().parties().get(k);
+            memesOs = java.util.Objects.equals(a.nom(), b.nom()) && java.util.Objects.equals(a.uuid(), b.uuid()) && a.parent() == b.parent()
+                && java.util.Arrays.equals(a.pivot(), b.pivot()) && java.util.Arrays.equals(a.rotation(), b.rotation()) && a.echelle() == b.echelle();
+        }
+        verifier(memesOs, "squelette : " + m.parties().size() + " os relus à l'identique (" + Protocole.squelette(7, m).length + " octets)");
+        int total = 0, max = 0;
+        boolean memesPoses = true;
+        for (Animation a : m.animations().values()) {
+            byte[] ecrit = Protocole.animation(3, a);
+            total += ecrit.length;
+            max = Math.max(max, ecrit.length);
+            Animation b = Protocole.lireAnimation(ecrit).getValue();
+            for (double t = 0; t <= a.duree() + 0.1; t += 0.037) {
+                Pose[] pa = Animateur.poses(m, a, t, 30f, 1f), pb = Animateur.poses(sq.getValue(), b, t, 30f, 1f);
+                // le squelette relu n'a pas de cubes : poses() ne rend rien, on compare les poses complètes
+                pa = Animateur.posesCompletes(m, List.of(new Animateur.Couche(a, t, 1f, false)), 30f, 1f, 0, 0);
+                pb = Animateur.posesCompletes(sq.getValue(), List.of(new Animateur.Couche(b, t, 1f, false)), 30f, 1f, 0, 0);
+                for (int k = 0; k < pa.length; k++) {
+                    memesPoses &= pa[k].translation().equals(pb[k].translation()) && pa[k].rotation().equals(pb[k].rotation()) && pa[k].echelle().equals(pb[k].echelle());
+                }
+            }
+        }
+        verifier(memesPoses, "animations : " + m.animations().size() + " relues, mêmes poses au bit près (" + total + " octets en tout, " + max + " au plus)");
+
+        // --- le lecteur retrouve les transformations du serveur
+        Lecteur lecteur = new Lecteur();
+        float yaw = 40f;
+        Lecteur.Monde monde = new Lecteur.Monde() {
+            public float regard(int entite) { return Float.NaN; }
+            public float hauteur(int entite) { return SIEGE; }
+        };
+        lecteur.recevoir(Protocole.squelette(1, m), 0);
+        lecteur.recevoir(Protocole.animation(10, essai), 0);
+        lecteur.recevoir(Protocole.animation(11, salut), 0);
+        long tic = 50_000_000L;
+        double pire = 0, pireEntre = 0, cordeMax = 0;
+        boolean envoye = false;
+        int compare = 0;
+        Map<Integer, Transfo>[] recu = new Map[1];
+        for (int n = 0; n < 60; n += 2) {   // une image tous les deux tics, comme le serveur
+            double t = n / 20.0;
+            List<Animateur.Couche> couches = List.of(new Animateur.Couche(essai, t, 1f, false), new Animateur.Couche(salut, t * 0.5, 0.6f, true));
+            Pose[] poses = Animateur.posesCompletes(m, couches, yaw, 1f, 12f, -8f, 0f);
+            Map<Integer, Transfo> tr = serveur(m, poses, yaw);
+            long ns = 1_000_000_000L + n * tic;
+            if (!envoye) {
+                int[] entites = tr.keySet().stream().mapToInt(Integer::intValue).toArray();
+                lecteur.recevoir(Protocole.pantin(new Protocole.Pantin(5, 1, 99, 1f, RECUL, false, entites)), ns);
+                lecteur.recevoir(Protocole.liaisons(5, liaisons(poses, tr, yaw)), ns);
+                envoye = true;
+            }
+            lecteur.recevoir(Protocole.images(List.of(new Protocole.Image(5, yaw, 12f, -8f, 0f, 0f, Float.NaN, SIEGE, List.of(
+                new Protocole.CoucheImage(10, (float) t, 1f, 1f, false), new Protocole.CoucheImage(11, (float) (t * 0.5), 0.6f, 0.5f, true))))), ns);
+            // à l'instant de l'image
+            Map<Integer, Transfo> vu = new HashMap<>();
+            lecteur.dessiner(ns, monde, (e, tt, g, ee, d) -> vu.put(e, new Transfo(new Vector3f(tt), new Quaternionf(g), new Vector3f(ee), new Quaternionf(d))));
+            for (Map.Entry<Integer, Transfo> e : tr.entrySet()) {
+                Transfo v = vu.get(e.getKey());
+                if (v == null) { pire = 99; continue; }
+                pire = Math.max(pire, ecart(e.getValue(), v.t(), v.g(), v.e(), v.d()));
+                compare++;
+            }
+            // un tic plus tard, sans nouvelle image : le lecteur doit être sur la courbe de l'animation, pas sur la pose d'avant
+            double t2 = t + 0.05;
+            Pose[] poses2 = Animateur.posesCompletes(m, List.of(new Animateur.Couche(essai, t2, 1f, false), new Animateur.Couche(salut, t2 * 0.5, 0.6f, true)),
+                yaw, 1f, 12f, -8f, 0f);
+            Map<Integer, Transfo> tr2 = serveur(m, poses2, yaw);
+            Map<Integer, Transfo> vu2 = new HashMap<>();
+            lecteur.dessiner(ns + tic, monde, (e, tt, g, ee, d) -> vu2.put(e, new Transfo(new Vector3f(tt), new Quaternionf(g), new Vector3f(ee), new Quaternionf(d))));
+            for (Map.Entry<Integer, Transfo> e : tr2.entrySet()) {
+                Transfo v = vu2.get(e.getKey());
+                if (v == null) { pireEntre = 99; continue; }
+                pireEntre = Math.max(pireEntre, ecart(e.getValue(), v.t(), v.g(), v.e(), v.d()));
+                cordeMax = Math.max(cordeMax, ecart(e.getValue(), tr.get(e.getKey()).t(), tr.get(e.getKey()).g(), tr.get(e.getKey()).e(), tr.get(e.getKey()).d()));
+            }
+        }
+        verifier(compare > 500 && pire < 2e-4, "lecteur : à chaque image du serveur, les " + compare + " transformations sont celles du serveur (écart max " + pire + ")");
+        verifier(pireEntre < 2e-3, "lecteur : un tic après une image, il est sur la courbe de l'animation (écart max " + pireEntre
+            + " ; rester sur la pose d'avant donnerait jusqu'à " + cordeMax + ")");
+        verifier(lecteur.pilotes() == 1 && lecteur.connue(1003) && !lecteur.connue(42), "lecteur : un modèle piloté, ses entités connues");
+
+        // --- arrêt sur l'impact : le temps ne bouge plus, puis repart
+        long base = 1_000_000_000L + 60 * tic + 2_000_000_000L;
+        lecteur.recevoir(Protocole.images(List.of(new Protocole.Image(5, yaw, 0f, 0f, 0f, 0f, Float.NaN, SIEGE,
+            List.of(new Protocole.CoucheImage(10, 0.1f, 1f, 1f, false))))), base);
+        Map<Integer, Vector3f> a = new HashMap<>(), b = new HashMap<>(), c = new HashMap<>();
+        lecteur.dessiner(base + tic, monde, (e, tt, g, ee, d) -> a.put(e, new Vector3f(tt)));
+        lecteur.recevoir(Protocole.gel(5, 4), base + tic);
+        lecteur.dessiner(base + 4 * tic, monde, (e, tt, g, ee, d) -> b.put(e, new Vector3f(tt)));
+        lecteur.dessiner(base + 8 * tic, monde, (e, tt, g, ee, d) -> c.put(e, new Vector3f(tt)));
+        double fige = 0, reparti = 0;
+        for (Map.Entry<Integer, Vector3f> e : a.entrySet()) {
+            fige = Math.max(fige, e.getValue().distance(b.get(e.getKey())));
+            reparti = Math.max(reparti, e.getValue().distance(c.get(e.getKey())));
+        }
+        verifier(!a.isEmpty() && fige < 1e-5, "arrêt sur l'impact : le modèle reste figé pendant l'arrêt");
+        verifier(reparti > 1e-3, "arrêt sur l'impact : l'animation repart après (" + reparti + ")");
+
+        // --- fin du modèle
+        lecteur.recevoir(Protocole.fin(5), base);
+        verifier(lecteur.modeles() == 0, "fin : le modèle est oublié");
+
+        // --- corps du pantin d'un joueur : il suit le regard vu ici, avec l'écart décidé par le serveur
+        Lecteur l2 = new Lecteur();
+        l2.recevoir(Protocole.squelette(1, m), 0);
+        l2.recevoir(Protocole.pantin(new Protocole.Pantin(6, 1, 99, 1f, 0f, true, new int[]{1001})), 0);
+        Pose[] p0 = Animateur.posesCompletes(m, List.of(), 0f, 1f, 0, 0, 0);
+        int os = 1;
+        while (p0[os] == null) os++;
+        l2.recevoir(Protocole.liaisons(6, List.of(Protocole.lier(1001, os, 0, p0[os], null, p0[os].translation(), p0[os].rotation(), p0[os].echelle(),
+            Animateur.demiTour()))), 0);
+        l2.recevoir(Protocole.images(List.of(new Protocole.Image(6, 100f, 0, 0, 0, 0, 90f, 0f, List.of()))), 1000);
+        Quaternionf[] q = new Quaternionf[1];
+        l2.dessiner(1000, new Lecteur.Monde() {
+            public float regard(int entite) { return 130f; }
+            public float hauteur(int entite) { return Float.NaN; }
+        }, (e, tt, g, ee, d) -> q[0] = new Quaternionf(g));
+        Pose[] attendu = Animateur.posesCompletes(m, List.of(), 140f, 1f, 0, 0, 0);
+        verifier(q[0] != null && Math.abs(q[0].dot(attendu[os].rotation())) > 0.99999f, "pantin d'un joueur : corps à 140° (regard vu ici 130° + écart du serveur 10°)");
+
+        System.exit(echecs == 0 ? 0 : 1);
+    }
+}

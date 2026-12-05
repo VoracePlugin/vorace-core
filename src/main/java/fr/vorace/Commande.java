@@ -112,6 +112,14 @@ public final class Commande implements CommandExecutor, TabCompleter {
             case "glyphe", "glyphes" -> glyphe(s, a);
             case "modele", "modeles", "modèle" -> modele(s, a);
             case "pantin", "pantins" -> pantin(s, a);
+            case "mod" -> {
+                fr.vorace.modeles.ModClient mc = plugin.modClient();
+                if (mc == null) { s.sendMessage(Messages.brut("<red>Le lien avec le mod client n'a pas pu démarrer (voir la console).")); return true; }
+                List<String> l = mc.resume();
+                s.sendMessage(Messages.brut("<white>Mod client</white> <gray>(protocole " + fr.vorace.mod.Protocole.VERSION + ") : "
+                    + (l.isEmpty() ? "aucun joueur en ligne ne l'a." : l.size() + " joueur(s).")));
+                for (String x : l) s.sendMessage(Messages.brut("<gray>- " + x));
+            }
             case "mob", "mobs" -> s.sendMessage(Messages.brut("<yellow>Les mobs sont dans le plugin vorace-mob : /vmob"));
             case "paquets", "paquet" -> paquets(s, a);
             case "convertir", "convert", "conversion" -> convertir(s, a);
@@ -123,6 +131,7 @@ public final class Commande implements CommandExecutor, TabCompleter {
                 s.sendMessage(Messages.brut("<white>/vorace reload</white> <gray>recharge la config et reconstruit le pack"));
                 s.sendMessage(Messages.brut("<white>/vorace envoyer [joueur|tous]</white> <gray>envoie le pack"));
                 s.sendMessage(Messages.brut("<white>/vorace info</white> <gray>état du pack et de l'hébergement"));
+                s.sendMessage(Messages.brut("<white>/vorace mod</white> <gray>joueurs qui ont le mod client"));
                 s.sendMessage(Messages.brut("<white>/vorace sources</white> <gray>packs trouvés et fusionnés"));
                 s.sendMessage(Messages.brut("<white>/vorace give <joueur> <objet> [quantité]</white> <gray>donne un objet"));
                 s.sendMessage(Messages.brut("<white>/vorace objets</white> <gray>menu de tous les objets"));
@@ -644,7 +653,7 @@ public final class Commande implements CommandExecutor, TabCompleter {
         List<String> r = new ArrayList<>();
         if (c.getName().equalsIgnoreCase("emojis")) return r;
         if (a.length == 1) {
-            for (String o : s.hasPermission("vorace.admin") ? List.of("menu", "aide", "reload", "give", "objets", "meuble", "bloc", "glyphe", "modele", "pantin", "paquets", "convertir", "emojis", "envoyer", "maj", "info", "sources", "pack") : List.of("pack", "emojis")) {
+            for (String o : s.hasPermission("vorace.admin") ? List.of("menu", "aide", "reload", "give", "objets", "meuble", "bloc", "glyphe", "modele", "pantin", "mod", "paquets", "convertir", "emojis", "envoyer", "maj", "info", "sources", "pack") : List.of("pack", "emojis")) {
                 if (o.startsWith(a[0].toLowerCase(Locale.ROOT))) r.add(o);
             }
         } else if (a.length == 2 && a[0].equalsIgnoreCase("convertir") && s.hasPermission("vorace.admin")) {
