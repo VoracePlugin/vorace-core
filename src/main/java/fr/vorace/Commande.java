@@ -129,17 +129,19 @@ public final class Commande implements CommandExecutor, TabCompleter {
                 if (a.length >= 2 && a[1].equalsIgnoreCase("dessin")) {
                     if (a.length >= 3) {
                         String v = a[2].toLowerCase(Locale.ROOT);
-                        if (!List.of("mod", "entites", "entités").contains(v)) { s.sendMessage(Messages.brut("<red>Utilisation : /vorace mod dessin [mod|entites]")); return true; }
-                        mc.dessinePantins(v.equals("mod"));
+                        if (!List.of("corps", "morceaux", "entites", "entités", "mod").contains(v)) { s.sendMessage(Messages.brut("<red>Utilisation : /vorace mod dessin [corps|morceaux|entites]")); return true; }
+                        mc.dessin(v.equals("entités") ? "entites" : v);
                     }
-                    s.sendMessage(Messages.brut(mc.dessinePantins()
-                        ? "<green>Les pantins des joueurs sont dessinés par le mod</green><gray> : leurs morceaux ne sont plus envoyés comme entités (un joueur sans le mod ne les voit pas). /vorace mod dessin entites pour revenir."
-                        : "<yellow>Les pantins des joueurs sont des entités d'affichage</yellow><gray> (comme sans le mod). /vorace mod dessin mod pour les faire dessiner par le mod."));
+                    s.sendMessage(Messages.brut(switch (mc.dessin()) {
+                        case "corps" -> "<green>Le corps des joueurs est dessiné par le mod avec leur vrai skin</green><gray> (membres soudés aux jointures) ; armures et objets tenus : morceaux dessinés par le mod. Rien n'est envoyé comme entité. Autres choix : morceaux, entites.";
+                        case "morceaux" -> "<green>Les pantins des joueurs sont dessinés par le mod, morceau par morceau</green><gray> (skin en morceaux colorés, comme les entités d'avant). Autres choix : corps, entites.";
+                        default -> "<yellow>Les pantins des joueurs sont des entités d'affichage</yellow><gray> (comme sans le mod). /vorace mod dessin corps pour les faire dessiner par le mod.";
+                    }));
                     return true;
                 }
                 List<String> l = mc.resume();
                 s.sendMessage(Messages.brut("<white>Mod client</white> <gray>(protocole " + fr.vorace.mod.Protocole.VERSION + ", "
-                    + (mc.obligatoire() ? "obligatoire" : "facultatif") + ", pantins " + (mc.dessinePantins() ? "dessinés par le mod" : "en entités") + ") : "
+                    + (mc.obligatoire() ? "obligatoire" : "facultatif") + ", pantins : " + mc.dessin() + ") : "
                     + (l.isEmpty() ? "aucun joueur en ligne ne l'a." : l.size() + " joueur(s).")));
                 for (String x : l) s.sendMessage(Messages.brut("<gray>- " + x));
             }
@@ -154,7 +156,7 @@ public final class Commande implements CommandExecutor, TabCompleter {
                 s.sendMessage(Messages.brut("<white>/vorace reload</white> <gray>recharge la config et reconstruit le pack"));
                 s.sendMessage(Messages.brut("<white>/vorace envoyer [joueur|tous]</white> <gray>envoie le pack"));
                 s.sendMessage(Messages.brut("<white>/vorace info</white> <gray>état du pack et de l'hébergement"));
-                s.sendMessage(Messages.brut("<white>/vorace mod</white> <gray>joueurs qui ont le mod client ; <white>/vorace mod obligatoire [oui|non]</white> <gray>le rendre obligatoire ; <white>/vorace mod dessin [mod|entites]</white> <gray>qui dessine les pantins"));
+                s.sendMessage(Messages.brut("<white>/vorace mod</white> <gray>joueurs qui ont le mod client ; <white>/vorace mod obligatoire [oui|non]</white> <gray>le rendre obligatoire ; <white>/vorace mod dessin [corps|morceaux|entites]</white> <gray>qui dessine les pantins"));
                 s.sendMessage(Messages.brut("<white>/vorace sources</white> <gray>packs trouvés et fusionnés"));
                 s.sendMessage(Messages.brut("<white>/vorace give <joueur> <objet> [quantité]</white> <gray>donne un objet"));
                 s.sendMessage(Messages.brut("<white>/vorace objets</white> <gray>menu de tous les objets"));
@@ -684,7 +686,7 @@ public final class Commande implements CommandExecutor, TabCompleter {
         } else if (a.length == 3 && a[0].equalsIgnoreCase("mod") && a[1].equalsIgnoreCase("obligatoire") && s.hasPermission("vorace.admin")) {
             for (String o : List.of("oui", "non")) if (o.startsWith(a[2].toLowerCase(Locale.ROOT))) r.add(o);
         } else if (a.length == 3 && a[0].equalsIgnoreCase("mod") && a[1].equalsIgnoreCase("dessin") && s.hasPermission("vorace.admin")) {
-            for (String o : List.of("mod", "entites")) if (o.startsWith(a[2].toLowerCase(Locale.ROOT))) r.add(o);
+            for (String o : List.of("corps", "morceaux", "entites")) if (o.startsWith(a[2].toLowerCase(Locale.ROOT))) r.add(o);
         } else if (a.length == 2 && a[0].equalsIgnoreCase("convertir") && s.hasPermission("vorace.admin")) {
             for (String o : List.of("nexo", "oraxen", "itemsadder", "modelengine", "tout")) if (o.startsWith(a[1].toLowerCase(Locale.ROOT))) r.add(o);
         } else if (a.length == 2 && a[0].equalsIgnoreCase("give") && s.hasPermission("vorace.admin")) {

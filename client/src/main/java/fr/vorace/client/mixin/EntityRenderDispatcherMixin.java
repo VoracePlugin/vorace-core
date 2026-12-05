@@ -19,5 +19,7 @@ public abstract class EntityRenderDispatcherMixin {
     @Inject(method = "shouldRender", at = @At("HEAD"), cancellable = true)
     private <E extends Entity> void vorace$cacherCorps(E entite, Frustum champ, double x, double y, double z, CallbackInfoReturnable<Boolean> cir) {
         if (entite == Minecraft.getInstance().player && VoraceClient.cacheJoueur()) cir.setReturnValue(false);
+        // un joueur dont le mod dessine le corps animé avec son vrai skin : le jeu ne dessine pas le sien par-dessus
+        else if (VoraceClient.corpsDessine(entite)) cir.setReturnValue(false);
     }
 }

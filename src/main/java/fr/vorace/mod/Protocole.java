@@ -38,7 +38,7 @@ public final class Protocole {
 
     public static final String CANAL = "vorace:mod";
     /** Version du protocole : le serveur ne parle qu'aux mods de la même version. */
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
 
     /** Client → serveur et serveur → client : version du protocole (int), version du mod ou du plugin (texte). */
     public static final byte BONJOUR = 0;
@@ -83,6 +83,14 @@ public final class Protocole {
     public static final byte PARTIES = 13;
     /** Place d'un pantin dessiné par le mod quand il n'est pas porté par son joueur (caméra de cinéma : il reste où il était). */
     public static final byte PLACE = 14;
+
+    /** Le corps du joueur pour un squelette de pantin : ses boîtes et leurs zones dans le skin ({@link Corps}), bras larges et fins. */
+    public static final byte PEAU = 15;
+    /**
+     * Ce pantin est celui d'un joueur dont le mod dessine le corps avec son vrai skin ({@link Corps}) : les morceaux du skin
+     * ne sont plus des objets. Suivi de la teinte du corps (0 : aucune, 1 : éclair blanc d'un coup reçu, 2 : rouge des dégâts).
+     */
+    public static final byte CORPS = 16;
 
     /** Coups prévus : le clic ne compte pas quand le joueur vise un bloc (il mine). */
     public static final int PAS_SUR_BLOC = 1;
@@ -398,6 +406,63 @@ public final class Protocole {
     public static double[] lirePlace(byte[] message) throws IOException {
         DataInputStream i = contenu(message);
         return new double[]{i.readInt(), i.readDouble(), i.readDouble(), i.readDouble()};
+    }
+
+    private static void ecrireBoites(DataOutputStream o, List<Corps.Boite> boites) throws IOException {
+        o.writeShort(boites.size());
+        for (Corps.Boite b : boites) {
+            o.writeShort(b.os());
+            for (float f : b.de()) o.writeFloat(f);
+            for (float f : b.a()) o.writeFloat(f);
+            for (int v : b.base()) o.writeByte(v);
+            for (int v : b.couche()) o.writeByte(v);
+            o.writeByte(b.r0());
+            o.writeByte(b.rh());
+            o.writeByte((b.dessus() ? 1 : 0) | (b.dessous() ? 2 : 0) | (b.jointEnHaut() ? 4 : 0) | (b.bras() ? 8 : 0));
+            o.writeFloat(b.gonfle());
+            o.writeShort(b.partenaire());
+        }
+    }
+
+    private static List<Corps.Boite> lireBoites(DataInputStream i) throws IOException {
+        int n = i.readUnsignedShort();
+        List<Corps.Boite> l = new ArrayList<>(n);
+        for (int k = 0; k < n; k++) {
+            int os = i.readShort();
+            float[] de = {i.readFloat(), i.readFloat(), i.readFloat()}, a = {i.readFloat(), i.readFloat(), i.readFloat()};
+            int[] base = {i.readUnsignedByte(), i.readUnsignedByte(), i.readUnsignedByte(), i.readUnsignedByte()};
+            int[] couche = {i.readUnsignedByte(), i.readUnsignedByte()};
+            int r0 = i.readUnsignedByte(), rh = i.readUnsignedByte(), d = i.readUnsignedByte();
+            l.add(new Corps.Boite(os, de, a, base, couche, r0, rh, (d & 1) != 0, (d & 2) != 0, i.readFloat(), i.readShort(), (d & 4) != 0, (d & 8) != 0));
+        }
+        return l;
+    }
+
+    public static byte[] peau(int modele, Corps.Peau p) {
+        return ecrire(PEAU, o -> {
+            o.writeInt(modele);
+            ecrireBoites(o, p.large());
+            ecrireBoites(o, p.fin());
+        });
+    }
+
+    public static Map.Entry<Integer, Corps.Peau> lirePeau(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        int modele = i.readInt();
+        return Map.entry(modele, new Corps.Peau(lireBoites(i), lireBoites(i)));
+    }
+
+    public static byte[] corps(int instance, int teinte) {
+        return ecrire(CORPS, o -> {
+            o.writeInt(instance);
+            o.writeByte(teinte);
+        });
+    }
+
+    /** {numéro du modèle, teinte} */
+    public static int[] lireCorps(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new int[]{i.readInt(), i.readUnsignedByte()};
     }
 
     public static byte[] gel(int instance, int tics) {

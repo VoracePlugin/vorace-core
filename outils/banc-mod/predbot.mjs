@@ -12,7 +12,7 @@ const note = (qui, quoi, plus = {}) => sortie.write(JSON.stringify({ qui, t: ns(
 function bonjour() {
   const v = Buffer.from('essai', 'utf8');
   const b = Buffer.alloc(1 + 4 + 2 + v.length);
-  b.writeUInt8(0, 0); b.writeInt32BE(3, 1); b.writeUInt16BE(v.length, 5); v.copy(b, 7);
+  b.writeUInt8(0, 0); b.writeInt32BE(4, 1); b.writeUInt16BE(v.length, 5); v.copy(b, 7);
   return b;
 }
 function creer(nom) {

@@ -1054,6 +1054,11 @@ public final class Pantins implements Listener {
      * lui-même, son armure de corps disparaît aussi (en F5 elle flotterait autour du pantin) ; ses mains ne changent pas.
      */
     private void cacher(Player p) {
+        // (1.19.0) corps dessiné par le mod : c'est le mod qui cache le vrai joueur, à l'image près, tant qu'il dessine son
+        // corps animé. Le serveur ne le rend plus invisible et ne vide plus son équipement chez les autres.
+        Modeles mo = plugin.modeles();
+        Modeles.Instance inst = mo == null ? null : mo.instance(p);
+        if (inst != null && inst.corpsParLeMod()) return;
         cacherCorps(p);
         cacherSoi(p);
     }

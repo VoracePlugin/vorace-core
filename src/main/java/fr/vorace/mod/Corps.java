@@ -1,0 +1,277 @@
+package fr.vorace.mod;
+
+import fr.vorace.modeles.Animateur.Pose;
+import fr.vorace.modeles.ModeleBB;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Le corps d'un joueur dessiné par le mod avec son vrai skin, sur le squelette du pantin (os « peau_... » : tête, torse
+ * en deux, bras et jambes en deux). Sans Minecraft : ici la géométrie (une boîte par os, ses zones dans le skin) et le
+ * maillage d'une pose.
+ *
+ * <p>Les deux moitiés d'un membre (et du torse) partagent leur section à la jointure : au lieu de deux boîtes qui se
+ * chevauchent ou s'écartent quand le coude plie, leurs quatre coins communs sont posés sur le plan qui coupe l'angle en
+ * deux (coupe d'onglet). La peau reste fermée et garde son épaisseur, quel que soit l'angle.
+ */
+public final class Corps {
+
+    private Corps() {}
+
+    /** Seconde couche du skin : 0,5 pixel autour de la tête, 0,25 autour du reste (comme le jeu). */
+    public static final float CHAPEAU = 0.5f, VESTE = 0.25f;
+
+    /**
+     * Une boîte du corps, dans le repère de son os (pixels, par rapport au pivot).
+     *
+     * @param base       zone du skin de la couche de base : u, v, largeur, épaisseur (pixels)
+     * @param couche     zone de la seconde couche : u, v
+     * @param r0         première ligne de la zone lue sur les côtés (0 : moitié du haut ; 6 : moitié du bas d'un membre)
+     * @param rh         nombre de lignes lues sur les côtés
+     * @param partenaire index de la boîte soudée à celle-ci (-1 : aucune)
+     * @param jointEnHaut la jointure est le dessus de cette boîte (sinon son dessous)
+     * @param bras       boîte d'un bras : la seule dessinée à la première personne
+     */
+    public record Boite(int os, float[] de, float[] a, int[] base, int[] couche, int r0, int rh, boolean dessus, boolean dessous,
+                        float gonfle, int partenaire, boolean jointEnHaut, boolean bras) {}
+
+    /** Les boîtes du corps pour les deux formes de skin : bras larges (4 pixels) et bras fins (3 pixels). */
+    public record Peau(List<Boite> large, List<Boite> fin) {}
+
+    /** Reçoit le maillage : un quadrilatère à la fois (coins dans l'ordre haut-gauche, haut-droit, bas-droit, bas-gauche de sa zone). */
+    public interface Sortie {
+        /** @param xyz 12 nombres (4 coins) ; u, v en fraction de la texture du skin ; n : normale vers l'extérieur */
+        void quad(float[] xyz, float u0, float v0, float u1, float v1, Vector3f n, boolean couche);
+    }
+
+    // ------------------------------------------------------------------ géométrie (serveur : le squelette a ses cubes)
+
+    private static int[] zoneBase(String nom, boolean fin) {
+        int b = fin ? 3 : 4;
+        if (nom.equals("tete")) return new int[]{0, 0, 8, 8};
+        if (nom.startsWith("corps")) return new int[]{16, 16, 8, 4};
+        if (nom.startsWith("bras_droit")) return new int[]{40, 16, b, 4};
+        if (nom.startsWith("bras_gauche")) return new int[]{32, 48, b, 4};
+        if (nom.startsWith("jambe_droite")) return new int[]{0, 16, 4, 4};
+        return new int[]{16, 48, 4, 4};
+    }
+
+    private static int[] zoneCouche(String nom) {
+        if (nom.equals("tete")) return new int[]{32, 0};
+        if (nom.startsWith("corps")) return new int[]{16, 32};
+        if (nom.startsWith("bras_droit")) return new int[]{40, 32};
+        if (nom.startsWith("bras_gauche")) return new int[]{48, 48};
+        if (nom.startsWith("jambe_droite")) return new int[]{0, 32};
+        return new int[]{0, 48};
+    }
+
+    /**
+     * Les boîtes du corps d'après le squelette du pantin (os « peau_... » avec leur cube). Un membre « x_haut » / « x_bas »
+     * (et le torse) devient deux boîtes de même section, qui se touchent au pivot de l'os du bas (ou du haut du torse) :
+     * le recouvrement des cubes du pantin (fait pour des morceaux rigides) disparaît, la jointure est soudée au dessin.
+     */
+    public static List<Boite> boites(ModeleBB squelette, boolean fin) {
+        List<Boite> l = new ArrayList<>();
+        if (squelette == null) return l;
+        List<String> noms = new ArrayList<>();
+        for (int k = 0; k < squelette.parties().size(); k++) {
+            ModeleBB.Partie p = squelette.parties().get(k);
+            String n = p.nom() == null ? "" : p.nom().toLowerCase(Locale.ROOT);
+            if (!n.startsWith("peau_") || p.cubes().isEmpty()) continue;
+            String nom = n.substring(5);
+            ModeleBB.Cube c = p.cubes().get(0);
+            // la boîte, en pixels du modèle
+            double[] de = c.de().clone(), a = c.a().clone();
+            boolean tete = nom.equals("tete"), bas = nom.endsWith("_bas"), haut = nom.endsWith("_haut");
+            boolean bras = nom.startsWith("bras"), torse = nom.startsWith("corps");
+            int autre = haut || bas ? indexOs(squelette, "peau_" + nom.substring(0, nom.length() - (haut ? 5 : 4)) + (haut ? "_bas" : "_haut")) : -1;
+            boolean paire = autre >= 0 && !squelette.parties().get(autre).cubes().isEmpty();
+            if (paire) {
+                ModeleBB.Partie o = squelette.parties().get(autre);
+                // la moitié du côté du tronc : le haut d'un membre, le bas du torse ; l'autre est l'os enfant
+                boolean coteTronc = torse ? bas : haut;
+                // même section pour les deux moitiés : celle de la moitié du côté du tronc
+                ModeleBB.Cube ref = coteTronc ? c : o.cubes().get(0);
+                de[0] = Math.round(ref.de()[0]); a[0] = Math.round(ref.a()[0]);
+                de[2] = Math.round(ref.de()[2]); a[2] = Math.round(ref.a()[2]);
+                // la jointure : le pivot de l'os enfant (le coude, le genou, la taille)
+                double joint = (coteTronc ? o : p).pivot()[1];
+                if (bas) { a[1] = joint; de[1] = Math.round(de[1]); }
+                else { de[1] = joint; a[1] = Math.round(a[1]); }
+            }
+            if (fin && bras) {
+                // bras fin : l'os garde sa place, la boîte perd son pixel extérieur (droite : +x, gauche : -x)
+                if (nom.contains("droit")) a[0] -= (a[0] - de[0]) / 4; else de[0] += (a[0] - de[0]) / 4;
+            }
+            float[] fde = new float[3], fa = new float[3];
+            for (int i = 0; i < 3; i++) {
+                fde[i] = (float) (de[i] - p.pivot()[i]);
+                fa[i] = (float) (a[i] - p.pivot()[i]);
+            }
+            int h = Math.round(fa[1] - fde[1]);
+            // lignes du skin lues sur les côtés : la moitié du haut lit les premières, celle du bas les suivantes
+            int r0 = paire && bas ? 12 - h : 0;
+            l.add(new Boite(k, fde, fa, zoneBase(nom, fin), zoneCouche(nom), r0, h, true, true, tete ? CHAPEAU : VESTE, -1, bas, bras));
+            noms.add(nom);
+        }
+        // partenaires : « x_haut » et « x_bas »
+        List<Boite> r = new ArrayList<>(l.size());
+        for (int i = 0; i < l.size(); i++) {
+            String nom = noms.get(i);
+            int part = -1;
+            if (nom.endsWith("_haut") || nom.endsWith("_bas")) {
+                boolean haut = nom.endsWith("_haut");
+                String voulu = nom.substring(0, nom.length() - (haut ? 5 : 4)) + (haut ? "_bas" : "_haut");
+                part = noms.indexOf(voulu);
+            }
+            Boite b = l.get(i);
+            // la jointure est le dessus de la moitié « bas », le dessous de la moitié « haut » ; pas de face à la jointure
+            boolean jointEnHaut = nom.endsWith("_bas");
+            boolean dessus = part < 0 || !jointEnHaut, dessous = part < 0 || jointEnHaut;
+            r.add(new Boite(b.os(), b.de(), b.a(), b.base(), b.couche(), b.r0(), b.rh(), dessus, dessous, b.gonfle(), part, jointEnHaut, b.bras()));
+        }
+        return r;
+    }
+
+    private static int indexOs(ModeleBB m, String nom) {
+        for (int k = 0; k < m.parties().size(); k++) if (nom.equalsIgnoreCase(m.parties().get(k).nom())) return k;
+        return -1;
+    }
+
+    // ------------------------------------------------------------------ maillage d'une pose
+
+    /** Les 8 coins d'une boîte : indice = (x haut ? 1 : 0) + (y haut ? 2 : 0) + (z haut ? 4 : 0). */
+    static Vector3f[] coins(Boite b, float g, Pose p, float echelleOs, Vector3f avant) {
+        Vector3f[] c = new Vector3f[8];
+        boolean soudee = b.partenaire() >= 0;
+        for (int i = 0; i < 8; i++) {
+            boolean hx = (i & 1) != 0, hy = (i & 2) != 0, hz = (i & 4) != 0;
+            // la seconde couche gonfle la boîte, sauf du côté de la jointure (les deux moitiés y partagent leur section)
+            float gy = soudee && hy == b.jointEnHaut() ? 0f : g;
+            Vector3f v = new Vector3f((hx ? b.a()[0] + g : b.de()[0] - g), (hy ? b.a()[1] + gy : b.de()[1] - gy), (hz ? b.a()[2] + g : b.de()[2] - g));
+            v.div(16f).mul(p.echelle()).div(echelleOs);
+            p.rotation().transform(v);
+            c[i] = v.add(p.translation()).add(avant);
+        }
+        return c;
+    }
+
+    /** Soude deux boîtes à leur jointure : les quatre coins communs vont sur le plan qui coupe l'angle en deux. */
+    static void souder(Vector3f[] parent, boolean parentJointEnHaut, Vector3f[] enfant, boolean enfantJointEnHaut) {
+        int pj = parentJointEnHaut ? 2 : 0, po = parentJointEnHaut ? 0 : 2;
+        int ej = enfantJointEnHaut ? 2 : 0, eo = enfantJointEnHaut ? 0 : 2;
+        Vector3f centreP = new Vector3f(), boutP = new Vector3f(), centreE = new Vector3f(), boutE = new Vector3f();
+        for (int i = 0; i < 4; i++) {
+            int xz = (i & 1) | ((i & 2) << 1);
+            centreP.add(parent[xz | pj]);
+            boutP.add(parent[xz | po]);
+            centreE.add(enfant[xz | ej]);
+            boutE.add(enfant[xz | eo]);
+        }
+        centreP.div(4f); boutP.div(4f); centreE.div(4f); boutE.div(4f);
+        // sens du membre : du bout du parent vers la jointure, puis de la jointure vers le bout de l'enfant
+        Vector3f dp = new Vector3f(centreP).sub(boutP), de = new Vector3f(boutE).sub(centreE);
+        float lp = dp.length(), le = de.length();
+        if (lp < 1e-5f || le < 1e-5f) return;
+        dp.div(lp);
+        de.div(le);
+        Vector3f n = new Vector3f(dp).add(de);
+        if (n.length() < 0.05f) return;   // membre replié à fond sur lui-même : pas de plan, les deux moitiés restent telles quelles
+        n.normalize();
+        Vector3f c = new Vector3f(centreP).add(centreE).mul(0.5f);
+        float denom = dp.dot(n);
+        if (denom < 0.2f) return;
+        float max = 0.75f * Math.min(lp, le);
+        for (int i = 0; i < 4; i++) {
+            int xz = (i & 1) | ((i & 2) << 1);
+            Vector3f q = parent[xz | pj];
+            float t = new Vector3f(c).sub(q).dot(n) / denom;
+            t = Math.max(-max, Math.min(max, t));
+            Vector3f w = new Vector3f(dp).mul(t).add(q);
+            parent[xz | pj] = w;
+            enfant[xz | ej] = new Vector3f(w);
+        }
+    }
+
+    private static final int[][] FACES = {
+        // coins (indices) dans l'ordre haut-gauche, haut-droit, bas-droit, bas-gauche de la zone du skin (voir PeauUV.carre)
+        {3, 2, 0, 1},   // north (z bas) : lu depuis +x
+        {6, 7, 5, 4},   // south (z haut) : lu depuis -x
+        {7, 3, 1, 5},   // east (x haut) : lu depuis l'arrière
+        {2, 6, 4, 0},   // west (x bas) : lu depuis l'avant
+        {7, 6, 2, 3},   // up
+        {5, 4, 0, 1},   // down
+    };
+    private static final float[][] NORMALES = {{0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+
+    /**
+     * Le maillage du corps dans une pose : pour chaque boîte, ses faces de base puis celles de la seconde couche.
+     *
+     * @param poses         pose de chaque os (Animateur.posesCompletes)
+     * @param avant         décalage ajouté à tout (recul de la copie pour soi), ou null
+     * @param seulementBras première personne : les bras seulement
+     * @param secondeCouche dessine aussi la seconde couche du skin
+     */
+    public static int maillage(List<Boite> boites, ModeleBB squelette, Pose[] poses, Vector3f avant, boolean seulementBras, boolean secondeCouche,
+                               Sortie sortie) {
+        Vector3f dec = avant == null ? new Vector3f() : avant;
+        int quads = 0;
+        for (int couche = 0; couche < (secondeCouche ? 2 : 1); couche++) {
+            Vector3f[][] coins = new Vector3f[boites.size()][];
+            for (int i = 0; i < boites.size(); i++) {
+                Boite b = boites.get(i);
+                if (b.os() < 0 || b.os() >= poses.length || poses[b.os()] == null) continue;
+                float e = (float) Math.max(1e-6, squelette.parties().get(b.os()).echelle());
+                coins[i] = coins(b, couche == 0 ? 0f : b.gonfle(), poses[b.os()], e, dec);
+            }
+            for (int i = 0; i < boites.size(); i++) {
+                Boite b = boites.get(i);
+                int p = b.partenaire();
+                // une fois par paire : depuis la moitié la plus proche du tronc (celle dont la jointure n'est pas « en haut »
+                // pour un membre ; pour le torse, le bas, dont la jointure est en haut)
+                if (p <= i || p >= boites.size() || coins[i] == null || coins[p] == null) continue;
+                Boite o = boites.get(p);
+                boolean iParent = squelette.parties().get(o.os()).parent() == b.os() || !(squelette.parties().get(b.os()).parent() == o.os());
+                if (iParent) souder(coins[i], b.jointEnHaut(), coins[p], o.jointEnHaut());
+                else souder(coins[p], o.jointEnHaut(), coins[i], b.jointEnHaut());
+            }
+            float[] xyz = new float[12];
+            Vector3f n = new Vector3f();
+            for (int i = 0; i < boites.size(); i++) {
+                Boite b = boites.get(i);
+                if (coins[i] == null || (seulementBras && !b.bras())) continue;
+                Quaternionf rot = poses[b.os()].rotation();
+                int u = couche == 0 ? b.base()[0] : b.couche()[0], v = couche == 0 ? b.base()[1] : b.couche()[1];
+                int l = b.base()[2], pr = b.base()[3];
+                boolean soudee = b.partenaire() >= 0;
+                for (int f = 0; f < 6; f++) {
+                    if (f == 4 && (!b.dessus() || (soudee && b.jointEnHaut()))) continue;
+                    if (f == 5 && (!b.dessous() || (soudee && !b.jointEnHaut()))) continue;
+                    float u0, v0, u1, v1;
+                    switch (f) {
+                        case 0 -> { u0 = u + pr; v0 = v + pr + b.r0(); u1 = u0 + l; v1 = v0 + b.rh(); }
+                        case 1 -> { u0 = u + 2 * pr + l; v0 = v + pr + b.r0(); u1 = u0 + l; v1 = v0 + b.rh(); }
+                        case 2 -> { u0 = u; v0 = v + pr + b.r0(); u1 = u0 + pr; v1 = v0 + b.rh(); }
+                        case 3 -> { u0 = u + pr + l; v0 = v + pr + b.r0(); u1 = u0 + pr; v1 = v0 + b.rh(); }
+                        case 4 -> { u0 = u + pr; v0 = v; u1 = u0 + l; v1 = v0 + pr; }
+                        default -> { u0 = u + pr + l; v0 = v; u1 = u0 + l; v1 = v0 + pr; }
+                    }
+                    for (int s = 0; s < 4; s++) {
+                        Vector3f c = coins[i][FACES[f][s]];
+                        xyz[s * 3] = c.x;
+                        xyz[s * 3 + 1] = c.y;
+                        xyz[s * 3 + 2] = c.z;
+                    }
+                    rot.transform(n.set(NORMALES[f][0], NORMALES[f][1], NORMALES[f][2]));
+                    sortie.quad(xyz, u0 / 64f, v0 / 64f, u1 / 64f, v1 / 64f, n, couche == 1);
+                    quads++;
+                }
+            }
+        }
+        return quads;
+    }
+}

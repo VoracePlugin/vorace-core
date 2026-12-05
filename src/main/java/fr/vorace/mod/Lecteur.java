@@ -47,6 +47,18 @@ public final class Lecteur {
          * transformation, à la place d'un passager du porteur (ou à la place donnée, s'il n'est pas porté).
          */
         default void dessiner(Trace morceau, Vector3f translation, Quaternionf gauche, Vector3f echelle, Quaternionf droite) {}
+
+        /**
+         * Le corps d'un joueur à dessiner avec son vrai skin ({@link Corps#maillage}) : la pose de chaque os du squelette, dans
+         * le repère du joueur (origine à ses pieds).
+         *
+         * @param modele clé du squelette ({@link #squelette}, {@link #peau})
+         * @param base   entité du joueur
+         * @param recul  décalage de la copie que le joueur voit de lui-même à la première personne (déjà tourné)
+         * @param place  place du modèle s'il n'est pas porté par le joueur (caméra de cinéma), sinon null
+         * @param teinte 0 : aucune, 1 : éclair blanc, 2 : rouge des dégâts
+         */
+        default void corps(int instance, int modele, int base, Pose[] poses, Vector3f recul, double[] place, int teinte) {}
     }
 
     /** Un morceau à dessiner par le mod lui-même (l'objet est réutilisé d'un appel à l'autre). */
@@ -74,6 +86,8 @@ public final class Lecteur {
     private final Map<Integer, ModeleBB> squelettes = new HashMap<>();
     private final Map<Integer, Animation> animations = new HashMap<>();
     private final Map<Integer, Instance> instances = new HashMap<>();
+    /** Corps des joueurs : les boîtes de chaque squelette de pantin (par clé de squelette). */
+    private final Map<Integer, Corps.Peau> peaux = new HashMap<>();
     /** Objets des morceaux dessinés par le mod, tels que le serveur les a écrits. */
     private final Map<Integer, byte[]> objets = new HashMap<>();
     private final Trace trace = new Trace();
@@ -153,6 +167,19 @@ public final class Lecteur {
         final Map<Integer, Protocole.Morceau> morceaux = new HashMap<>();
         /** Place du modèle quand il n'est pas porté par son joueur. */
         double[] place;
+        /** Le mod dessine le corps du joueur avec son vrai skin ; teinte du corps. */
+        boolean corps;
+        int teinte;
+    }
+
+    /** Le squelette de cette clé, ou null. */
+    public ModeleBB squelette(int modele) {
+        return squelettes.get(modele);
+    }
+
+    /** Les boîtes du corps pour ce squelette, ou null si elles ne sont pas arrivées. */
+    public Corps.Peau peau(int modele) {
+        return peaux.get(modele);
     }
 
     /** L'objet numéro {@code id} tel que le serveur l'a écrit (ItemStack.serializeAsBytes), ou null. */
@@ -166,6 +193,7 @@ public final class Lecteur {
         animations.clear();
         instances.clear();
         objets.clear();
+        peaux.clear();
         annonce = null;
         prediction = null;
         aConfirmer = null;
@@ -259,6 +287,18 @@ public final class Lecteur {
                 Map.Entry<Integer, List<Protocole.Morceau>> e = Protocole.lireParties(message);
                 Instance i = instances.get(e.getKey());
                 if (i != null) for (Protocole.Morceau m : e.getValue()) i.morceaux.put(m.entite(), m);
+            }
+            case Protocole.PEAU -> {
+                Map.Entry<Integer, Corps.Peau> e = Protocole.lirePeau(message);
+                peaux.put(e.getKey(), e.getValue());
+            }
+            case Protocole.CORPS -> {
+                int[] c = Protocole.lireCorps(message);
+                Instance i = instances.get(c[0]);
+                if (i != null) {
+                    i.corps = true;
+                    i.teinte = c[1];
+                }
             }
             case Protocole.PLACE -> {
                 double[] p = Protocole.lirePlace(message);
@@ -526,6 +566,7 @@ public final class Lecteur {
                 Protocole.poser(l, poses[l.os()], Protocole.avant(l.drapeaux(), siege, i.pantin.recul(), yaw), t, g, e);
                 sortir(i, l, t, g, e, poseur);
             }
+            if (i.corps) sortirCorps(i, poses, siege, yaw, poseur);
             pilotees++;
         }
         piloteesDerniereImage = pilotees;
@@ -554,6 +595,19 @@ public final class Lecteur {
             Protocole.poser(l, poses[l.os()], Protocole.avant(l.drapeaux(), siege, i.pantin.recul(), yaw), t, g, e);
             sortir(i, l, t, g, e, poseur);
         }
+        if (i.corps) sortirCorps(i, poses, siege, yaw, poseur);
+    }
+
+    /** Donne au mod la pose du corps du joueur, qu'il dessine avec son vrai skin. */
+    private void sortirCorps(Instance i, Pose[] poses, float siege, float yaw, Poseur poseur) {
+        boolean porte = siege != 0f;
+        if (!porte && i.place == null) return;
+        Vector3f recul = Protocole.avant(Protocole.SOI, 0f, i.pantin.recul(), yaw);
+        poseur.corps(instanceId(i), i.pantin.modele(), i.pantin.entiteBase(), poses, recul, porte ? null : i.place, i.teinte);
+    }
+
+    private int instanceId(Instance i) {
+        return i.pantin.instance();
     }
 
     /** Donne la transformation d'un morceau : à son entité d'affichage, ou au mod qui le dessine lui-même. */

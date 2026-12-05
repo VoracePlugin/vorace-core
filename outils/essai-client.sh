@@ -15,7 +15,7 @@ cp "$JAR" plugins/
 mkdir -p plugins/Vorace
 # (aussi sur un bloc : à la première personne l'essai baisse le regard vers le sol pour avoir les bras du pantin dans l'image)
 # mod obligatoire et pantins dessinés par le mod : aucun morceau de pantin n'est envoyé au jeu comme entité
-printf 'pantin:\n  coups-temporaires: true\n  coups-temporaires-blocs: true\nmod:\n  obligatoire: true\n  dessin-pantins: %s\n' "${VORACE_DESSIN:-true}" > plugins/Vorace/config.yml
+printf 'pantin:\n  coups-temporaires: true\n  coups-temporaires-blocs: true\nmod:\n  obligatoire: true\n  dessin-pantins: %s\n' "${VORACE_DESSIN:-corps}" > plugins/Vorace/config.yml
 URL=$(curl -fsSL "https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["downloads"]["server:default"]["url"])')
 echo "Paper : $URL"
 curl -fsSL -o paper.jar "$URL"
@@ -131,7 +131,11 @@ echo "Coups au clic : $PREDITS partis, $CONFIRMES confirmés par le serveur, $CO
 [ "${CONFIRMES:-0}" -ge $((PREDITS * 8 / 10)) ] || { echo "ECHEC : le serveur n'a confirmé que $CONFIRMES coups sur $PREDITS"; exit 1; }
 # pantins dessinés par le mod : il a bien dessiné des morceaux lui-même
 MORCEAUX=$(echo "$FIN" | grep -o 'morceaux=[0-9]*' | cut -d= -f2)
-if [ "${VORACE_DESSIN:-true}" = "true" ]; then
-  [ "${MORCEAUX:-0}" -gt 1000 ] || { echo "ECHEC : le mod n'a dessiné aucun morceau de pantin lui-même (morceaux=${MORCEAUX:-0})"; exit 1; }
+CORPS=$(echo "$FIN" | grep -o 'corpsEnTout=[0-9]*' | cut -d= -f2)
+if [ "${VORACE_DESSIN:-corps}" != "entites" ]; then
+  [ "${MORCEAUX:-0}" -gt 0 ] || { echo "ECHEC : le mod n'a dessiné aucun morceau de pantin lui-même (morceaux=${MORCEAUX:-0})"; exit 1; }
 fi
-echo "ESSAI REUSSI : $POSES poses d'entités et $MORCEAUX morceaux de pantin dessinés par le mod, $CONFIRMES coups partis au clic et confirmés"
+if [ "${VORACE_DESSIN:-corps}" = "corps" ]; then
+  [ "${CORPS:-0}" -gt 500 ] || { echo "ECHEC : le mod n'a pas dessiné le corps du joueur (corpsEnTout=${CORPS:-0})"; exit 1; }
+fi
+echo "ESSAI REUSSI : $POSES poses d'entités, $MORCEAUX morceaux et $CORPS corps de joueur dessinés par le mod, $CONFIRMES coups partis au clic et confirmés"

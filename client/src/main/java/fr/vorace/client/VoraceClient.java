@@ -1,6 +1,7 @@
 package fr.vorace.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import com.mojang.math.Transformation;
 import fr.vorace.client.mixin.DisplayAccessor;
@@ -17,6 +18,9 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -91,6 +95,14 @@ public final class VoraceClient implements ClientModInitializer {
     private record Dessin(ItemStack objet, ItemDisplayContext contexte, Matrix4f matrice, double x, double y, double z, int lumiere) {}
 
     private final java.util.List<Dessin> aDessiner = new java.util.ArrayList<>();
+
+    /** Le corps d'un joueur que le mod dessine à cette image avec son vrai skin (voir {@link fr.vorace.mod.Corps}). */
+    private record CorpsADessiner(int modele, int base, fr.vorace.modeles.Animateur.Pose[] poses, Vector3f recul, double[] place, int teinte) {}
+
+    private final java.util.List<CorpsADessiner> corpsADessiner = new java.util.ArrayList<>();
+    /** Joueurs dont le mod dessine le corps à cette image : le jeu ne dessine pas leur corps à lui (ni leur main). */
+    private final java.util.Set<Integer> corpsDessines = new java.util.HashSet<>();
+    private long corpsEnTout, quadsEnTout;
     /** Objets des morceaux, lus une fois (par numéro d'objet du serveur). */
     private final java.util.Map<Integer, ItemStack> objetsLus = new java.util.HashMap<>();
     /** Morceaux dessinés par le mod à la dernière image, et en tout depuis la connexion. */
@@ -102,7 +114,7 @@ public final class VoraceClient implements ClientModInitializer {
     String etat() {
         return "serveur=" + (serveur == null ? "aucun" : serveur) + " modeles=" + lecteur.modeles() + " pilotes=" + lecteur.pilotes()
             + " animations=" + lecteur.animations() + " affichages=" + posees + " poses=" + poseesEnTout + " dessines=" + dessines
-            + " morceaux=" + dessinesEnTout + " images=" + images
+            + " morceaux=" + dessinesEnTout + " corps=" + corpsDessines.size() + " corpsEnTout=" + corpsEnTout + " quads=" + quadsEnTout + " images=" + images
             + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions();
     }
 
@@ -135,7 +147,15 @@ public final class VoraceClient implements ClientModInitializer {
     /** Vrai tant que la main et le corps du jeu doivent rester cachés chez le joueur (coup parti au clic). */
     public static boolean cacheJoueur() {
         VoraceClient m = ici;
-        return m != null && m.actif && m.lecteur.cacheJoueur(System.nanoTime());
+        if (m == null || !m.actif) return false;
+        Minecraft jeu = Minecraft.getInstance();
+        return m.lecteur.cacheJoueur(System.nanoTime()) || (jeu.player != null && m.corpsDessines.contains(jeu.player.getId()));
+    }
+
+    /** Vrai si le mod dessine lui-même le corps de cette entité (un joueur en pleine animation) : le jeu ne la dessine pas. */
+    public static boolean corpsDessine(Entity entite) {
+        VoraceClient m = ici;
+        return m != null && m.actif && !m.corpsDessines.isEmpty() && m.corpsDessines.contains(entite.getId());
     }
 
     @Override
@@ -239,10 +259,58 @@ public final class VoraceClient implements ClientModInitializer {
     }
 
     /**
+     * Le corps des joueurs en pleine animation, dessiné avec leur vrai skin sur le squelette du pantin : une boîte par os,
+     * les deux moitiés d'un membre soudées à la jointure ({@link fr.vorace.mod.Corps}). À la première personne, le joueur
+     * ne voit de lui que ses bras, reculés comme sa copie d'avant.
+     */
+    private void dessinerCorps(WorldRenderContext contexte) {
+        if (corpsADessiner.isEmpty()) return;
+        Minecraft jeu = Minecraft.getInstance();
+        ClientLevel monde = jeu.level;
+        PoseStack pile = contexte.matrixStack();
+        MultiBufferSource tampons = contexte.consumers();
+        if (pile == null || tampons == null || monde == null) return;
+        Vec3 camera = contexte.camera().getPosition();
+        float partiel = contexte.tickCounter().getGameTimeDeltaPartialTick(false);
+        boolean premierePersonne = jeu.options.getCameraType().isFirstPerson() && jeu.getCameraEntity() == jeu.player;
+        int moi = jeu.player == null ? -1 : jeu.player.getId();
+        try {
+            for (CorpsADessiner c : corpsADessiner) {
+                if (!(monde.getEntity(c.base()) instanceof AbstractClientPlayer joueur)) continue;
+                fr.vorace.mod.Corps.Peau peau = lecteur.peau(c.modele());
+                fr.vorace.modeles.ModeleBB squelette = lecteur.squelette(c.modele());
+                if (peau == null || squelette == null) continue;
+                PlayerSkin skin = joueur.getSkin();
+                boolean soi = c.base() == moi && premierePersonne;
+                Vec3 pieds = c.place() == null ? joueur.getPosition(partiel) : new Vec3(c.place()[0], c.place()[1], c.place()[2]);
+                int lumiere = LevelRenderer.getLightColor(monde, BlockPos.containing(pieds.x, pieds.y + joueur.getEyeHeight(), pieds.z));
+                int voile = c.teinte() == 2 ? OverlayTexture.pack(OverlayTexture.u(0f), OverlayTexture.v(true))
+                    : c.teinte() == 1 ? OverlayTexture.pack(OverlayTexture.u(1f), OverlayTexture.v(false)) : OverlayTexture.NO_OVERLAY;
+                VertexConsumer sommets = tampons.getBuffer(RenderType.entityTranslucent(skin.texture()));
+                pile.pushPose();
+                pile.translate(pieds.x - camera.x, pieds.y - camera.y, pieds.z - camera.z);
+                PoseStack.Pose repere = pile.last();
+                quadsEnTout += fr.vorace.mod.Corps.maillage(skin.model() == PlayerSkin.Model.SLIM ? peau.fin() : peau.large(), squelette, c.poses(),
+                    soi ? c.recul() : null, soi, true, (xyz, u0, v0, u1, v1, n, couche) -> {
+                        for (int s = 0; s < 4; s++) {
+                            sommets.addVertex(repere, xyz[s * 3], xyz[s * 3 + 1], xyz[s * 3 + 2]).setColor(-1)
+                                .setUv(s == 0 || s == 3 ? u0 : u1, s < 2 ? v0 : v1).setOverlay(voile).setLight(lumiere).setNormal(repere, n.x, n.y, n.z);
+                        }
+                    });
+                pile.popPose();
+                corpsEnTout++;
+            }
+        } catch (RuntimeException e) {
+            if (erreurs++ < 5) JOURNAL.warn("Dessin du corps d'un joueur impossible", e);
+        }
+    }
+
+    /**
      * Après les entités : les morceaux des pantins que le mod dessine lui-même, comme le jeu dessine une entité d'affichage
      * d'objet (même transformation, même demi-tour, même réglage d'affichage), sans entité.
      */
     private void dessinerMorceaux(WorldRenderContext contexte) {
+        dessinerCorps(contexte);
         if (aDessiner.isEmpty()) return;
         Minecraft jeu = Minecraft.getInstance();
         PoseStack pile = contexte.matrixStack();
@@ -268,6 +336,8 @@ public final class VoraceClient implements ClientModInitializer {
         Minecraft jeu = Minecraft.getInstance();
         ClientLevel monde = jeu.level;
         aDessiner.clear();
+        corpsADessiner.clear();
+        corpsDessines.clear();
         dessines = 0;
         if (!actif || monde == null || lecteur.modeles() == 0) return;
         float partiel = contexte.tickCounter().getGameTimeDeltaPartialTick(false);
@@ -324,6 +394,14 @@ public final class VoraceClient implements ClientModInitializer {
                     aDessiner.add(new Dessin(objet, CONTEXTES[m.contexte >= 0 && m.contexte < CONTEXTES.length ? m.contexte : 0],
                         new Matrix4f().translation(translation).rotate(gauche).scale(echelle).rotate(droite), x, y, z,
                         m.lumiere ? LightTexture.FULL_BRIGHT : lumiere));
+                }
+
+                @Override
+                public void corps(int instance, int modele, int base, fr.vorace.modeles.Animateur.Pose[] poses, Vector3f recul, double[] place, int teinte) {
+                    // seulement si tout est là pour le dessiner : sinon le jeu continue de dessiner le joueur lui-même
+                    if (!(monde.getEntity(base) instanceof AbstractClientPlayer) || lecteur.peau(modele) == null || lecteur.squelette(modele) == null) return;
+                    corpsADessiner.add(new CorpsADessiner(modele, base, poses, new Vector3f(recul), place, teinte));
+                    corpsDessines.add(base);
                 }
             });
             posees = n[0];

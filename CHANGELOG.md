@@ -1,5 +1,21 @@
 # Journal des changements
 
+## 1.19.0
+
+- **Le corps du joueur dessiné par le mod avec son vrai skin** (`mod.dessin-pantins: corps` ; mod client 0.4.0, protocole 4) :
+  pendant une animation, le mod dessine le corps du joueur lui-même, avec la texture de son skin dans le jeu (base et
+  seconde couche, bras larges ou fins), sur le squelette du pantin : tête, torse en deux, bras et jambes en deux. Les deux
+  moitiés d'un membre (et du torse) sont **soudées à la jointure** : leurs coins communs sont posés sur le plan qui coupe
+  l'angle en deux, la peau reste fermée et garde son épaisseur quand le coude, le genou ou la taille plient
+  (`fr.vorace.mod.Corps`). Les morceaux de skin colorés pixel par pixel ne sont plus envoyés ; armures et objets tenus
+  restent des morceaux dessinés par le mod.
+- **Le serveur ne cache plus le vrai joueur** dans ce mode : le mod ne dessine pas le joueur du jeu (ni sa main à la
+  première personne) tant qu'il dessine son corps animé, à l'image près. Plus d'invisibilité ni d'équipement vidé par
+  paquets pour les pantins des compétences (le pantin permanent garde l'ancien fonctionnement).
+- Coup reçu : l'éclair blanc puis le rouge des dégâts sont donnés au mod en une teinte (`CORPS`), plus en objets reteints.
+- `mod.dessin-pantins` vaut maintenant `corps`, `morceaux` (1.18.0 : skin en morceaux d'objets) ou `entites` ; `true` et
+  `false` d'avant valent `corps` et `entites`. `/vorace mod dessin [corps|morceaux|entites]`.
+
 ## 1.18.0
 
 - **Pantins des joueurs dessinés par le mod** (`mod.dessin-pantins`, faux par défaut ; mod client 0.3.0, protocole 3) : les

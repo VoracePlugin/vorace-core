@@ -47,7 +47,7 @@ public final class ModClient implements PluginMessageListener, Listener {
         /** Par modèle affiché : {version de ses entités, révision de ses liaisons, révision de ses objets} déjà envoyées. */
         final Map<Integer, int[]> instances = new HashMap<>();
         /** Objets déjà envoyés (pantins dessinés par le mod), et modèles dont ce joueur reçoit les images en ce moment. */
-        final Set<Integer> objets = new HashSet<>(), servis = new HashSet<>();
+        final Set<Integer> objets = new HashSet<>(), servis = new HashSet<>(), peaux = new HashSet<>();
         final List<Protocole.Image> lot = new ArrayList<>();
         long messages, octets;
         /** Dernière annonce de coups envoyée (pour ne pas la répéter), et son heure. */
@@ -101,7 +101,7 @@ public final class ModClient implements PluginMessageListener, Listener {
         prediction = plugin.getConfig().getBoolean("mod.prediction", true);
         boolean avant = obligatoire;
         obligatoire = plugin.getConfig().getBoolean("mod.obligatoire", false);
-        dessin = plugin.getConfig().getBoolean("mod.dessin-pantins", false);
+        dessin = lireDessin(plugin.getConfig().getString("mod.dessin-pantins", "entites"));
         delaiRefus = Math.max(3, Math.min(60, plugin.getConfig().getInt("mod.delai-refus-secondes", 10))) * 20L;
         if (!actif) joueurs.clear();
         if (obligatoire && !actif) plugin.getLogger().warning("mod.obligatoire est sans effet : mod.actif est à false.");
@@ -113,7 +113,9 @@ public final class ModClient implements PluginMessageListener, Listener {
 
     // ------------------------------------------------------------------ pantins dessinés par le mod (1.18.0)
 
-    private boolean dessin;
+    /** 0 : entités d'affichage ; 1 : morceaux dessinés par le mod ; 2 : corps du joueur dessiné par le mod avec son vrai skin. */
+    private int dessin;
+    private final Map<Integer, byte[]> peauxEcrites = new HashMap<>();
     /** Objets des morceaux : leur numéro (par objet, puis par contenu : deux copies du même objet ont le même numéro). */
     private final IdentityHashMap<org.bukkit.inventory.ItemStack, Integer> idsObjets = new IdentityHashMap<>();
     private final Map<String, Integer> idsContenuObjets = new HashMap<>();
@@ -124,15 +126,42 @@ public final class ModClient implements PluginMessageListener, Listener {
      * aucun jeu comme entités : un joueur sans le mod ne voit plus les pantins (à réserver au mod obligatoire).
      */
     public boolean dessinePantins() {
-        return actif && dessin;
+        return actif && dessin >= 1;
     }
 
-    /** Règle mod.dessin-pantins, l'écrit dans config.yml et refait les pantins en place. */
-    public void dessinePantins(boolean oui) {
-        plugin.getConfig().set("mod.dessin-pantins", oui);
-        ecrireDansConfig("dessin-pantins", oui);
+    /** Le corps des joueurs est-il dessiné par le mod avec leur vrai skin (mod.dessin-pantins: corps) ? */
+    public boolean dessineCorps() {
+        return actif && dessin == 2;
+    }
+
+    /** « corps », « morceaux » ou « entites ». */
+    public String dessin() {
+        return !actif || dessin == 0 ? "entites" : dessin == 1 ? "morceaux" : "corps";
+    }
+
+    private static int lireDessin(String v) {
+        if (v == null) return 0;
+        return switch (v.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "corps", "true", "mod", "oui" -> 2;
+            case "morceaux" -> 1;
+            default -> 0;
+        };
+    }
+
+    /** Règle mod.dessin-pantins (corps, morceaux ou entites), l'écrit dans config.yml et refait les pantins en place. */
+    public void dessin(String mode) {
+        String v = lireDessin(mode) == 2 ? "corps" : lireDessin(mode) == 1 ? "morceaux" : "entites";
+        plugin.getConfig().set("mod.dessin-pantins", v);
+        ecrireDansConfig("dessin-pantins", v);
         lireReglages();
         if (plugin.modeles() != null) plugin.modeles().refairePantins();
+    }
+
+    /** Le corps d'un pantin change de teinte (coup reçu) : les joueurs qui le voient l'apprennent. */
+    void corps(Modeles.Instance i) {
+        if (!ecoute()) return;
+        byte[] m = Protocole.corps(i.idMod, i.teinteMod);
+        for (Etat e : joueurs.values()) if (e.instances.containsKey(i.idMod)) envoyer(e, m);
     }
 
     /** Numéro de cet objet pour le mod (0 : rien à dessiner). */
@@ -193,11 +222,11 @@ public final class ModClient implements PluginMessageListener, Listener {
      */
     public void obligatoire(boolean oui) {
         plugin.getConfig().set("mod.obligatoire", oui);
-        ecrireDansConfig("obligatoire", oui);
+        ecrireDansConfig("obligatoire", String.valueOf(oui));
         lireReglages();
     }
 
-    private void ecrireDansConfig(String cle, boolean oui) {
+    private void ecrireDansConfig(String cle, String oui) {
         java.io.File f = new java.io.File(plugin.getDataFolder(), "config.yml");
         try {
             String texte = f.isFile() ? java.nio.file.Files.readString(f.toPath(), java.nio.charset.StandardCharsets.UTF_8) : "";
@@ -209,11 +238,11 @@ public final class ModClient implements PluginMessageListener, Listener {
 
     /** Le texte de config.yml avec « mod.obligatoire » à cette valeur (sans serveur, pour les essais). */
     public static String ecrireObligatoire(String texte, boolean oui) {
-        return ecrireReglage(texte, "obligatoire", oui);
+        return ecrireReglage(texte, "obligatoire", String.valueOf(oui));
     }
 
     /** Le texte de config.yml avec « mod.<clé> » à cette valeur ; le reste du fichier ne change pas. */
-    public static String ecrireReglage(String texte, String cle, boolean oui) {
+    public static String ecrireReglage(String texte, String cle, String oui) {
         String fin = texte.contains("\r\n") ? "\r\n" : "\n";
         List<String> lignes = new ArrayList<>(Arrays.asList(texte.split("\\r?\\n", -1)));
         int section = -1;
@@ -302,6 +331,7 @@ public final class ModClient implements PluginMessageListener, Listener {
         idsContenu.clear();
         animationsEcrites.clear();
         squelettesEcrits.clear();
+        peauxEcrites.clear();
         tempsPrecedents.clear();
         for (Etat e : joueurs.values()) {
             e.squelettes.clear();
@@ -433,6 +463,12 @@ public final class ModClient implements PluginMessageListener, Listener {
             if (e.squelettes.add(c)) envoyer(e, squelettesEcrits.computeIfAbsent(c, k -> Protocole.squelette(c, i.modele)));
             envoyer(e, Protocole.pantin(new Protocole.Pantin(i.idMod, c, i.base == null ? -1 : i.base.getEntityId(), i.tailleMod(), i.reculMod(),
                 i.pantin && i.base instanceof Player, i.entitesMod())));
+            if (i.corpsMod) {
+                // le corps du joueur, dessiné par le mod avec son vrai skin : les boîtes de ce squelette (une fois), puis l'état
+                if (e.peaux.add(c)) envoyer(e, peauxEcrites.computeIfAbsent(c, k -> Protocole.peau(c,
+                    new fr.vorace.mod.Corps.Peau(fr.vorace.mod.Corps.boites(i.modele, false), fr.vorace.mod.Corps.boites(i.modele, true)))));
+                envoyer(e, Protocole.corps(i.idMod, i.teinteMod));
+            }
         }
         // toutes les liaisons si le joueur découvre ces entités ou s'il a manqué des changements ; sinon seulement les nouvelles
         boolean suivi = !entier && connu[1] + i.liaisonsChangees.size() == i.revisionMod;

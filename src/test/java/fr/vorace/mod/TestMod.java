@@ -412,6 +412,105 @@ public final class TestMod {
         });
         verifier(apres[0] == 0, "pantin dessiné par le mod : en veille (ou caché pour ce joueur), plus rien n'est dessiné");
 
+        // --- corps du joueur dessiné avec son vrai skin : boîtes, zones du skin, jointures soudées
+        List<Corps.Boite> large = Corps.boites(m, false), fins = Corps.boites(m, true);
+        int paires = 0, bras = 0;
+        for (Corps.Boite bo : large) { if (bo.partenaire() >= 0) paires++; if (bo.bras()) bras++; }
+        Corps.Peau peauRelue = Protocole.lirePeau(Protocole.peau(1, new Corps.Peau(large, fins))).getValue();
+        boolean memesBoites = peauRelue.large().size() == large.size() && peauRelue.fin().size() == fins.size();
+        for (int k = 0; memesBoites && k < large.size(); k++) {
+            Corps.Boite x = large.get(k), y = peauRelue.large().get(k);
+            memesBoites = x.os() == y.os() && java.util.Arrays.equals(x.de(), y.de()) && java.util.Arrays.equals(x.a(), y.a()) && java.util.Arrays.equals(x.base(), y.base())
+                && java.util.Arrays.equals(x.couche(), y.couche()) && x.r0() == y.r0() && x.rh() == y.rh() && x.dessus() == y.dessus() && x.dessous() == y.dessous()
+                && x.gonfle() == y.gonfle() && x.partenaire() == y.partenaire() && x.jointEnHaut() == y.jointEnHaut() && x.bras() == y.bras();
+        }
+        verifier(large.size() == 11 && paires == 10 && bras == 4 && memesBoites,
+            "corps : 11 boîtes (tête, torse en deux, bras et jambes en deux), 5 paires soudées, relues telles qu'écrites");
+        // pose de repos sans rotation : chaque os à son pivot
+        Pose[] droit = new Pose[m.parties().size()];
+        for (int k = 0; k < droit.length; k++) {
+            double[] pv = m.parties().get(k).pivot();
+            droit[k] = new Pose(new Vector3f((float) pv[0], (float) pv[1], (float) pv[2]).div(16f), new Quaternionf(), new Vector3f((float) m.parties().get(k).echelle()));
+        }
+        java.util.Set<String> avant = new java.util.TreeSet<>(), dessusSkin = new java.util.TreeSet<>();
+        float[] bornes = {9, -9, 9, -9, 9, -9};
+        int[] nq = {0, 0};
+        int totalQuads = Corps.maillage(large, m, droit, null, false, true, (xyz, u0, v0, u1, v1, nn, couche) -> {
+            nq[couche ? 1 : 0]++;
+            if (!couche) {
+                for (int s2 = 0; s2 < 4; s2++) for (int ax = 0; ax < 3; ax++) {
+                    bornes[ax * 2] = Math.min(bornes[ax * 2], xyz[s2 * 3 + ax]);
+                    bornes[ax * 2 + 1] = Math.max(bornes[ax * 2 + 1], xyz[s2 * 3 + ax]);
+                }
+                String zone = Math.round(u0 * 64) + "," + Math.round(v0 * 64) + "-" + Math.round(u1 * 64) + "," + Math.round(v1 * 64);
+                if (nn.z < -0.9f) avant.add(zone);
+                if (nn.y > 0.9f) dessusSkin.add(zone);
+            }
+        });
+        // faces avant attendues dans un skin de Minecraft : tête 8,8 ; torse 20,20 ; bras droit 44,20 ; bras gauche 36,52 ; jambe droite 4,20 ; jambe gauche 20,52
+        java.util.Set<String> attendues = new java.util.TreeSet<>(List.of("8,8-16,16", "20,20-28,26", "20,26-28,32", "44,20-48,26", "44,26-48,32",
+            "36,52-40,58", "36,58-40,64", "4,20-8,26", "4,26-8,32", "20,52-24,58", "20,58-24,64"));
+        verifier(totalQuads == 112 && nq[0] == 56 && nq[1] == 56 && avant.equals(attendues) && dessusSkin.equals(new java.util.TreeSet<>(List.of("8,0-16,8", "20,16-28,20", "44,16-48,20", "36,48-40,52", "4,16-8,20", "20,48-24,52"))),
+            "corps : 56 faces par couche ; les faces avant et les dessus lisent les bonnes zones du skin " + (avant.equals(attendues) ? "" : avant));
+        verifier(Math.abs(bornes[0] + 0.5f) < 1e-5 && Math.abs(bornes[1] - 0.5f) < 1e-5 && Math.abs(bornes[2]) < 1e-5 && Math.abs(bornes[3] - 2f) < 1e-5
+            && Math.abs(bornes[4] + 0.25f) < 1e-5 && Math.abs(bornes[5] - 0.25f) < 1e-5,
+            "corps : au repos, il tient dans la boîte du joueur (1 bloc de large bras compris, 2 de haut, 0,5 de profondeur)");
+        int[] brasSeuls = {0};
+        Corps.maillage(fins, m, droit, new Vector3f(0, 0, 0.25f), true, false, (xyz, u0, v0, u1, v1, nn, couche) -> brasSeuls[0]++);
+        verifier(brasSeuls[0] == 20, "corps : à la première personne, seulement les bras (20 faces)");
+        // coude plié de 90° : les deux moitiés du bras partagent leurs quatre coins de jointure, sur le plan qui coupe l'angle en deux
+        Corps.Boite hautB = null, basB = null;
+        for (Corps.Boite bo : large) {
+            String nomOs = m.parties().get(bo.os()).nom();
+            if (nomOs.equalsIgnoreCase("peau_bras_droit_haut")) hautB = bo;
+            if (nomOs.equalsIgnoreCase("peau_bras_droit_bas")) basB = bo;
+        }
+        Pose pHaut = droit[hautB.os()];
+        Quaternionf plie = new Quaternionf().rotateX((float) Math.toRadians(90));
+        Pose pBas = new Pose(droit[basB.os()].translation(), plie, droit[basB.os()].echelle());
+        Vector3f[] ch = Corps.coins(hautB, 0f, pHaut, (float) m.parties().get(hautB.os()).echelle(), new Vector3f());
+        Vector3f[] cb = Corps.coins(basB, 0f, pBas, (float) m.parties().get(basB.os()).echelle(), new Vector3f());
+        Corps.souder(ch, hautB.jointEnHaut(), cb, basB.jointEnHaut());
+        double ecartRing = 0, horsPlan = 0, horsBas = 0;
+        Vector3f coude = new Vector3f(droit[basB.os()].translation());
+        Vector3f normale = new Vector3f(0, -1, 0).add(new Quaternionf(plie).transform(new Vector3f(0, -1, 0))).normalize();
+        for (int k = 0; k < 4; k++) {
+            int xz = (k & 1) | ((k & 2) << 1);
+            Vector3f wh = ch[xz], wb = cb[xz | 2];   // dessous du haut, dessus du bas
+            ecartRing = Math.max(ecartRing, wh.distance(wb));
+            horsPlan = Math.max(horsPlan, Math.abs(new Vector3f(wh).sub(coude).dot(normale)));
+            // le coin soudé est aussi sur l'arête de l'avant-bras : même x, et dans le repère plié, même (x, z) que son coin d'origine
+            Vector3f local = new Quaternionf(plie).conjugate().transform(new Vector3f(wb).sub(coude));
+            horsBas = Math.max(horsBas, Math.abs(local.x - ((k & 1) != 0 ? basB.a()[0] : basB.de()[0]) / 16f) + Math.abs(local.z - ((k & 2) != 0 ? basB.a()[2] : basB.de()[2]) / 16f));
+        }
+        verifier(ecartRing < 1e-6 && horsPlan < 1e-5 && horsBas < 1e-5,
+            "corps : coude plié à 90°, les deux moitiés du bras partagent leurs coins, sur le plan bissecteur et sur les arêtes des deux moitiés (écarts "
+                + ecartRing + ", " + horsPlan + ", " + horsBas + ")");
+        // le lecteur donne la pose du corps au mod quand le serveur le demande
+        Lecteur lc = new Lecteur();
+        lc.exact(true);
+        lc.recevoir(Protocole.squelette(1, m), 0);
+        lc.recevoir(Protocole.animation(10, essai), 0);
+        lc.recevoir(Protocole.peau(1, new Corps.Peau(large, fins)), 0);
+        lc.recevoir(Protocole.pantin(new Protocole.Pantin(9, 1, 99, 1f, RECUL, true, new int[]{1001})), 0);
+        lc.recevoir(Protocole.corps(9, 2), 0);
+        lc.recevoir(Protocole.images(List.of(new Protocole.Image(9, 40f, 0f, 0f, 0f, 0f, Float.NaN, SIEGE, List.of(new Protocole.CoucheImage(10, 0.2f, 1f, 1f, false))))), 1000);
+        Object[] recuC = new Object[4];
+        lc.dessiner(1000, md, new Lecteur.Poseur() {
+            public void poser(int e, Vector3f tt, Quaternionf g, Vector3f ee, Quaternionf d) { }
+            public void corps(int instance, int modele, int base2, Pose[] poses2, Vector3f recul, double[] place, int teinte) {
+                recuC[0] = poses2; recuC[1] = base2 + "|" + modele + "|" + teinte + "|" + (place == null); recuC[2] = recul;
+            }
+        });
+        Pose[] attenduP = Animateur.posesCompletes(m, List.of(new Animateur.Couche(essai, 0.2, 1f, false)), 40f, 1f, 0f, 0f, 0f);
+        boolean memesP = recuC[0] != null;
+        for (int k = 0; memesP && k < attenduP.length; k++) {
+            Pose x = attenduP[k], y = ((Pose[]) recuC[0])[k];
+            memesP = x == null ? y == null : y != null && x.translation().distance(y.translation()) < 1e-5 && Math.abs(x.rotation().dot(y.rotation())) > 0.99999;
+        }
+        verifier(memesP && "99|1|2|true".equals(recuC[1]) && lc.peau(1) != null && Math.abs(((Vector3f) recuC[2]).length() - RECUL) < 1e-5,
+            "corps : le lecteur donne au mod la pose de chaque os, le joueur, la teinte et le recul de la première personne");
+
         // --- mod obligatoire : seule la ligne « obligatoire » de la section « mod » de config.yml change
         String conf = "# réglages\npack:\n  actif: true\n\nmod:\n  # le mod\n  actif: true\n  portee: 96\n\nmodeles:\n  obligatoire: jamais\n";
         String c1 = fr.vorace.modeles.ModClient.ecrireObligatoire(conf, true);

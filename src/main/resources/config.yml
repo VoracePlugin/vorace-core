@@ -104,8 +104,12 @@ mod:
   # (1.18.0) Pantins des joueurs dessinés par le mod : leurs morceaux (skin, armure, objets tenus) ne sont plus envoyés aux
   # jeux comme entités d'affichage ; le mod reçoit l'objet de chaque morceau une fois et les dessine lui-même sur le joueur.
   # Plus de paquets d'entités ni de poses pour les pantins. Un joueur sans le mod ne voit plus les pantins : à n'allumer
-  # qu'avec mod.obligatoire. Aussi : /vorace mod dessin mod|entites (les pantins sont refaits sur place).
-  dessin-pantins: false
+  # qu'avec mod.obligatoire. Aussi : /vorace mod dessin corps|morceaux|entites (les pantins sont refaits sur place).
+  #   entites  : entités d'affichage, comme sans le mod (défaut)
+  #   morceaux : le mod dessine les morceaux du pantin (skin en morceaux colorés, armure, objets tenus)
+  #   corps    : (1.19.0) le mod dessine le corps du joueur avec son vrai skin, membres soudés aux jointures ; armure et
+  #              objets tenus en morceaux ; le serveur ne cache plus le vrai joueur, le mod s'en charge
+  dessin-pantins: entites
 
 modeles:
   # Modèles animés (plugins/Vorace/modeles-animes/*.bbmodel) : nombre de tics entre deux images de l'animation.

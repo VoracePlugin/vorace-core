@@ -27,6 +27,12 @@ Avec `mod.dessin-pantins` sur le serveur, les morceaux du pantin d'un joueur ne 
 jeu : le serveur envoie une fois l'objet de chaque morceau, et le mod les dessine lui-même sur le joueur à chaque image.
 Le serveur n'envoie plus aucun paquet d'entité pour les pantins.
 
+## Le corps du joueur (0.4.0)
+
+Avec `mod.dessin-pantins: corps`, le mod dessine le corps du joueur en pleine animation avec son vrai skin, sur le squelette
+du pantin (coudes, genoux, taille). Les deux moitiés d'un membre sont soudées à la jointure : pas de trou ni de
+chevauchement quand il plie. Pendant ce temps le joueur du jeu n'est pas dessiné ; dès que l'animation finit, il revient.
+
 ## Dans le jeu
 
 - `/voracemod` : état du mod (serveur reconnu, modèles pilotés, animations reçues).

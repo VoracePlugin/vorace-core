@@ -1447,6 +1447,12 @@ public final class Modeles {
             supprimerParties();
             ModClient mcDessin = plugin.modClient();
             dessinMod = mcDessin != null && mcDessin.dessinePantins() && pantin && mob && base instanceof Player;
+            osPeauMod.clear();
+            if (dessinMod && mcDessin.dessineCorps()) {
+                for (fr.vorace.mod.Corps.Boite b : fr.vorace.mod.Corps.boites(modele, false)) osPeauMod.add(b.os());
+            }
+            corpsMod = !osPeauMod.isEmpty();
+            teinteMod = 0;
             if (endormi) return;
             Location l = position();
             l.setYaw(0);
@@ -1623,6 +1629,27 @@ public final class Modeles {
          * le dessine lui-même sur le joueur. Plus d'entités ni de paquets de pose chez les joueurs.
          */
         boolean dessinMod;
+        /**
+         * (1.19.0) Le mod dessine le corps du joueur avec son vrai skin (mod.dessin-pantins: corps) : les morceaux du skin ne
+         * lui sont plus envoyés comme objets, et il cache lui-même le vrai joueur pendant que son corps animé est dessiné.
+         */
+        boolean corpsMod;
+        final java.util.Set<Integer> osPeauMod = new java.util.HashSet<>();
+        /** Teinte du corps pour le mod : 0 aucune, 1 éclair blanc d'un coup reçu, 2 rouge des dégâts. */
+        int teinteMod;
+
+        /** Le mod cache lui-même le vrai joueur de ce pantin (le serveur n'a pas à le rendre invisible). */
+        boolean corpsParLeMod() {
+            return corpsMod && !permanent;
+        }
+
+        private void teinterMod(int teinte) {
+            if (!corpsMod || teinteMod == teinte) return;
+            teinteMod = teinte;
+            ModClient mc = plugin.modClient();
+            if (mc != null) mc.corps(this);
+        }
+
         /** Objet posé sur chaque entité d'affichage (par identifiant d'entité), pour le mod ; et ceux qui ont changé. */
         final Map<Integer, ItemStack> objetsMod = new HashMap<>();
         final List<Integer> objetsChangesMod = new ArrayList<>();
@@ -1647,8 +1674,15 @@ public final class Modeles {
         List<Object[]> morceauxMod(java.util.Collection<Integer> seulement) {
             List<Object[]> l = new ArrayList<>();
             for (ItemDisplay[] t : new ItemDisplay[][]{parties, armures, partiesSoi, armuresSoi}) {
-                for (ItemDisplay d : t) {
+                boolean morceauxDuSkin = t == parties || t == partiesSoi;
+                for (int k = 0; k < t.length; k++) {
+                    ItemDisplay d = t[k];
                     if (d == null || !d.isValid() || (seulement != null && !seulement.contains(d.getEntityId()))) continue;
+                    if (morceauxDuSkin && osPeauMod.contains(k)) {
+                        // corps dessiné par le mod avec le vrai skin : pas d'objet pour ce morceau
+                        l.add(new Object[]{d.getEntityId(), null, 0, false});
+                        continue;
+                    }
                     ItemStack o = objetsMod.get(d.getEntityId());
                     if (o == null && !objetsMod.containsKey(d.getEntityId())) {
                         o = d.getItemStack();
@@ -2353,11 +2387,13 @@ public final class Modeles {
             if (!fait) return;
             finEclair = premiere == eclairs ? tic + eclairTics : -1;
             finTeinte = tic + (finEclair >= 0 ? eclairTics : 0) + 8;
+            teinterMod(finEclair >= 0 ? 1 : 2);
         }
 
         /** Fin de l'éclair : le modèle passe au rouge des dégâts. */
         private void finirEclair() {
             finEclair = -1;
+            teinterMod(2);
             if (rouges == null) return;
             for (int k = 0; k < parties.length && k < rouges.length; k++) {
                 if (parties[k] != null && parties[k].isValid() && rouges[k] != null) poserObjet(parties[k], rouges[k]);
@@ -2367,6 +2403,7 @@ public final class Modeles {
         private void finirTeinte() {
             finTeinte = -1;
             finEclair = -1;
+            teinterMod(0);
             for (int k = 0; k < parties.length && k < objets.length; k++) {
                 if (parties[k] != null && parties[k].isValid() && objets[k] != null) poserObjet(parties[k], objets[k]);
             }
