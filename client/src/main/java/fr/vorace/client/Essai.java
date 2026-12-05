@@ -99,8 +99,10 @@ final class Essai {
                     }
                     if (t == tir[0] + 1) {
                         // le sort est parti dans l'axe de la caméra : le joueur se tourne pour le voir de côté
-                        jeu.player.setYRot(regardTir[0] + 62f);
-                        jeu.player.setXRot(18f);
+                        // de dos : bien de côté ; à la première personne : un peu seulement (le sort reste dans l'image)
+                        boolean premiere = jeu.options.getCameraType().isFirstPerson();
+                        jeu.player.setYRot(regardTir[0] + (premiere ? 24f : 62f));
+                        jeu.player.setXRot(premiere ? 14f : 18f);
                     }
                     int apres = t - tir[0];
                     if (tir[0] < 1530 && (apres == 2 || apres == 4 || apres == 6 || apres == 10)) {
