@@ -1,5 +1,17 @@
 # Journal des changements
 
+## 1.18.0
+
+- **Pantins des joueurs dessinés par le mod** (`mod.dessin-pantins`, faux par défaut ; mod client 0.3.0, protocole 3) : les
+  morceaux d'un pantin (skin, armure, objets tenus, copie pour soi) ne sont plus envoyés aux jeux. Leurs entités restent sur
+  le serveur, invisibles pour tous (aucun paquet d'apparition, de monture ni de pose) ; le mod reçoit une fois l'objet de
+  chaque morceau (`OBJET`, `PARTIES`) et les dessine lui-même sur le joueur, avec les transformations qu'il calculait déjà.
+  À la première personne il ne dessine que les bras et les objets tenus de la copie pour soi (plus besoin du shader du pack
+  pour effacer le reste). Un pantin caché pour un joueur, ou trop loin, cesse d'être dessiné tout de suite.
+- `/vorace mod dessin [mod|entites]` : change le réglage, l'écrit dans config.yml et refait les pantins sur place.
+- Un joueur sans le mod ne voit plus les pantins dans ce mode : à n'allumer qu'avec `mod.obligatoire`.
+- Les modèles des mobs, des effets et les modèles posés restent des entités d'affichage pilotées par le mod.
+
 ## 1.17.0
 
 - **Mod client obligatoire** (`mod.obligatoire`, faux par défaut) : un joueur dont le jeu n'a pas le mod, ou l'a dans une

@@ -21,6 +21,12 @@ clic, le mod joue l'animation tout de suite et cache la main du jeu ; quand la r
 retour en arrière. Si le serveur joue autre chose, le mod le suit ; s'il ne joue rien, le geste s'efface. Les dégâts et les
 effets restent ceux du serveur.
 
+## Pantins dessinés par le mod (0.3.0)
+
+Avec `mod.dessin-pantins` sur le serveur, les morceaux du pantin d'un joueur ne sont plus des entités d'affichage dans le
+jeu : le serveur envoie une fois l'objet de chaque morceau, et le mod les dessine lui-même sur le joueur à chaque image.
+Le serveur n'envoie plus aucun paquet d'entité pour les pantins.
+
 ## Dans le jeu
 
 - `/voracemod` : état du mod (serveur reconnu, modèles pilotés, animations reçues).

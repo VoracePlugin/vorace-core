@@ -101,6 +101,11 @@ mod:
   # ou renvoie vers ton Discord)
   message-sans: "<red>Ce serveur se joue avec le mod Vorace Client.</red><newline><gray>Installe-le avec l'installateur du serveur, puis reconnecte-toi avec le profil qu'il a créé."
   message-ancien: "<red>Ton mod Vorace Client n'est pas à la bonne version pour ce serveur.</red><newline><gray>Relance l'installateur du serveur, puis reconnecte-toi."
+  # (1.18.0) Pantins des joueurs dessinés par le mod : leurs morceaux (skin, armure, objets tenus) ne sont plus envoyés aux
+  # jeux comme entités d'affichage ; le mod reçoit l'objet de chaque morceau une fois et les dessine lui-même sur le joueur.
+  # Plus de paquets d'entités ni de poses pour les pantins. Un joueur sans le mod ne voit plus les pantins : à n'allumer
+  # qu'avec mod.obligatoire. Aussi : /vorace mod dessin mod|entites (les pantins sont refaits sur place).
+  dessin-pantins: false
 
 modeles:
   # Modèles animés (plugins/Vorace/modeles-animes/*.bbmodel) : nombre de tics entre deux images de l'animation.

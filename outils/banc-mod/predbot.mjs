@@ -12,7 +12,7 @@ const note = (qui, quoi, plus = {}) => sortie.write(JSON.stringify({ qui, t: ns(
 function bonjour() {
   const v = Buffer.from('essai', 'utf8');
   const b = Buffer.alloc(1 + 4 + 2 + v.length);
-  b.writeUInt8(0, 0); b.writeInt32BE(2, 1); b.writeUInt16BE(v.length, 5); v.copy(b, 7);
+  b.writeUInt8(0, 0); b.writeInt32BE(3, 1); b.writeUInt16BE(v.length, 5); v.copy(b, 7);
   return b;
 }
 function creer(nom) {
@@ -26,6 +26,14 @@ function creer(nom) {
     if (Object.keys(m).length) sortie.write(JSON.stringify({ qui: nom, t: ns(), entite: p.entityId, meta: m }) + '\n');
   });
   bot.on('messagestr', (m) => { if (process.env.BAVARD) console.log(nom, m); });
+  // octets reçus par sorte de paquet (après « debut ») : pour comparer pantins en entités et pantins dessinés par le mod
+  const compte = {};
+  bot._client.on('raw', (tampon, meta) => {
+    if (!compter) return;
+    const n = meta.name === 'custom_payload' ? 'custom_payload' : meta.name;
+    (compte[n] ??= [0, 0]); compte[n][0]++; compte[n][1] += tampon.length;
+  });
+  comptes[nom] = compte;
   bot.once('spawn', async () => {
     bot._client.write('custom_payload', { channel: 'minecraft:register', data: Buffer.from('vorace:mod\0') });
     await att(300);
@@ -33,6 +41,7 @@ function creer(nom) {
   });
   return bot;
 }
+const comptes = {}; let compter = false;
 const joueur = creer('Predit');
 const temoin = creer('Temoin');
 const clic = (plus = {}) => { note('Predit', 'clic', plus); joueur.swingArm('right'); };
@@ -47,7 +56,7 @@ joueur.once('spawn', async () => {
   temoin.chat('/tp Temoin Predit'); await att(1500);
   await joueur.look(0.3, 0, true);
   await att(2500);   // le temps des premières annonces
-  note('Predit', 'debut');
+  note('Predit', 'debut'); compter = true;
   if (scenario === 'coups') {
     // coups espacés, puis rapprochés (pendant le coup d'avant), puis une arme en main, puis en regardant le sol (bloc)
     for (let k = 0; k < 6; k++) { clic(); await att(1300); }
@@ -71,6 +80,13 @@ joueur.once('spawn', async () => {
     }
   }
   await att(2500);
+  compter = false;
+  for (const [nom, c] of Object.entries(comptes)) {
+    const entites = ['spawn_entity', 'entity_metadata', 'set_passengers', 'entity_teleport', 'sync_entity_position', 'entity_destroy', 'rel_entity_move', 'entity_move_look', 'entity_look', 'entity_head_rotation', 'entity_velocity', 'entity_equipment'];
+    let e = [0, 0]; for (const n of entites) if (c[n]) { e[0] += c[n][0]; e[1] += c[n][1]; }
+    const m = c.custom_payload || [0, 0];
+    console.log(`OCTETS ${nom} : paquets d'entités ${e[0]} (${e[1]} o) ; canal du mod ${m[0]} (${m[1]} o) ; ` + Object.entries(c).filter(([n]) => entites.includes(n)).map(([n, v]) => `${n}=${v[0]}/${v[1]}o`).join(' '));
+  }
   joueur.chat('/vorace mod');
   await att(500);
   sortie.end(() => process.exit(0));

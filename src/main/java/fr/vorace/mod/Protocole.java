@@ -38,7 +38,7 @@ public final class Protocole {
 
     public static final String CANAL = "vorace:mod";
     /** Version du protocole : le serveur ne parle qu'aux mods de la même version. */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     /** Client → serveur et serveur → client : version du protocole (int), version du mod ou du plugin (texte). */
     public static final byte BONJOUR = 0;
@@ -71,6 +71,19 @@ public final class Protocole {
      */
     public static final byte DEPART = 11;
 
+    /**
+     * Un objet du jeu (tel que le serveur l'écrit : ItemStack.serializeAsBytes), sous un numéro : les morceaux d'un pantin
+     * dessiné par le mod y renvoient. Envoyé une fois par joueur.
+     */
+    public static final byte OBJET = 12;
+    /**
+     * Pantin dessiné par le mod : pour chaque morceau (numéro d'entité du serveur, que le jeu ne reçoit pas), son objet et
+     * son réglage d'affichage. Le mod dessine alors lui-même ces morceaux sur le joueur, à la place d'entités d'affichage.
+     */
+    public static final byte PARTIES = 13;
+    /** Place d'un pantin dessiné par le mod quand il n'est pas porté par son joueur (caméra de cinéma : il reste où il était). */
+    public static final byte PLACE = 14;
+
     /** Coups prévus : le clic ne compte pas quand le joueur vise un bloc (il mine). */
     public static final int PAS_SUR_BLOC = 1;
 
@@ -78,6 +91,8 @@ public final class Protocole {
     public static final int SOI = 1;
     /** Affichage : passager du joueur (le jeu le pose au sommet de sa boîte : on redescend de sa hauteur). */
     public static final int PORTE = 2;
+    /** Affichage de la copie pour soi qui se voit à la première personne (bras, objets tenus) ; le reste ne s'y dessine pas. */
+    public static final int PREMIERE = 4;
 
     private Protocole() {}
 
@@ -127,6 +142,14 @@ public final class Protocole {
      * @param drapeaux  {@link #PAS_SUR_BLOC}
      */
     public record Prevu(int instance, List<Coup> coups, int memoireMs, int drapeaux) {}
+
+    /**
+     * Un morceau d'un pantin dessiné par le mod.
+     * @param objet    numéro de l'objet ({@link #OBJET}), 0 : rien à dessiner
+     * @param contexte réglage d'affichage de l'objet (0 : aucun, 1 et 2 : en main gauche et droite à la 3e personne, 5 : tête...)
+     * @param lumiere  toujours éclairé à fond
+     */
+    public record Morceau(int entite, int objet, int contexte, boolean lumiere) {}
 
     // ------------------------------------------------------------------ liaisons
 
@@ -321,6 +344,60 @@ public final class Protocole {
 
     public static byte[] fin(int instance) {
         return ecrire(FIN, o -> o.writeInt(instance));
+    }
+
+    public static byte[] objet(int id, byte[] donnees) {
+        return ecrire(OBJET, o -> {
+            o.writeInt(id);
+            o.writeInt(donnees.length);
+            o.write(donnees);
+        });
+    }
+
+    /** {numéro (Integer), données (byte[])} */
+    public static Object[] lireObjet(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        int id = i.readInt();
+        byte[] d = new byte[i.readInt()];
+        i.readFully(d);
+        return new Object[]{id, d};
+    }
+
+    public static byte[] parties(int instance, List<Morceau> morceaux) {
+        return ecrire(PARTIES, o -> {
+            o.writeInt(instance);
+            o.writeShort(morceaux.size());
+            for (Morceau m : morceaux) {
+                o.writeInt(m.entite());
+                o.writeInt(m.objet());
+                o.writeByte(m.contexte());
+                o.writeBoolean(m.lumiere());
+            }
+        });
+    }
+
+    public static Map.Entry<Integer, List<Morceau>> lireParties(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        int instance = i.readInt();
+        int n = i.readUnsignedShort();
+        List<Morceau> l = new ArrayList<>(n);
+        for (int k = 0; k < n; k++) l.add(new Morceau(i.readInt(), i.readInt(), i.readUnsignedByte(), i.readBoolean()));
+        return Map.entry(instance, l);
+    }
+
+    public static byte[] place(int instance, double x, double y, double z) {
+        return ecrire(PLACE, o -> {
+            o.writeInt(instance);
+            o.writeDouble(x);
+            o.writeDouble(y);
+            o.writeDouble(z);
+        });
+    }
+
+    /** {numéro du modèle, x, y, z} */
+    public static double[] lirePlace(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new double[]{i.readInt(), i.readDouble(), i.readDouble(), i.readDouble()};
     }
 
     public static byte[] gel(int instance, int tics) {

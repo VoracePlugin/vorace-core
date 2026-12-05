@@ -44,8 +44,10 @@ public final class ModClient implements PluginMessageListener, Listener {
         final Player joueur;
         final String version;
         final Set<Integer> squelettes = new HashSet<>(), animations = new HashSet<>();
-        /** Par modèle affiché : {version de ses entités, révision de ses liaisons} déjà envoyées. */
+        /** Par modèle affiché : {version de ses entités, révision de ses liaisons, révision de ses objets} déjà envoyées. */
         final Map<Integer, int[]> instances = new HashMap<>();
+        /** Objets déjà envoyés (pantins dessinés par le mod), et modèles dont ce joueur reçoit les images en ce moment. */
+        final Set<Integer> objets = new HashSet<>(), servis = new HashSet<>();
         final List<Protocole.Image> lot = new ArrayList<>();
         long messages, octets;
         /** Dernière annonce de coups envoyée (pour ne pas la répéter), et son heure. */
@@ -99,6 +101,7 @@ public final class ModClient implements PluginMessageListener, Listener {
         prediction = plugin.getConfig().getBoolean("mod.prediction", true);
         boolean avant = obligatoire;
         obligatoire = plugin.getConfig().getBoolean("mod.obligatoire", false);
+        dessin = plugin.getConfig().getBoolean("mod.dessin-pantins", false);
         delaiRefus = Math.max(3, Math.min(60, plugin.getConfig().getInt("mod.delai-refus-secondes", 10))) * 20L;
         if (!actif) joueurs.clear();
         if (obligatoire && !actif) plugin.getLogger().warning("mod.obligatoire est sans effet : mod.actif est à false.");
@@ -107,6 +110,70 @@ public final class ModClient implements PluginMessageListener, Listener {
     }
 
     // ------------------------------------------------------------------ mod obligatoire (1.17.0)
+
+    // ------------------------------------------------------------------ pantins dessinés par le mod (1.18.0)
+
+    private boolean dessin;
+    /** Objets des morceaux : leur numéro (par objet, puis par contenu : deux copies du même objet ont le même numéro). */
+    private final IdentityHashMap<org.bukkit.inventory.ItemStack, Integer> idsObjets = new IdentityHashMap<>();
+    private final Map<String, Integer> idsContenuObjets = new HashMap<>();
+    private final Map<Integer, byte[]> objetsEcrits = new HashMap<>();
+
+    /**
+     * Les pantins des joueurs sont-ils dessinés par le mod (mod.dessin-pantins) ? Leurs morceaux ne sont alors envoyés à
+     * aucun jeu comme entités : un joueur sans le mod ne voit plus les pantins (à réserver au mod obligatoire).
+     */
+    public boolean dessinePantins() {
+        return actif && dessin;
+    }
+
+    /** Règle mod.dessin-pantins, l'écrit dans config.yml et refait les pantins en place. */
+    public void dessinePantins(boolean oui) {
+        plugin.getConfig().set("mod.dessin-pantins", oui);
+        ecrireDansConfig("dessin-pantins", oui);
+        lireReglages();
+        if (plugin.modeles() != null) plugin.modeles().refairePantins();
+    }
+
+    /** Numéro de cet objet pour le mod (0 : rien à dessiner). */
+    private int idObjet(org.bukkit.inventory.ItemStack o) {
+        if (o == null || o.getType().isAir()) return 0;
+        Integer id = idsObjets.get(o);
+        if (id != null) return id;
+        if (idsObjets.size() > 4000) idsObjets.clear();   // les numéros restent : seul le raccourci par objet est vidé
+        byte[] ecrit;
+        try {
+            ecrit = o.serializeAsBytes();
+        } catch (RuntimeException e) {
+            return 0;
+        }
+        String cle = ecrit.length + "|" + Arrays.hashCode(ecrit) + "|" + crc(ecrit);
+        id = idsContenuObjets.get(cle);
+        if (id == null) {
+            id = suivant.getAndIncrement();
+            idsContenuObjets.put(cle, id);
+            objetsEcrits.put(id, Protocole.objet(id, ecrit));
+        }
+        idsObjets.put(o, id);
+        return id;
+    }
+
+    private static long crc(byte[] b) {
+        java.util.zip.CRC32C c = new java.util.zip.CRC32C();
+        c.update(b, 0, b.length);
+        return c.getValue();
+    }
+
+    /** Envoie à ce joueur les morceaux (tous, ou seulement ceux-là) d'un pantin dessiné par le mod, et les objets qu'il n'a pas. */
+    private void envoyerParties(Etat e, Modeles.Instance i, java.util.Collection<Integer> seulement) {
+        List<Protocole.Morceau> l = new ArrayList<>();
+        for (Object[] m : i.morceauxMod(seulement)) {
+            int id = idObjet((org.bukkit.inventory.ItemStack) m[1]);
+            if (id != 0 && e.objets.add(id)) envoyer(e, objetsEcrits.get(id));
+            l.add(new Protocole.Morceau((Integer) m[0], id, (Integer) m[2], (Boolean) m[3]));
+        }
+        if (!l.isEmpty()) envoyer(e, Protocole.parties(i.idMod, l));
+    }
 
     private boolean obligatoire;
     private long delaiRefus = 200;
@@ -126,18 +193,27 @@ public final class ModClient implements PluginMessageListener, Listener {
      */
     public void obligatoire(boolean oui) {
         plugin.getConfig().set("mod.obligatoire", oui);
+        ecrireDansConfig("obligatoire", oui);
+        lireReglages();
+    }
+
+    private void ecrireDansConfig(String cle, boolean oui) {
         java.io.File f = new java.io.File(plugin.getDataFolder(), "config.yml");
         try {
             String texte = f.isFile() ? java.nio.file.Files.readString(f.toPath(), java.nio.charset.StandardCharsets.UTF_8) : "";
-            java.nio.file.Files.writeString(f.toPath(), ecrireObligatoire(texte, oui), java.nio.charset.StandardCharsets.UTF_8);
+            java.nio.file.Files.writeString(f.toPath(), ecrireReglage(texte, cle, oui), java.nio.charset.StandardCharsets.UTF_8);
         } catch (java.io.IOException e) {
-            plugin.getLogger().warning("mod.obligatoire n'a pas pu être écrit dans config.yml (" + e + ") : il vaut jusqu'au prochain redémarrage.");
+            plugin.getLogger().warning("mod." + cle + " n'a pas pu être écrit dans config.yml (" + e + ") : il vaut jusqu'au prochain redémarrage.");
         }
-        lireReglages();
     }
 
     /** Le texte de config.yml avec « mod.obligatoire » à cette valeur (sans serveur, pour les essais). */
     public static String ecrireObligatoire(String texte, boolean oui) {
+        return ecrireReglage(texte, "obligatoire", oui);
+    }
+
+    /** Le texte de config.yml avec « mod.<clé> » à cette valeur ; le reste du fichier ne change pas. */
+    public static String ecrireReglage(String texte, String cle, boolean oui) {
         String fin = texte.contains("\r\n") ? "\r\n" : "\n";
         List<String> lignes = new ArrayList<>(Arrays.asList(texte.split("\\r?\\n", -1)));
         int section = -1;
@@ -146,7 +222,7 @@ public final class ModClient implements PluginMessageListener, Listener {
             while (!lignes.isEmpty() && lignes.get(lignes.size() - 1).isBlank()) lignes.remove(lignes.size() - 1);
             if (!lignes.isEmpty()) lignes.add("");
             lignes.add("mod:");
-            lignes.add("  obligatoire: " + oui);
+            lignes.add("  " + cle + ": " + oui);
             lignes.add("");
             return String.join(fin, lignes);
         }
@@ -154,13 +230,13 @@ public final class ModClient implements PluginMessageListener, Listener {
         for (int k = section + 1; k < lignes.size(); k++) {
             String l = lignes.get(k);
             if (!l.isBlank() && !l.startsWith(" ") && !l.startsWith("#")) break;   // section suivante
-            if (l.matches("  obligatoire:.*")) {
-                lignes.set(k, "  obligatoire: " + oui);
+            if (l.startsWith("  " + cle + ":")) {
+                lignes.set(k, "  " + cle + ": " + oui);
                 return String.join(fin, lignes);
             }
             if (l.startsWith("  ")) dernier = k;
         }
-        lignes.add(dernier + 1, "  obligatoire: " + oui);
+        lignes.add(dernier + 1, "  " + cle + ": " + oui);
         return String.join(fin, lignes);
     }
 
@@ -290,14 +366,23 @@ public final class ModClient implements PluginMessageListener, Listener {
         Location l = i.position();
         Protocole.Image image = null;
         List<Animation> anims = null;
+        // pantin dessiné par le mod : au moins aussi loin que le jeu montre les joueurs (sinon on ne verrait plus personne)
+        double loin2 = i.dessinMod ? Math.max(portee2, 128.0 * 128.0) : portee2;
+        byte[] place = i.dessinMod && i.siegeMod == 0f ? Protocole.place(i.idMod, l.getX(), l.getY(), l.getZ()) : null;
         for (Etat e : joueurs.values()) {
             Player p = e.joueur;
-            if (!p.isOnline() || !p.getWorld().equals(l.getWorld()) || p.getLocation().distanceSquared(l) > portee2 || !i.voit(p.getUniqueId())) continue;
+            if (!p.isOnline() || !p.getWorld().equals(l.getWorld()) || p.getLocation().distanceSquared(l) > loin2 || !i.serviMod(p.getUniqueId())) {
+                // il ne doit plus le voir (caché pour lui, trop loin) : son mod arrête de le dessiner tout de suite
+                if (e.servis.remove(i.idMod) && p.isOnline()) envoyer(e, Protocole.veille(i.idMod, i.siegeMod));
+                continue;
+            }
+            e.servis.add(i.idMod);
             if (image == null) {
                 anims = new ArrayList<>(i.couchesMod.size());
                 image = construire(i, anims);
             }
             connaitre(e, i);
+            if (place != null) envoyer(e, place);
             for (Animation a : anims) {
                 if (a == null) continue;
                 int id = idAnimation(a);
@@ -306,6 +391,7 @@ public final class ModClient implements PluginMessageListener, Listener {
             e.lot.add(image);
         }
         i.liaisonsChangees.clear();
+        i.objetsChangesMod.clear();
     }
 
     /** L'image d'un modèle : ses couches (avec la vitesse mesurée de chaque animation) et ses angles. */
@@ -338,7 +424,7 @@ public final class ModClient implements PluginMessageListener, Listener {
     /** Envoie au joueur ce qu'il ne sait pas encore du modèle : squelette, entités d'affichage, liaisons. */
     private void connaitre(Etat e, Modeles.Instance i) {
         int[] connu = e.instances.get(i.idMod);
-        if (connu != null && connu[0] == i.versionMod && connu[1] == i.revisionMod) return;
+        if (connu != null && connu[0] == i.versionMod && connu[1] == i.revisionMod && (!i.dessinMod || connu[2] == i.revisionObjetsMod)) return;
         boolean entier = connu == null || connu[0] != i.versionMod;
         if (entier) {
             Integer cle = clesModeles.get(i.modele);
@@ -352,7 +438,13 @@ public final class ModClient implements PluginMessageListener, Listener {
         boolean suivi = !entier && connu[1] + i.liaisonsChangees.size() == i.revisionMod;
         List<Protocole.Liaison> l = suivi ? i.liaisonsChangees : new ArrayList<>(i.liaisonsMod.values());
         if (!l.isEmpty()) envoyer(e, Protocole.liaisons(i.idMod, l));
-        e.instances.put(i.idMod, new int[]{i.versionMod, i.revisionMod});
+        if (i.dessinMod) {
+            // tous les morceaux si le joueur les découvre ou a manqué des changements ; sinon seulement ceux qui ont changé
+            boolean suiviObjets = !entier && connu[2] + i.objetsChangesMod.size() == i.revisionObjetsMod;
+            if (!suiviObjets) envoyerParties(e, i, null);
+            else if (!i.objetsChangesMod.isEmpty()) envoyerParties(e, i, new HashSet<>(i.objetsChangesMod));
+        }
+        e.instances.put(i.idMod, new int[]{i.versionMod, i.revisionMod, i.revisionObjetsMod});
     }
 
     private int idAnimation(Animation a) {
@@ -378,9 +470,13 @@ public final class ModClient implements PluginMessageListener, Listener {
             byte[] m = Protocole.veille(i.idMod, i.siegeMod);
             Etat sien = i.proprietaire == null ? null : joueurs.get(i.proprietaire);
             if (sien != null && sien.joueur.isOnline()) connaitre(sien, i);
-            for (Etat e : joueurs.values()) if (e.instances.containsKey(i.idMod)) envoyer(e, m);
+            for (Etat e : joueurs.values()) {
+                if (e.instances.containsKey(i.idMod)) envoyer(e, m);
+                e.servis.remove(i.idMod);
+            }
         }
         i.liaisonsChangees.clear();
+        i.objetsChangesMod.clear();
     }
 
     /**
@@ -436,6 +532,7 @@ public final class ModClient implements PluginMessageListener, Listener {
         byte[] m = Protocole.fin(i.idMod);
         for (Etat e : joueurs.values()) {
             if (e.instances.remove(i.idMod) != null) envoyer(e, m);
+            e.servis.remove(i.idMod);
             e.lot.removeIf(im -> im.instance() == i.idMod);
         }
     }

@@ -1,5 +1,7 @@
 package fr.vorace.client;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import com.mojang.math.Transformation;
 import fr.vorace.client.mixin.DisplayAccessor;
 import fr.vorace.mod.Lecteur;
@@ -15,6 +17,14 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
@@ -24,6 +34,10 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
@@ -73,10 +87,22 @@ public final class VoraceClient implements ClientModInitializer {
     private int posees;
     private long poseesEnTout, images;
 
+    /** Un morceau d'un pantin que le mod dessine lui-même à cette image (pas d'entité d'affichage dans le jeu). */
+    private record Dessin(ItemStack objet, ItemDisplayContext contexte, Matrix4f matrice, double x, double y, double z, int lumiere) {}
+
+    private final java.util.List<Dessin> aDessiner = new java.util.ArrayList<>();
+    /** Objets des morceaux, lus une fois (par numéro d'objet du serveur). */
+    private final java.util.Map<Integer, ItemStack> objetsLus = new java.util.HashMap<>();
+    /** Morceaux dessinés par le mod à la dernière image, et en tout depuis la connexion. */
+    private int dessines;
+    private long dessinesEnTout;
+    private static final ItemDisplayContext[] CONTEXTES = ItemDisplayContext.values();
+
     /** Une ligne sur ce que fait le mod (commande /voracemod, essais). */
     String etat() {
         return "serveur=" + (serveur == null ? "aucun" : serveur) + " modeles=" + lecteur.modeles() + " pilotes=" + lecteur.pilotes()
-            + " animations=" + lecteur.animations() + " affichages=" + posees + " poses=" + poseesEnTout + " images=" + images
+            + " animations=" + lecteur.animations() + " affichages=" + posees + " poses=" + poseesEnTout + " dessines=" + dessines
+            + " morceaux=" + dessinesEnTout + " images=" + images
             + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions();
     }
 
@@ -126,6 +152,9 @@ public final class VoraceClient implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.JOIN.register((gestionnaire, envoi, client) -> {
             lecteur.vider();
+            objetsLus.clear();
+            aDessiner.clear();
+            dessinesEnTout = 0;
             serveur = null;
             poseesEnTout = 0;
             images = 0;
@@ -133,9 +162,12 @@ public final class VoraceClient implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((gestionnaire, client) -> client.execute(() -> {
             lecteur.vider();
+            objetsLus.clear();
+            aDessiner.clear();
             serveur = null;
         }));
         WorldRenderEvents.START.register(this::dessiner);
+        WorldRenderEvents.AFTER_ENTITIES.register(this::dessinerMorceaux);
 
         // /voracemod : état du mod ; /voracemod bascule : coupe ou remet le pilotage (pour comparer avec et sans)
         ClientCommandRegistrationCallback.EVENT.register((repartiteur, acces) -> repartiteur.register(
@@ -144,7 +176,8 @@ public final class VoraceClient implements ClientModInitializer {
                     c.getSource().sendFeedback(Component.literal("Vorace Client " + version + " : "
                         + (serveur == null ? "ce serveur n'a pas répondu (pas de Vorace, ou une autre version)." : "serveur Vorace " + serveur + ", ")
                         + (serveur == null ? "" : lecteur.modeles() + " modèle(s) connus, " + lecteur.pilotes() + " piloté(s) (" + posees
-                        + " morceaux), " + lecteur.animations() + " animation(s) reçues, pilotage " + (actif ? "en marche" : "coupé")
+                        + " morceaux d'entités, " + dessines + " dessinés par le mod), " + lecteur.animations() + " animation(s) reçues, pilotage "
+                        + (actif ? "en marche" : "coupé")
                         + ", coups au clic " + (prediction ? "en marche" : "coupés") + " (" + predictions() + ").")));
                     return 1;
                 })
@@ -188,13 +221,61 @@ public final class VoraceClient implements ClientModInitializer {
         }
     }
 
+    /** L'objet numéro {@code id} du serveur, lu une fois ; vide s'il n'est pas (encore) arrivé ou illisible. */
+    private ItemStack objet(int id, ClientLevel monde) {
+        ItemStack lu = objetsLus.get(id);
+        if (lu != null) return lu;
+        byte[] donnees = lecteur.objet(id);
+        if (donnees == null) return ItemStack.EMPTY;   // pas encore reçu : on réessaiera
+        try {
+            CompoundTag t = NbtIo.readCompressed(new java.io.ByteArrayInputStream(donnees), NbtAccounter.unlimitedHeap());
+            lu = ItemStack.parse(monde.registryAccess(), t).orElse(ItemStack.EMPTY);
+        } catch (java.io.IOException | RuntimeException e) {
+            if (erreurs++ < 5) JOURNAL.warn("Objet {} d'un pantin illisible", id, e);
+            lu = ItemStack.EMPTY;
+        }
+        objetsLus.put(id, lu);
+        return lu;
+    }
+
+    /**
+     * Après les entités : les morceaux des pantins que le mod dessine lui-même, comme le jeu dessine une entité d'affichage
+     * d'objet (même transformation, même demi-tour, même réglage d'affichage), sans entité.
+     */
+    private void dessinerMorceaux(WorldRenderContext contexte) {
+        if (aDessiner.isEmpty()) return;
+        Minecraft jeu = Minecraft.getInstance();
+        PoseStack pile = contexte.matrixStack();
+        MultiBufferSource tampons = contexte.consumers();
+        if (pile == null || tampons == null || jeu.level == null) return;
+        Vec3 camera = contexte.camera().getPosition();
+        try {
+            for (Dessin d : aDessiner) {
+                pile.pushPose();
+                pile.translate(d.x() - camera.x, d.y() - camera.y, d.z() - camera.z);
+                pile.mulPose(d.matrice());
+                pile.mulPose(Axis.YP.rotation((float) Math.PI));
+                jeu.getItemRenderer().renderStatic(d.objet(), d.contexte(), d.lumiere(), OverlayTexture.NO_OVERLAY, pile, tampons, jeu.level, 0);
+                pile.popPose();
+            }
+        } catch (RuntimeException e) {
+            if (erreurs++ < 5) JOURNAL.warn("Dessin des morceaux impossible", e);
+        }
+    }
+
     /** Avant chaque image du monde : la transformation de chaque entité d'affichage pilotée est recalculée et posée. */
     private void dessiner(WorldRenderContext contexte) {
         Minecraft jeu = Minecraft.getInstance();
         ClientLevel monde = jeu.level;
+        aDessiner.clear();
+        dessines = 0;
         if (!actif || monde == null || lecteur.modeles() == 0) return;
         float partiel = contexte.tickCounter().getGameTimeDeltaPartialTick(false);
         int[] n = {0};
+        // à la première personne, le joueur ne voit de son pantin que les morceaux de sa copie faits pour ça (bras, objets
+        // tenus, reculés) ; de dos, ou quand il suit une caméra, il le voit comme les autres
+        boolean premierePersonne = jeu.options.getCameraType().isFirstPerson() && jeu.getCameraEntity() == jeu.player;
+        int moi = jeu.player == null ? -1 : jeu.player.getId();
         try {
             lecteur.dessiner(System.nanoTime(), new Lecteur.Monde() {
                 @Override
@@ -208,17 +289,47 @@ public final class VoraceClient implements ClientModInitializer {
                     Entity e = monde.getEntity(entite);
                     return e == null ? Float.NaN : e.getBbHeight();
                 }
-            }, (entite, translation, gauche, echelle, droite) -> {
-                if (!(monde.getEntity(entite) instanceof Display affichage)) return;
-                Display.RenderState etat = affichage.renderState();
-                if (etat == null) return;   // pas encore de données : le jeu ne la dessine pas
-                Transformation t = new Transformation(new Vector3f(translation), new Quaternionf(gauche), new Vector3f(echelle), new Quaternionf(droite));
-                ((DisplayAccessor) affichage).vorace$renderState(new Display.RenderState(Display.GenericInterpolator.constant(t),
-                    etat.billboardConstraints(), etat.brightnessOverride(), etat.shadowRadius(), etat.shadowStrength(), etat.glowColorOverride()));
-                n[0]++;
+            }, new Lecteur.Poseur() {
+                @Override
+                public void poser(int entite, Vector3f translation, Quaternionf gauche, Vector3f echelle, Quaternionf droite) {
+                    if (!(monde.getEntity(entite) instanceof Display affichage)) return;
+                    Display.RenderState etat = affichage.renderState();
+                    if (etat == null) return;   // pas encore de données : le jeu ne la dessine pas
+                    Transformation t = new Transformation(new Vector3f(translation), new Quaternionf(gauche), new Vector3f(echelle), new Quaternionf(droite));
+                    ((DisplayAccessor) affichage).vorace$renderState(new Display.RenderState(Display.GenericInterpolator.constant(t),
+                        etat.billboardConstraints(), etat.brightnessOverride(), etat.shadowRadius(), etat.shadowStrength(), etat.glowColorOverride()));
+                    n[0]++;
+                }
+
+                @Override
+                public void dessiner(Lecteur.Trace m, Vector3f translation, Quaternionf gauche, Vector3f echelle, Quaternionf droite) {
+                    boolean soi = (m.drapeaux & Protocole.SOI) != 0;
+                    if (m.base == moi && premierePersonne ? !(soi && (m.drapeaux & Protocole.PREMIERE) != 0) : soi) return;
+                    ItemStack objet = objet(m.objet, monde);
+                    if (objet.isEmpty()) return;
+                    double x = m.x, y = m.y, z = m.z;
+                    int lumiere;
+                    if (Double.isNaN(x)) {
+                        // porté par le joueur : là où le jeu poserait un passager, au sommet de sa boîte
+                        Entity porteur = monde.getEntity(m.base);
+                        if (porteur == null) return;
+                        Vec3 p = porteur.getPosition(partiel);
+                        x = p.x;
+                        y = p.y + porteur.getBbHeight();
+                        z = p.z;
+                        lumiere = LevelRenderer.getLightColor(monde, BlockPos.containing(porteur.getEyePosition(partiel)));
+                    } else {
+                        lumiere = LevelRenderer.getLightColor(monde, BlockPos.containing(x, y + 1.0, z));
+                    }
+                    aDessiner.add(new Dessin(objet, CONTEXTES[m.contexte >= 0 && m.contexte < CONTEXTES.length ? m.contexte : 0],
+                        new Matrix4f().translation(translation).rotate(gauche).scale(echelle).rotate(droite), x, y, z,
+                        m.lumiere ? LightTexture.FULL_BRIGHT : lumiere));
+                }
             });
             posees = n[0];
             poseesEnTout += n[0];
+            dessines = aDessiner.size();
+            dessinesEnTout += dessines;
             images++;
         } catch (RuntimeException e) {
             if (erreurs++ < 5) JOURNAL.warn("Image des modèles impossible", e);

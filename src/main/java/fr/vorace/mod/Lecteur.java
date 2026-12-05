@@ -41,6 +41,25 @@ public final class Lecteur {
     /** Reçoit la transformation d'une entité d'affichage (les objets passés sont réutilisés : les copier pour les garder). */
     public interface Poseur {
         void poser(int entite, Vector3f translation, Quaternionf gauche, Vector3f echelle, Quaternionf droite);
+
+        /**
+         * Un morceau d'un pantin dessiné par le mod (pas d'entité d'affichage dans le jeu) : à dessiner soi-même, avec cette
+         * transformation, à la place d'un passager du porteur (ou à la place donnée, s'il n'est pas porté).
+         */
+        default void dessiner(Trace morceau, Vector3f translation, Quaternionf gauche, Vector3f echelle, Quaternionf droite) {}
+    }
+
+    /** Un morceau à dessiner par le mod lui-même (l'objet est réutilisé d'un appel à l'autre). */
+    public static final class Trace {
+        /** Numéro du morceau (entité du serveur, absente du jeu), numéro de son objet ({@link #objet}), réglage d'affichage. */
+        public int entite, objet, contexte;
+        /** {@link Protocole#SOI}, {@link Protocole#PORTE}, {@link Protocole#PREMIERE}. */
+        public int drapeaux;
+        /** Entité qui porte le modèle (le joueur), ou -1. */
+        public int base;
+        public boolean lumiere;
+        /** Place du modèle quand le morceau n'est pas porté (sinon NaN : il se pose sur le porteur, au sommet de sa boîte). */
+        public double x, y, z;
     }
 
     /** Au-delà de ce temps sans image du serveur (ns), le modèle n'est plus piloté : le jeu reprend les poses du serveur. */
@@ -55,6 +74,9 @@ public final class Lecteur {
     private final Map<Integer, ModeleBB> squelettes = new HashMap<>();
     private final Map<Integer, Animation> animations = new HashMap<>();
     private final Map<Integer, Instance> instances = new HashMap<>();
+    /** Objets des morceaux dessinés par le mod, tels que le serveur les a écrits. */
+    private final Map<Integer, byte[]> objets = new HashMap<>();
+    private final Trace trace = new Trace();
     private long dernierDessinNs;
     private int piloteesDerniereImage;
     private boolean exact;
@@ -127,6 +149,15 @@ public final class Lecteur {
         boolean veille;
         /** Pilotée à la dernière image dessinée. */
         boolean pilotee;
+        /** Pantin dessiné par le mod : ses morceaux (par numéro d'entité du serveur) ; vide : entités d'affichage du jeu. */
+        final Map<Integer, Protocole.Morceau> morceaux = new HashMap<>();
+        /** Place du modèle quand il n'est pas porté par son joueur. */
+        double[] place;
+    }
+
+    /** L'objet numéro {@code id} tel que le serveur l'a écrit (ItemStack.serializeAsBytes), ou null. */
+    public byte[] objet(int id) {
+        return objets.get(id);
     }
 
     /** Oublie tout (déconnexion). */
@@ -134,6 +165,7 @@ public final class Lecteur {
         squelettes.clear();
         animations.clear();
         instances.clear();
+        objets.clear();
         annonce = null;
         prediction = null;
         aConfirmer = null;
@@ -217,6 +249,21 @@ public final class Lecteur {
                 java.util.Set<Integer> gardees = new java.util.HashSet<>();
                 for (int e : p.entites()) gardees.add(e);
                 i.liaisons.keySet().retainAll(gardees);
+                i.morceaux.keySet().retainAll(gardees);
+            }
+            case Protocole.OBJET -> {
+                Object[] o = Protocole.lireObjet(message);
+                objets.put((Integer) o[0], (byte[]) o[1]);
+            }
+            case Protocole.PARTIES -> {
+                Map.Entry<Integer, List<Protocole.Morceau>> e = Protocole.lireParties(message);
+                Instance i = instances.get(e.getKey());
+                if (i != null) for (Protocole.Morceau m : e.getValue()) i.morceaux.put(m.entite(), m);
+            }
+            case Protocole.PLACE -> {
+                double[] p = Protocole.lirePlace(message);
+                Instance i = instances.get((int) p[0]);
+                if (i != null) i.place = new double[]{p[1], p[2], p[3]};
             }
             case Protocole.LIAISONS -> {
                 Map.Entry<Integer, List<Liaison>> e = Protocole.lireLiaisons(message);
@@ -433,7 +480,7 @@ public final class Lecteur {
                 continue;
             }
             if (m == null || i.veille || i.premiere || maintenantNs - i.derniereImageNs > PERIME_NS) {
-                if (i.pilotee && i.veille) {
+                if (i.pilotee && i.veille && i.morceaux.isEmpty()) {
                     // elle n'est plus pilotée et le serveur la tient cachée : on la cache ici aussi (il ne renverra rien)
                     e.set(0f);
                     g.identity();
@@ -477,7 +524,7 @@ public final class Lecteur {
             for (Liaison l : i.liaisons.values()) {
                 if (l.os() < 0 || l.os() >= poses.length || poses[l.os()] == null) continue;
                 Protocole.poser(l, poses[l.os()], Protocole.avant(l.drapeaux(), siege, i.pantin.recul(), yaw), t, g, e);
-                poseur.poser(l.entite(), t, g, e, l.droite());
+                sortir(i, l, t, g, e, poseur);
             }
             pilotees++;
         }
@@ -505,8 +552,30 @@ public final class Lecteur {
         for (Liaison l : i.liaisons.values()) {
             if (l.os() < 0 || l.os() >= poses.length || poses[l.os()] == null) continue;
             Protocole.poser(l, poses[l.os()], Protocole.avant(l.drapeaux(), siege, i.pantin.recul(), yaw), t, g, e);
-            poseur.poser(l.entite(), t, g, e, l.droite());
+            sortir(i, l, t, g, e, poseur);
         }
+    }
+
+    /** Donne la transformation d'un morceau : à son entité d'affichage, ou au mod qui le dessine lui-même. */
+    private void sortir(Instance i, Liaison l, Vector3f t, Quaternionf g, Vector3f e, Poseur poseur) {
+        if (i.morceaux.isEmpty()) {
+            poseur.poser(l.entite(), t, g, e, l.droite());
+            return;
+        }
+        Protocole.Morceau m = i.morceaux.get(l.entite());
+        if (m == null || m.objet() == 0 || (e.x == 0f && e.y == 0f && e.z == 0f)) return;   // rien à dessiner
+        boolean porte = (l.drapeaux() & Protocole.PORTE) != 0;
+        if (!porte && i.place == null) return;
+        trace.entite = m.entite();
+        trace.objet = m.objet();
+        trace.contexte = m.contexte();
+        trace.lumiere = m.lumiere();
+        trace.drapeaux = l.drapeaux();
+        trace.base = i.pantin.entiteBase();
+        trace.x = porte ? Double.NaN : i.place[0];
+        trace.y = porte ? Double.NaN : i.place[1];
+        trace.z = porte ? Double.NaN : i.place[2];
+        poseur.dessiner(trace, t, g, e, l.droite());
     }
 
     /**

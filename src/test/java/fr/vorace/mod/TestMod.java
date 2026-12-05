@@ -360,6 +360,58 @@ public final class TestMod {
 
         predictions(m, essai, salut);
 
+        // --- pantin dessiné par le mod : mêmes transformations, données au mod au lieu des entités
+        Lecteur ld = new Lecteur();
+        ld.exact(true);
+        Lecteur.Monde md = new Lecteur.Monde() {
+            public float regard(int entite) { return Float.NaN; }
+            public float hauteur(int entite) { return SIEGE; }
+        };
+        ld.recevoir(Protocole.squelette(1, m), 0);
+        ld.recevoir(Protocole.animation(10, essai), 0);
+        Pose[] pd = Animateur.posesCompletes(m, List.of(new Animateur.Couche(essai, 0.2, 1f, false)), 40f, 1f, 0f, 0f, 0f);
+        Map<Integer, Transfo> trd = serveur(m, pd, 40f);
+        ld.recevoir(Protocole.pantin(new Protocole.Pantin(8, 1, 99, 1f, RECUL, true, trd.keySet().stream().mapToInt(Integer::intValue).toArray())), 0);
+        ld.recevoir(Protocole.liaisons(8, liaisons(pd, trd, 40f)), 0);
+        byte[] donnees = {1, 2, 3, 4, 5};
+        Object[] relu = Protocole.lireObjet(Protocole.objet(77, donnees));
+        ld.recevoir(Protocole.objet(77, donnees), 0);
+        List<Protocole.Morceau> morceaux = new ArrayList<>();
+        for (int e : trd.keySet()) morceaux.add(new Protocole.Morceau(e, e == 1003 ? 0 : 77, e / 1000 == 3 ? 2 : 0, e == 1004));
+        List<Protocole.Morceau> relus = Protocole.lireParties(Protocole.parties(8, morceaux)).getValue();
+        ld.recevoir(Protocole.parties(8, morceaux), 0);
+        ld.recevoir(Protocole.images(List.of(new Protocole.Image(8, 40f, 0f, 0f, 0f, 0f, Float.NaN, SIEGE, List.of(new Protocole.CoucheImage(10, 0.2f, 1f, 1f, false))))), 1000);
+        Map<Integer, Transfo> vud = new HashMap<>();
+        int[] compte = {0, 0, 0, 0};   // entités posées, morceaux dessinés, mauvais réglage, non portés
+        ld.dessiner(1000, md, new Lecteur.Poseur() {
+            public void poser(int e, Vector3f tt, Quaternionf g, Vector3f ee, Quaternionf d) { compte[0]++; }
+            public void dessiner(Lecteur.Trace tr, Vector3f tt, Quaternionf g, Vector3f ee, Quaternionf d) {
+                compte[1]++;
+                vud.put(tr.entite, new Transfo(new Vector3f(tt), new Quaternionf(g), new Vector3f(ee), new Quaternionf(d)));
+                if (tr.objet != 77 || tr.base != 99 || tr.contexte != (tr.entite / 1000 == 3 ? 2 : 0) || tr.lumiere != (tr.entite == 1004)
+                    || ((tr.drapeaux & Protocole.SOI) != 0) != (tr.entite / 1000 == 2)) compte[2]++;
+                if (!Double.isNaN(tr.x)) compte[3]++;
+            }
+        });
+        double pired = 0;
+        for (Map.Entry<Integer, Transfo> e : trd.entrySet()) {
+            if (e.getKey() == 1003) continue;
+            Transfo v = vud.get(e.getKey());
+            pired = Math.max(pired, v == null ? 99 : ecart(e.getValue(), v.t(), v.g(), v.e(), v.d()));
+        }
+        verifier(relu[0].equals(77) && java.util.Arrays.equals((byte[]) relu[1], donnees) && relus.equals(morceaux) && java.util.Arrays.equals(ld.objet(77), donnees),
+            "pantin dessiné par le mod : objets et morceaux relus tels qu'écrits");
+        verifier(compte[0] == 0 && compte[1] == trd.size() - 1 && compte[2] == 0 && compte[3] == 0 && pired < 2e-4 && !vud.containsKey(1003),
+            "pantin dessiné par le mod : " + compte[1] + " morceaux donnés au mod avec les transformations du serveur (écart " + pired
+                + "), aucun à une entité ; le morceau sans objet n'est pas dessiné");
+        ld.recevoir(Protocole.veille(8, SIEGE), 2000);
+        int[] apres = {0};
+        ld.dessiner(2000, md, new Lecteur.Poseur() {
+            public void poser(int e, Vector3f tt, Quaternionf g, Vector3f ee, Quaternionf d) { apres[0]++; }
+            public void dessiner(Lecteur.Trace tr, Vector3f tt, Quaternionf g, Vector3f ee, Quaternionf d) { apres[0]++; }
+        });
+        verifier(apres[0] == 0, "pantin dessiné par le mod : en veille (ou caché pour ce joueur), plus rien n'est dessiné");
+
         // --- mod obligatoire : seule la ligne « obligatoire » de la section « mod » de config.yml change
         String conf = "# réglages\npack:\n  actif: true\n\nmod:\n  # le mod\n  actif: true\n  portee: 96\n\nmodeles:\n  obligatoire: jamais\n";
         String c1 = fr.vorace.modeles.ModClient.ecrireObligatoire(conf, true);

@@ -403,6 +403,16 @@ public final class Modeles {
         veilles.clear();
     }
 
+    /** Refait les entités de tous les pantins de joueurs (le réglage mod.dessin-pantins a changé). */
+    public void refairePantins() {
+        for (Instance i : new ArrayList<>(veilles.values())) {
+            i.supprimerParties();
+            i.finir();
+        }
+        veilles.clear();
+        for (Instance i : new ArrayList<>(instances.values())) if (i.pantin && i.base instanceof Player) i.reconstruire();
+    }
+
     /** Retire le pantin en veille d'un joueur, s'il en a un. */
     void oublierVeille(UUID joueur) {
         Instance v = veilles.remove(joueur);
@@ -1259,7 +1269,7 @@ public final class Modeles {
                     for (Display x : morceaux) j.hideEntity(plugin, x);
                 } else {
                     loinDe.remove(j.getUniqueId());
-                    for (Display x : morceaux) j.showEntity(plugin, x);
+                    for (Display x : morceaux) montrerA(j, x);
                 }
                 if (pa != null) pa.lointain(soi, j, loin);
             }
@@ -1326,7 +1336,7 @@ public final class Modeles {
             boolean change = cache ? caches.add(joueur.getUniqueId()) : caches.remove(joueur.getUniqueId());
             if (!change) return;
             if (cache) appliquerVisibilite();
-            else for (Display d : affichages()) if (spectateurs == null || spectateurs.contains(joueur.getUniqueId())) joueur.showEntity(plugin, d);
+            else for (Display d : affichages()) if (spectateurs == null || spectateurs.contains(joueur.getUniqueId())) montrerA(joueur, d);
             distanceJoueur = -1;
         }
 
@@ -1347,10 +1357,10 @@ public final class Modeles {
         }
 
         private void cacher(Display d) {
-            d.setVisibleByDefault(spectateurs == null);
+            d.setVisibleByDefault(spectateurs == null && !(dessinMod && d instanceof ItemDisplay));
             if (spectateurs != null) for (UUID u : spectateurs) {
                 Player j = Bukkit.getPlayer(u);
-                if (j != null && !caches.contains(u)) j.showEntity(plugin, d);
+                if (j != null && !caches.contains(u)) montrerA(j, d);
             }
             for (UUID u : caches) {
                 Player j = Bukkit.getPlayer(u);
@@ -1435,6 +1445,8 @@ public final class Modeles {
 
         void reconstruire() {
             supprimerParties();
+            ModClient mcDessin = plugin.modClient();
+            dessinMod = mcDessin != null && mcDessin.dessinePantins() && pantin && mob && base instanceof Player;
             if (endormi) return;
             Location l = position();
             l.setYaw(0);
@@ -1465,7 +1477,7 @@ public final class Modeles {
                     // os « lum_... » : toujours éclairé à fond (feu, météorite, fissures qui brillent dans le noir)
                     String nomOs = modele.parties().get(k2).nom();
                     if (nomOs != null && nomOs.toLowerCase(Locale.ROOT).startsWith("lum_")) d.setBrightness(new Display.Brightness(15, 15));
-                    if (spectateurs != null) d.setVisibleByDefault(false);
+                    if (spectateurs != null || dessinMod) d.setVisibleByDefault(false);
                 });
             }
             armures = new ItemDisplay[armureObjets.size()];
@@ -1481,7 +1493,7 @@ public final class Modeles {
                     d.getPersistentDataContainer().set(clePartie, PersistentDataType.BYTE, (byte) 1);
                     d.setTeleportDuration(2);
                     d.setViewRange(vue);
-                    if (spectateurs != null) d.setVisibleByDefault(false);
+                    if (spectateurs != null || dessinMod) d.setVisibleByDefault(false);
                 });
             }
             Player proprio = proprietaire == null ? null : Bukkit.getPlayer(proprietaire);
@@ -1603,6 +1615,56 @@ public final class Modeles {
             return pantin && mob && proprietaire != null && !pantinCacherTete;
         }
 
+        // -------------------------------------------------------------- pantin dessiné par le mod client (1.18.0)
+
+        /**
+         * Pantin d'un joueur dessiné par le mod client (mod.dessin-pantins) : ses entités d'affichage existent toujours sur le
+         * serveur (le reste du code ne change pas), mais aucun jeu ne les reçoit ; le mod reçoit l'objet de chaque morceau et
+         * le dessine lui-même sur le joueur. Plus d'entités ni de paquets de pose chez les joueurs.
+         */
+        boolean dessinMod;
+        /** Objet posé sur chaque entité d'affichage (par identifiant d'entité), pour le mod ; et ceux qui ont changé. */
+        final Map<Integer, ItemStack> objetsMod = new HashMap<>();
+        final List<Integer> objetsChangesMod = new ArrayList<>();
+        int revisionObjetsMod;
+
+        /** Montre une entité à un joueur, sauf un morceau d'un pantin dessiné par le mod (personne ne le reçoit). */
+        private void montrerA(Player j, org.bukkit.entity.Entity d) {
+            if (dessinMod && d instanceof ItemDisplay) return;
+            j.showEntity(plugin, d);
+        }
+
+        /** Change l'objet d'un morceau ; le mod l'apprend à la prochaine image. */
+        private void poserObjet(ItemDisplay d, ItemStack o) {
+            d.setItemStack(o);
+            if (!dessinMod) return;
+            objetsMod.put(d.getEntityId(), o);
+            objetsChangesMod.add(d.getEntityId());
+            revisionObjetsMod++;
+        }
+
+        /** Mod client : les morceaux du pantin (entité, objet, réglage d'affichage, toujours éclairé). */
+        List<Object[]> morceauxMod(java.util.Collection<Integer> seulement) {
+            List<Object[]> l = new ArrayList<>();
+            for (ItemDisplay[] t : new ItemDisplay[][]{parties, armures, partiesSoi, armuresSoi}) {
+                for (ItemDisplay d : t) {
+                    if (d == null || !d.isValid() || (seulement != null && !seulement.contains(d.getEntityId()))) continue;
+                    ItemStack o = objetsMod.get(d.getEntityId());
+                    if (o == null && !objetsMod.containsKey(d.getEntityId())) {
+                        o = d.getItemStack();
+                        objetsMod.put(d.getEntityId(), o);
+                    }
+                    l.add(new Object[]{d.getEntityId(), o, d.getItemDisplayTransform().ordinal(), d.getBrightness() != null});
+                }
+            }
+            return l;
+        }
+
+        /** Ce joueur doit-il voir ce modèle (ni caché pour lui, ni trop loin pour le pantin permanent) ? */
+        boolean serviMod(UUID joueur) {
+            return voit(joueur) && !loinDe.contains(joueur);
+        }
+
         /** Entité d'affichage d'un objet, montrée seulement au joueur {@code seul} s'il n'est pas null. */
         private ItemDisplay afficher(Location l, ItemStack objet, float vue, boolean lumiere, Player seul) {
             ItemDisplay d = l.getWorld().spawn(l, ItemDisplay.class, e -> {
@@ -1613,9 +1675,9 @@ public final class Modeles {
                 e.setTeleportDuration(2);
                 e.setViewRange(vue);
                 if (lumiere) e.setBrightness(new Display.Brightness(15, 15));
-                if (seul != null || spectateurs != null) e.setVisibleByDefault(false);
+                if (seul != null || spectateurs != null || dessinMod) e.setVisibleByDefault(false);
             });
-            if (seul != null) seul.showEntity(plugin, d);
+            if (seul != null) montrerA(seul, d);
             return d;
         }
 
@@ -1628,7 +1690,7 @@ public final class Modeles {
         }
 
         private void envoyer(ItemDisplay d, Transformation t, Transformation[] cache, int i, int intervalle) {
-            if (d == null || !d.isValid() || dejaEnvoyee(t, cache[i])) return;
+            if (dessinMod || d == null || !d.isValid() || dejaEnvoyee(t, cache[i])) return;
             cache[i] = t;
             d.setInterpolationDelay(0);
             d.setInterpolationDuration(intervalle);
@@ -1665,10 +1727,10 @@ public final class Modeles {
             teteSoi = montrer;
             for (int a = 0; a < armures.length; a++) {
                 if (armures[a] == null || armureOs.get(a) != k) continue;
-                if (montrer) soi.showEntity(plugin, armures[a]); else soi.hideEntity(plugin, armures[a]);
+                if (montrer) montrerA(soi, armures[a]); else soi.hideEntity(plugin, armures[a]);
             }
             if (montrer) {
-                soi.showEntity(plugin, parties[k]);
+                montrerA(soi, parties[k]);
                 soi.sendEquipmentChange(soi, org.bukkit.inventory.EquipmentSlot.HEAD, new ItemStack(org.bukkit.Material.AIR));
             } else {
                 soi.hideEntity(plugin, parties[k]);
@@ -1880,6 +1942,7 @@ public final class Modeles {
         /** Monte les morceaux sur le joueur : chez les clients seulement (Montures), à défaut pour de vrai. */
         private void monter() {
             posMorceaux = null;
+            if (dessinMod) return;   // personne ne reçoit ces entités : le mod pose lui-même les morceaux sur le joueur
             Montures mo = montures();
             if (mo != null && mo.actif() && base instanceof Player pj) mo.monter(pj, affichages());
             else for (Display d : affichages()) base.addPassenger(d);
@@ -1887,6 +1950,7 @@ public final class Modeles {
 
         /** Ce morceau est-il porté par le joueur (vrai passager, ou monté chez les clients) ? */
         private boolean porte(Display d) {
+            if (dessinMod) return monte();
             if (base.equals(d.getVehicle())) return true;
             Montures mo = montures();
             return mo != null && mo.monte(d);
@@ -1894,6 +1958,8 @@ public final class Modeles {
 
         void supprimerParties() {
             versionMod++;
+            objetsMod.clear();
+            objetsChangesMod.clear();
             liaisonsMod.clear();
             liaisonsChangees.clear();
             Montures mo = montures();
@@ -1944,8 +2010,8 @@ public final class Modeles {
             if (mo != null && mo.actif()) mo.descendre(p, affichages());
             derniere = null;
             // le joueur voit le vrai pantin (pas sa copie marquée, effacée près de la caméra)
-            for (ItemDisplay d : parties) if (d != null) p.showEntity(plugin, d);
-            for (ItemDisplay d : armures) if (d != null) p.showEntity(plugin, d);
+            for (ItemDisplay d : parties) if (d != null) montrerA(p, d);
+            for (ItemDisplay d : armures) if (d != null) montrerA(p, d);
             for (ItemDisplay d : partiesSoi) if (d != null) p.hideEntity(plugin, d);
             for (ItemDisplay d : armuresSoi) if (d != null) p.hideEntity(plugin, d);
             Location depart = p.getEyeLocation();
@@ -2282,7 +2348,7 @@ public final class Modeles {
             }
             boolean fait = false;
             for (int k = 0; k < parties.length && k < premiere.length; k++) {
-                if (parties[k] != null && parties[k].isValid() && premiere[k] != null) { parties[k].setItemStack(premiere[k]); fait = true; }
+                if (parties[k] != null && parties[k].isValid() && premiere[k] != null) { poserObjet(parties[k], premiere[k]); fait = true; }
             }
             if (!fait) return;
             finEclair = premiere == eclairs ? tic + eclairTics : -1;
@@ -2294,7 +2360,7 @@ public final class Modeles {
             finEclair = -1;
             if (rouges == null) return;
             for (int k = 0; k < parties.length && k < rouges.length; k++) {
-                if (parties[k] != null && parties[k].isValid() && rouges[k] != null) parties[k].setItemStack(rouges[k]);
+                if (parties[k] != null && parties[k].isValid() && rouges[k] != null) poserObjet(parties[k], rouges[k]);
             }
         }
 
@@ -2302,7 +2368,7 @@ public final class Modeles {
             finTeinte = -1;
             finEclair = -1;
             for (int k = 0; k < parties.length && k < objets.length; k++) {
-                if (parties[k] != null && parties[k].isValid() && objets[k] != null) parties[k].setItemStack(objets[k]);
+                if (parties[k] != null && parties[k].isValid() && objets[k] != null) poserObjet(parties[k], objets[k]);
             }
         }
 
@@ -2420,13 +2486,13 @@ public final class Modeles {
                     rouges = null;
                     eclairs = null;
                     boolean rouge = finTeinte >= 0;
-                    if (parties[k].isValid()) parties[k].setItemStack(rouge ? Teinte.teinter(objets[k], COULEUR_DEGATS) : objets[k]);
-                    if (k < partiesSoi.length && partiesSoi[k] != null && partiesSoi[k].isValid()) partiesSoi[k].setItemStack(objetSoi(k));
+                    if (parties[k].isValid()) poserObjet(parties[k], rouge ? Teinte.teinter(objets[k], COULEUR_DEGATS) : objets[k]);
+                    if (k < partiesSoi.length && partiesSoi[k] != null && partiesSoi[k].isValid()) poserObjet(partiesSoi[k], objetSoi(k));
                 }
                 for (int a = 0; a < armureObjets.size(); a++) {
                     if (armureObjets.get(a).isSimilar(avantObjets.get(a))) continue;
-                    if (armures[a] != null && armures[a].isValid()) armures[a].setItemStack(armureObjets.get(a));
-                    if (a < armuresSoi.length && armuresSoi[a] != null && armuresSoi[a].isValid()) armuresSoi[a].setItemStack(armureSoi(a));
+                    if (armures[a] != null && armures[a].isValid()) poserObjet(armures[a], armureObjets.get(a));
+                    if (a < armuresSoi.length && armuresSoi[a] != null && armuresSoi[a].isValid()) poserObjet(armuresSoi[a], armureSoi(a));
                 }
                 return;
             }
@@ -2555,7 +2621,17 @@ public final class Modeles {
 
             // déplacement des parties avec la base (pantin monté : elles sont passagères ; on remonte celles qui sont tombées)
             Montures mo = montures();
-            if (monte() && mo != null && mo.actif()) {
+            if (dessinMod && monte()) {
+                // dessiné par le mod : les entités ne servent qu'au serveur, on les garde seulement près du joueur
+                if (posMorceaux == null || !posMorceaux.getWorld().equals(l.getWorld()) || posMorceaux.distanceSquared(l) > 64.0) {
+                    Location c = l.clone();
+                    c.setYaw(0);
+                    c.setPitch(0);
+                    for (Display d : affichages()) d.teleport(c);
+                    posMorceaux = c;
+                }
+                derniere = l;
+            } else if (monte() && mo != null && mo.actif()) {
                 // montées chez les clients seulement : le serveur les garde près du joueur pour qu'elles restent suivies,
                 // leurs déplacements ne sont pas envoyés (Montures)
                 List<Display> aff = affichages();
@@ -2878,7 +2954,14 @@ public final class Modeles {
         /** Mod client : note la place d'une entité d'affichage par rapport à son os, si elle a changé. */
         private void lierMod(Display d, int os, Pose p, Vector3f t, Quaternionf gauche, Vector3f echelle, Quaternionf droite, boolean porte,
                              boolean soi, float siege, Vector3f recul) {
-            int drapeaux = (soi ? fr.vorace.mod.Protocole.SOI : 0) | (porte ? fr.vorace.mod.Protocole.PORTE : 0);
+            lierMod(d, os, p, t, gauche, echelle, droite, porte, soi, false, siege, recul);
+        }
+
+        /** @param premiere morceau de la copie pour soi qui se voit à la première personne (bras, objets tenus) */
+        private void lierMod(Display d, int os, Pose p, Vector3f t, Quaternionf gauche, Vector3f echelle, Quaternionf droite, boolean porte,
+                             boolean soi, boolean premiere, float siege, Vector3f recul) {
+            int drapeaux = (soi ? fr.vorace.mod.Protocole.SOI : 0) | (porte ? fr.vorace.mod.Protocole.PORTE : 0)
+                | (premiere ? fr.vorace.mod.Protocole.PREMIERE : 0);
             Vector3f avant = new Vector3f();
             if (porte) avant.y -= siege;
             if (soi) avant.add(recul);
@@ -2906,8 +2989,8 @@ public final class Modeles {
             // morceaux tout juste refaits, pas encore montés chez les clients (Montures) : invisibles en attendant, au lieu
             // d'apparaître une fraction de seconde sous les pieds du joueur
             Montures moAtt = montures();
-            List<Display> affAtt = moAtt == null ? List.of() : affichages();
-            boolean attente = monte() && moAtt != null && moAtt.actif() && !affAtt.isEmpty() && moAtt.enAttente(affAtt.get(0));
+            List<Display> affAtt = moAtt == null || dessinMod ? List.of() : affichages();
+            boolean attente = !dessinMod && monte() && moAtt != null && moAtt.actif() && !affAtt.isEmpty() && moAtt.enAttente(affAtt.get(0));
             // première image visible : posée d'un coup (sans glisser depuis l'échelle 0 des images d'attente), et le vrai joueur
             // ne disparaît qu'à ce moment-là (quandVisible) : avant, il disparaissait 2 ou 3 tics avant que son pantin se montre
             boolean premiere = !attente && !visibleUneFois && !veille;
@@ -2934,11 +3017,11 @@ public final class Modeles {
                     Transformation trSoi = new Transformation(new Vector3f(tr.getTranslation()).add(recul), tr.getLeftRotation(), tr.getScale(),
                         tr.getRightRotation());
                     if (mod) lierMod(partiesSoi[k], k, p, trSoi.getTranslation(), trSoi.getLeftRotation(), trSoi.getScale(), trSoi.getRightRotation(),
-                        porteK, true, siege, recul);
+                        porteK, true, MarqueSoi.bras(modele, k), siege, recul);
                     envoyer(partiesSoi[k], cachee(trSoi), envoyeesSoi, k, premiere || veille ? 0 : intervalle);
                 }
                 tr = cachee(tr);
-                if (!imageAutres || dejaEnvoyee(tr, envoyees[k])) continue;
+                if (dessinMod || !imageAutres || dejaEnvoyee(tr, envoyees[k])) continue;
                 envoyees[k] = tr;
                 d.setInterpolationDelay(0);
                 d.setInterpolationDuration(premiere || veille ? 0 : ivAutres(intervalle));
@@ -2992,12 +3075,13 @@ public final class Modeles {
                     // première personne). Vue « pantin » (défaut) : sa copie tient l'arme, la main du jeu est cachée.
                     boolean sansArme = (main(a) == 1 || main(a) == 2) && permanent && !animationDemandee() && mainDuJeu();
                     // toute sa copie est marquée : le shader du pack l'efface à la première personne, on la voit en F5
-                    if (mod) lierMod(armuresSoi[a], k, p, new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite, porteA, true, siege, recul);
+                    if (mod) lierMod(armuresSoi[a], k, p, new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite, porteA, true,
+                        main(a) != 0 && main(a) != 3 || MarqueSoi.bras(modele, k), siege, recul);
                     envoyer(armuresSoi[a], cachee(new Transformation(new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite)),
                         armuresEnvoyeesSoi, a, premiere || veille ? 0 : intervalle);
                 }
                 t = cachee(t);
-                if (!imageAutres || dejaEnvoyee(t, armuresEnvoyees[a])) continue;
+                if (dessinMod || !imageAutres || dejaEnvoyee(t, armuresEnvoyees[a])) continue;
                 armuresEnvoyees[a] = t;
                 d.setInterpolationDelay(0);
                 d.setInterpolationDuration(premiere || veille ? 0 : ivAutres(intervalle));
