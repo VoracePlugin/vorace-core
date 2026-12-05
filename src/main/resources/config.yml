@@ -80,7 +80,7 @@ menus:
   fond-dessine: true
 
 mod:
-  # Mod client de Vorace (1.15.0, facultatif pour les joueurs) : un joueur qui a le mod reçoit de quoi recalculer lui-même
+  # Mod client de Vorace (1.15.0, facultatif pour les joueurs sauf mod.obligatoire) : un joueur qui a le mod reçoit de quoi recalculer lui-même
   # les poses des modèles animés à chaque image de son écran (60 fois par seconde et plus), au lieu de glisser d'une pose à
   # l'autre dix fois par seconde. Les joueurs sans le mod ne reçoivent rien de plus et voient tout comme avant.
   actif: true
@@ -92,6 +92,15 @@ mod:
   # cachées), et le serveur annonce à son mod l'animation que donnera son prochain clic. Le geste part alors chez lui dès
   # le clic, sans attendre l'aller-retour vers le serveur. false : comme la 1.15.0 (le geste part à la réponse du serveur).
   prediction: true
+  # (1.17.0) Mod obligatoire : un joueur dont le jeu n'a pas le mod (ou l'a dans une autre version) est renvoyé du serveur,
+  # tant de secondes après sa connexion, avec le message ci-dessous. La permission vorace.mod.dispense (à personne par
+  # défaut) laisse jouer sans le mod. Aussi : /vorace mod obligatoire oui|non (depuis la console si tu es renvoyé).
+  obligatoire: false
+  delai-refus-secondes: 10
+  # messages de renvoi (MiniMessage ; l'écran de déconnexion ne permet pas de cliquer : donne une adresse courte à recopier,
+  # ou renvoie vers ton Discord)
+  message-sans: "<red>Ce serveur se joue avec le mod Vorace Client.</red><newline><gray>Installe-le avec l'installateur du serveur, puis reconnecte-toi avec le profil qu'il a créé."
+  message-ancien: "<red>Ton mod Vorace Client n'est pas à la bonne version pour ce serveur.</red><newline><gray>Relance l'installateur du serveur, puis reconnecte-toi."
 
 modeles:
   # Modèles animés (plugins/Vorace/modeles-animes/*.bbmodel) : nombre de tics entre deux images de l'animation.

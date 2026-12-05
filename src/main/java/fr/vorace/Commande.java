@@ -115,8 +115,20 @@ public final class Commande implements CommandExecutor, TabCompleter {
             case "mod" -> {
                 fr.vorace.modeles.ModClient mc = plugin.modClient();
                 if (mc == null) { s.sendMessage(Messages.brut("<red>Le lien avec le mod client n'a pas pu démarrer (voir la console).")); return true; }
+                if (a.length >= 2 && a[1].equalsIgnoreCase("obligatoire")) {
+                    if (a.length >= 3) {
+                        String v = a[2].toLowerCase(Locale.ROOT);
+                        if (!List.of("oui", "non", "true", "false", "on", "off").contains(v)) { s.sendMessage(Messages.brut("<red>Utilisation : /vorace mod obligatoire [oui|non]")); return true; }
+                        mc.obligatoire(v.equals("oui") || v.equals("true") || v.equals("on"));
+                    }
+                    s.sendMessage(Messages.brut(mc.obligatoire()
+                        ? "<green>Le mod client est obligatoire</green><gray> : un joueur sans le mod (ou avec une autre version) est renvoyé après le délai de mod.delai-refus-secondes. Permission de dispense : " + fr.vorace.modeles.ModClient.DISPENSE + "."
+                        : "<yellow>Le mod client est facultatif.</yellow><gray> /vorace mod obligatoire oui pour le rendre obligatoire."));
+                    return true;
+                }
                 List<String> l = mc.resume();
-                s.sendMessage(Messages.brut("<white>Mod client</white> <gray>(protocole " + fr.vorace.mod.Protocole.VERSION + ") : "
+                s.sendMessage(Messages.brut("<white>Mod client</white> <gray>(protocole " + fr.vorace.mod.Protocole.VERSION + ", "
+                    + (mc.obligatoire() ? "obligatoire" : "facultatif") + ") : "
                     + (l.isEmpty() ? "aucun joueur en ligne ne l'a." : l.size() + " joueur(s).")));
                 for (String x : l) s.sendMessage(Messages.brut("<gray>- " + x));
             }
@@ -131,7 +143,7 @@ public final class Commande implements CommandExecutor, TabCompleter {
                 s.sendMessage(Messages.brut("<white>/vorace reload</white> <gray>recharge la config et reconstruit le pack"));
                 s.sendMessage(Messages.brut("<white>/vorace envoyer [joueur|tous]</white> <gray>envoie le pack"));
                 s.sendMessage(Messages.brut("<white>/vorace info</white> <gray>état du pack et de l'hébergement"));
-                s.sendMessage(Messages.brut("<white>/vorace mod</white> <gray>joueurs qui ont le mod client"));
+                s.sendMessage(Messages.brut("<white>/vorace mod</white> <gray>joueurs qui ont le mod client ; <white>/vorace mod obligatoire [oui|non]</white> <gray>le rendre obligatoire"));
                 s.sendMessage(Messages.brut("<white>/vorace sources</white> <gray>packs trouvés et fusionnés"));
                 s.sendMessage(Messages.brut("<white>/vorace give <joueur> <objet> [quantité]</white> <gray>donne un objet"));
                 s.sendMessage(Messages.brut("<white>/vorace objets</white> <gray>menu de tous les objets"));
@@ -656,6 +668,10 @@ public final class Commande implements CommandExecutor, TabCompleter {
             for (String o : s.hasPermission("vorace.admin") ? List.of("menu", "aide", "reload", "give", "objets", "meuble", "bloc", "glyphe", "modele", "pantin", "mod", "paquets", "convertir", "emojis", "envoyer", "maj", "info", "sources", "pack") : List.of("pack", "emojis")) {
                 if (o.startsWith(a[0].toLowerCase(Locale.ROOT))) r.add(o);
             }
+        } else if (a.length == 2 && a[0].equalsIgnoreCase("mod") && s.hasPermission("vorace.admin")) {
+            if ("obligatoire".startsWith(a[1].toLowerCase(Locale.ROOT))) r.add("obligatoire");
+        } else if (a.length == 3 && a[0].equalsIgnoreCase("mod") && a[1].equalsIgnoreCase("obligatoire") && s.hasPermission("vorace.admin")) {
+            for (String o : List.of("oui", "non")) if (o.startsWith(a[2].toLowerCase(Locale.ROOT))) r.add(o);
         } else if (a.length == 2 && a[0].equalsIgnoreCase("convertir") && s.hasPermission("vorace.admin")) {
             for (String o : List.of("nexo", "oraxen", "itemsadder", "modelengine", "tout")) if (o.startsWith(a[1].toLowerCase(Locale.ROOT))) r.add(o);
         } else if (a.length == 2 && a[0].equalsIgnoreCase("give") && s.hasPermission("vorace.admin")) {

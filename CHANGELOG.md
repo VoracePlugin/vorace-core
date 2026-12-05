@@ -1,5 +1,12 @@
 # Journal des changements
 
+## 1.17.0
+
+- **Mod client obligatoire** (`mod.obligatoire`, faux par défaut) : un joueur dont le jeu n'a pas le mod, ou l'a dans une
+  autre version du protocole, est renvoyé `mod.delai-refus-secondes` (10) après sa connexion, avec un message qui dit quoi
+  faire (`mod.message-sans`, `mod.message-ancien`). Permission `vorace.mod.dispense` (à personne par défaut) pour jouer
+  sans. `/vorace mod obligatoire [oui|non]` le règle et l'écrit dans config.yml ; `/vorace mod` dit s'il est obligatoire.
+
 ## 1.16.0
 
 - **Coups partis au clic (mod client 0.2.0)** : le geste du pantin part chez le joueur à l'instant où il clique, sans

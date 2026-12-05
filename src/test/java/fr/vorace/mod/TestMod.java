@@ -360,6 +360,17 @@ public final class TestMod {
 
         predictions(m, essai, salut);
 
+        // --- mod obligatoire : seule la ligne « obligatoire » de la section « mod » de config.yml change
+        String conf = "# réglages\npack:\n  actif: true\n\nmod:\n  # le mod\n  actif: true\n  portee: 96\n\nmodeles:\n  obligatoire: jamais\n";
+        String c1 = fr.vorace.modeles.ModClient.ecrireObligatoire(conf, true);
+        String c2 = fr.vorace.modeles.ModClient.ecrireObligatoire(c1, false);
+        String c3 = fr.vorace.modeles.ModClient.ecrireObligatoire("pack:\n  actif: true\n", true);
+        verifier(c1.equals(conf.replace("  portee: 96\n", "  portee: 96\n  obligatoire: true\n"))
+            && c2.equals(conf.replace("  portee: 96\n", "  portee: 96\n  obligatoire: false\n"))
+            && c3.equals("pack:\n  actif: true\n\nmod:\n  obligatoire: true\n")
+            && fr.vorace.modeles.ModClient.ecrireObligatoire("a: 1\r\nmod:\r\n  obligatoire: false\r\n", true).equals("a: 1\r\nmod:\r\n  obligatoire: true\r\n"),
+            "mod obligatoire : config.yml réécrit sur la seule ligne mod.obligatoire (ajoutée, changée, section créée, fins de ligne gardées)");
+
         System.exit(echecs == 0 ? 0 : 1);
     }
 }

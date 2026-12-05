@@ -97,7 +97,95 @@ public final class ModClient implements PluginMessageListener, Listener {
         double portee = Math.max(16, Math.min(256, plugin.getConfig().getDouble("mod.portee", 96)));
         portee2 = portee * portee;
         prediction = plugin.getConfig().getBoolean("mod.prediction", true);
+        boolean avant = obligatoire;
+        obligatoire = plugin.getConfig().getBoolean("mod.obligatoire", false);
+        delaiRefus = Math.max(3, Math.min(60, plugin.getConfig().getInt("mod.delai-refus-secondes", 10))) * 20L;
         if (!actif) joueurs.clear();
+        if (obligatoire && !actif) plugin.getLogger().warning("mod.obligatoire est sans effet : mod.actif est à false.");
+        // il vient de devenir obligatoire : les joueurs déjà là sans le mod ont le même délai qu'à la connexion
+        if (obligatoire && !avant && Bukkit.isPrimaryThread()) for (Player p : Bukkit.getOnlinePlayers()) surveiller(p);
+    }
+
+    // ------------------------------------------------------------------ mod obligatoire (1.17.0)
+
+    private boolean obligatoire;
+    private long delaiRefus = 200;
+    /** Version du protocole dite par le jeu de chaque joueur dans son bonjour (pour dire « mets ton mod à jour »). */
+    private final Map<UUID, Integer> versionsDites = new HashMap<>();
+    /** Permission qui dispense un joueur du mod quand il est obligatoire (personne ne l'a par défaut). */
+    public static final String DISPENSE = "vorace.mod.dispense";
+
+    /** Le mod est-il obligatoire (mod.obligatoire, et mod.actif) ? */
+    public boolean obligatoire() {
+        return actif && obligatoire;
+    }
+
+    /**
+     * Rend le mod obligatoire ou facultatif, et l'écrit dans config.yml : seule la ligne « obligatoire » de la section
+     * « mod » est touchée (ajoutée si elle manque), le reste du fichier et ses commentaires restent tels quels.
+     */
+    public void obligatoire(boolean oui) {
+        plugin.getConfig().set("mod.obligatoire", oui);
+        java.io.File f = new java.io.File(plugin.getDataFolder(), "config.yml");
+        try {
+            String texte = f.isFile() ? java.nio.file.Files.readString(f.toPath(), java.nio.charset.StandardCharsets.UTF_8) : "";
+            java.nio.file.Files.writeString(f.toPath(), ecrireObligatoire(texte, oui), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            plugin.getLogger().warning("mod.obligatoire n'a pas pu être écrit dans config.yml (" + e + ") : il vaut jusqu'au prochain redémarrage.");
+        }
+        lireReglages();
+    }
+
+    /** Le texte de config.yml avec « mod.obligatoire » à cette valeur (sans serveur, pour les essais). */
+    public static String ecrireObligatoire(String texte, boolean oui) {
+        String fin = texte.contains("\r\n") ? "\r\n" : "\n";
+        List<String> lignes = new ArrayList<>(Arrays.asList(texte.split("\\r?\\n", -1)));
+        int section = -1;
+        for (int k = 0; k < lignes.size(); k++) if (lignes.get(k).matches("mod:\\s*(#.*)?")) { section = k; break; }
+        if (section < 0) {
+            while (!lignes.isEmpty() && lignes.get(lignes.size() - 1).isBlank()) lignes.remove(lignes.size() - 1);
+            if (!lignes.isEmpty()) lignes.add("");
+            lignes.add("mod:");
+            lignes.add("  obligatoire: " + oui);
+            lignes.add("");
+            return String.join(fin, lignes);
+        }
+        int dernier = section;   // dernière ligne de la section (clé ou commentaire en retrait)
+        for (int k = section + 1; k < lignes.size(); k++) {
+            String l = lignes.get(k);
+            if (!l.isBlank() && !l.startsWith(" ") && !l.startsWith("#")) break;   // section suivante
+            if (l.matches("  obligatoire:.*")) {
+                lignes.set(k, "  obligatoire: " + oui);
+                return String.join(fin, lignes);
+            }
+            if (l.startsWith("  ")) dernier = k;
+        }
+        lignes.add(dernier + 1, "  obligatoire: " + oui);
+        return String.join(fin, lignes);
+    }
+
+    @EventHandler
+    public void arrivee(org.bukkit.event.player.PlayerJoinEvent e) {
+        versionsDites.remove(e.getPlayer().getUniqueId());
+        surveiller(e.getPlayer());
+    }
+
+    /**
+     * Mod obligatoire : le jeu du joueur a mod.delai-refus-secondes pour dire bonjour avec le bon protocole ; sinon il est
+     * renvoyé avec un message qui dit quoi faire (installer le mod, ou le mettre à jour).
+     */
+    private void surveiller(Player joueur) {
+        if (!obligatoire()) return;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!obligatoire() || !joueur.isOnline() || joueurs.containsKey(joueur.getUniqueId()) || joueur.hasPermission(DISPENSE)) return;
+            Integer dite = versionsDites.get(joueur.getUniqueId());
+            boolean ancien = dite != null && dite != Protocole.VERSION;
+            String message = ancien
+                ? plugin.getConfig().getString("mod.message-ancien", "<red>Ton mod Vorace Client n'est pas à la bonne version pour ce serveur.</red><newline><gray>Relance l'installateur du serveur, puis reconnecte-toi.")
+                : plugin.getConfig().getString("mod.message-sans", "<red>Ce serveur se joue avec le mod Vorace Client.</red><newline><gray>Installe-le avec l'installateur du serveur, puis reconnecte-toi avec le profil qu'il a créé.");
+            plugin.getLogger().info("Mod client obligatoire : " + joueur.getName() + " renvoyé (" + (ancien ? "protocole " + dite + ", ici " + Protocole.VERSION : "pas de mod") + ").");
+            joueur.kick(fr.vorace.Messages.mini(message));
+        }, delaiRefus);
     }
 
     public void arreter() {
@@ -156,6 +244,7 @@ public final class ModClient implements PluginMessageListener, Listener {
             int version = (Integer) b[0];
             String mod = (String) b[1];
             if (mod.length() > 32) mod = mod.substring(0, 32);
+            versionsDites.put(joueur.getUniqueId(), version);
             joueurs.remove(joueur.getUniqueId());
             saluer(joueur, version, mod, 40);
         } catch (Exception ex) {
@@ -188,6 +277,7 @@ public final class ModClient implements PluginMessageListener, Listener {
 
     @EventHandler
     public void depart(PlayerQuitEvent e) {
+        versionsDites.remove(e.getPlayer().getUniqueId());
         joueurs.remove(e.getPlayer().getUniqueId());
     }
 

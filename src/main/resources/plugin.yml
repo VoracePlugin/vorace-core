@@ -24,6 +24,9 @@ permissions:
   vorace.admin:
     description: Toutes les commandes de Vorace
     default: op
+  vorace.mod.dispense:
+    description: Joue sans le mod client même quand il est obligatoire (mod.obligatoire)
+    default: false
   vorace.pack:
     description: Recevoir à nouveau le pack avec /vorace pack
     default: true
