@@ -18,6 +18,9 @@ final class Essai {
 
     private Essai() {}
 
+    /** Lacet du regard au premier tir (les tirs partent tous dans cette direction). */
+    private static final float[] regardTir = {0f};
+
     static void brancher(VoraceClient mod, int secondes) {
         int[] tics = {0, 0};   // tics en jeu, captures prises
         long[] depart = {System.nanoTime()};
@@ -73,6 +76,7 @@ final class Essai {
             // (0.6.0) sorts projetés : le joueur en lance par /vorace mod sort, regard un peu baissé (ils s'arrêtent sur le sol
             // à 7 ou 8 blocs) ; d'abord de dos, puis à la première personne ; trois ou quatre captures pendant chaque vol
             if (t >= 1340 && jeu.screen == null) {
+                if (t == 1340) regardTir[0] = jeu.player.getYRot();
                 if (t == 1340) {
                     jeu.options.setCameraType(CameraType.THIRD_PERSON_BACK);
                     jeu.player.setXRot(12f);
@@ -83,10 +87,20 @@ final class Essai {
                 }
                 int[][] tirs = {{1360, 0}, {1400, 1}, {1450, 0}, {1490, 1}, {1530, 0}};
                 for (int[] tir : tirs) {
+                    if (t == tir[0] - 2) {
+                        // regard de tir : toujours le même
+                        jeu.player.setYRot(regardTir[0]);
+                        jeu.player.setXRot(12f);
+                    }
                     if (t == tir[0]) {
                         String style = tir[1] == 0 ? "foudre" : "faisceau";
                         jeu.player.connection.sendCommand("vorace mod sort " + style);
                         JOURNAL.info("ESSAI SORT t={} {} {}", t, style, mod.sorts());
+                    }
+                    if (t == tir[0] + 1) {
+                        // le sort est parti dans l'axe de la caméra : le joueur se tourne pour le voir de côté
+                        jeu.player.setYRot(regardTir[0] + 62f);
+                        jeu.player.setXRot(18f);
                     }
                     int apres = t - tir[0];
                     if (tir[0] < 1530 && (apres == 2 || apres == 4 || apres == 6 || apres == 10)) {
