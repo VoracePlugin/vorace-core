@@ -20,6 +20,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import org.joml.Quaternionf;
@@ -56,7 +58,12 @@ public final class VoraceClient implements ClientModInitializer {
         }
     }
 
+    /** Le mod en marche (pour les mixins). */
+    private static VoraceClient ici;
+
     private final Lecteur lecteur = new Lecteur();
+    /** Coups partis au clic (voir {@link #brasLeve}) : permis par le joueur (/voracemod prediction). */
+    private boolean prediction = true;
     private String version = "?";
     /** Version du plugin du serveur (null : il n'a pas répondu, ou ce n'est pas un serveur Vorace). */
     private String serveur;
@@ -70,13 +77,46 @@ public final class VoraceClient implements ClientModInitializer {
     String etat() {
         return "serveur=" + (serveur == null ? "aucun" : serveur) + " modeles=" + lecteur.modeles() + " pilotes=" + lecteur.pilotes()
             + " animations=" + lecteur.animations() + " affichages=" + posees + " poses=" + poseesEnTout + " images=" + images
-            + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non");
+            + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions();
+    }
+
+    /** Coups partis au clic depuis la connexion. */
+    String predictions() {
+        int[] n = lecteur.predictions();
+        return "predits=" + n[0] + " confirmes=" + n[1] + " abandonnes=" + n[2] + " corriges=" + n[3]
+            + " avance=" + Math.round(lecteur.derniereAvance() * 1000) + "ms annonce=" + (lecteur.annonce() ? "oui" : "non");
+    }
+
+    /**
+     * Le bras du joueur se lève (le jeu prévient le serveur au même instant). Si le serveur a annoncé le coup que ce clic
+     * donnera, son animation part ici tout de suite.
+     */
+    public static void brasLeve(InteractionHand main) {
+        VoraceClient m = ici;
+        if (m == null || !m.actif || !m.prediction || m.serveur == null || main != InteractionHand.MAIN_HAND) return;
+        Minecraft jeu = Minecraft.getInstance();
+        if (jeu.player == null) return;
+        try {
+            // comme le serveur : un bloc à moins de 5 blocs dans le viseur, sans créature devant, c'est miner ou poser
+            boolean creature = jeu.hitResult != null && jeu.hitResult.getType() == HitResult.Type.ENTITY;
+            boolean bloc = !creature && jeu.player.pick(5.0, 1f, false).getType() == HitResult.Type.BLOCK;
+            m.lecteur.clic(System.nanoTime(), bloc);
+        } catch (RuntimeException e) {
+            if (m.erreurs++ < 5) JOURNAL.warn("Coup au clic impossible", e);
+        }
+    }
+
+    /** Vrai tant que la main et le corps du jeu doivent rester cachés chez le joueur (coup parti au clic). */
+    public static boolean cacheJoueur() {
+        VoraceClient m = ici;
+        return m != null && m.actif && m.lecteur.cacheJoueur(System.nanoTime());
     }
 
     @Override
     public void onInitializeClient() {
         version = FabricLoader.getInstance().getModContainer("vorace_client")
             .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("?");
+        ici = this;
         PayloadTypeRegistry.playS2C().register(Message.TYPE, Message.CODEC);
         PayloadTypeRegistry.playC2S().register(Message.TYPE, Message.CODEC);
 
@@ -104,9 +144,16 @@ public final class VoraceClient implements ClientModInitializer {
                     c.getSource().sendFeedback(Component.literal("Vorace Client " + version + " : "
                         + (serveur == null ? "ce serveur n'a pas répondu (pas de Vorace, ou une autre version)." : "serveur Vorace " + serveur + ", ")
                         + (serveur == null ? "" : lecteur.modeles() + " modèle(s) connus, " + lecteur.pilotes() + " piloté(s) (" + posees
-                        + " morceaux), " + lecteur.animations() + " animation(s) reçues, pilotage " + (actif ? "en marche" : "coupé") + ".")));
+                        + " morceaux), " + lecteur.animations() + " animation(s) reçues, pilotage " + (actif ? "en marche" : "coupé")
+                        + ", coups au clic " + (prediction ? "en marche" : "coupés") + " (" + predictions() + ").")));
                     return 1;
                 })
+                .then(ClientCommandManager.literal("prediction").executes(c -> {
+                    prediction = !prediction;
+                    c.getSource().sendFeedback(Component.literal("Vorace Client : coups au clic "
+                        + (prediction ? "remis (le geste part dès le clic)" : "coupés (le geste part à la réponse du serveur)") + "."));
+                    return 1;
+                }))
                 .then(ClientCommandManager.literal("bascule").executes(c -> {
                     actif = !actif;
                     c.getSource().sendFeedback(Component.literal("Vorace Client : pilotage " + (actif ? "remis" : "coupé (poses du serveur)") + "."));

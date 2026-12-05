@@ -11,6 +11,9 @@ TACHE=${VORACE_TACHE:-runClient}
 RACINE=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$RACINE/essai-client/plugins" && cd "$RACINE/essai-client"
 cp "$JAR" plugins/
+# coups normaux sur le pantin : c'est sur eux que l'essai vérifie les coups partis au clic (annonce, prédiction, confirmation)
+mkdir -p plugins/Vorace
+printf 'pantin:\n  coups-temporaires: true\n' > plugins/Vorace/config.yml
 URL=$(curl -fsSL "https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["downloads"]["server:default"]["url"])')
 echo "Paper : $URL"
 curl -fsSL -o paper.jar "$URL"
@@ -72,13 +75,17 @@ PY
   cmd "vorace modele poser golem_rubis"
   sleep 1
   cmd "vorace modele anim marche boucle"
-  for k in $(seq 1 30); do
+  for k in $(seq 1 16); do
     # « croix » (bras en croix) et « salut » : des poses qu'on reconnaît sur une capture
     if [ $((k % 2)) -eq 0 ]; then cmd "vorace pantin jouer Essai croix"; else cmd "vorace pantin jouer Essai salut"; fi
     sleep 1.5
     [ $((k % 4)) -eq 0 ] && cmd "vorace mod"
     [ $((k % 5)) -eq 0 ] && cmd "vorace modele anim attaque"
   done
+  # ensuite le jeu d'essai lève le bras tout seul (coups au clic) : d'abord au poing, puis à l'épée
+  sleep 16
+  cmd "give Essai iron_sword"
+  for k in $(seq 1 6); do sleep 4; cmd "vorace mod"; done
 ) &
 SCENARIO=$!
 
@@ -100,7 +107,7 @@ for _ in $(seq 1 60); do kill -0 $SERVEUR 2>/dev/null || break; sleep 1; done
 kill $SERVEUR 2>/dev/null
 
 echo "===== Jeu (code $CODE) : lignes du mod"
-grep -a -E "Vorace Client|ESSAI|Exception|Mixin|ERROR|FATAL|crash" jeu.txt | head -150
+grep -a -E "Vorace Client|ESSAI|Exception|Mixin|ERROR|FATAL|crash" jeu.txt | head -260
 echo "===== Fin du journal du jeu"; tail -25 jeu.txt
 echo "===== Serveur (Vorace)"
 grep -a -iE 'mod client|Essai|exception|at fr\.' journal.txt | head -60
@@ -112,4 +119,12 @@ grep -aq "ESSAI FIN" jeu.txt || { echo "ECHEC : le jeu n'est pas allé au bout d
 grep -aq "Mod client : Essai" journal.txt || { echo "ECHEC : le serveur n'a pas reconnu le mod"; exit 1; }
 POSES=$(grep -a "ESSAI FIN" jeu.txt | grep -o 'poses=[0-9]*' | cut -d= -f2)
 [ "${POSES:-0}" -gt 100 ] || { echo "ECHEC : le mod n'a posé aucun morceau (poses=${POSES:-0})"; exit 1; }
-echo "ESSAI REUSSI : $POSES poses de morceaux calculées par le mod"
+# coups au clic : le mod en a fait partir, et le serveur a joué la même animation à chaque fois (ou presque)
+FIN=$(grep -a "ESSAI FIN" jeu.txt | tail -1)
+PREDITS=$(echo "$FIN" | grep -o 'predits=[0-9]*' | cut -d= -f2)
+CONFIRMES=$(echo "$FIN" | grep -o 'confirmes=[0-9]*' | cut -d= -f2)
+CORRIGES=$(echo "$FIN" | grep -o 'corriges=[0-9]*' | cut -d= -f2)
+echo "Coups au clic : $PREDITS partis, $CONFIRMES confirmés par le serveur, $CORRIGES corrigés"
+[ "${PREDITS:-0}" -ge 10 ] || { echo "ECHEC : presque aucun coup n'est parti au clic (predits=${PREDITS:-0})"; exit 1; }
+[ "${CONFIRMES:-0}" -ge $((PREDITS * 8 / 10)) ] || { echo "ECHEC : le serveur n'a confirmé que $CONFIRMES coups sur $PREDITS"; exit 1; }
+echo "ESSAI REUSSI : $POSES poses de morceaux calculées par le mod, $CONFIRMES coups partis au clic et confirmés"

@@ -65,6 +65,36 @@ public final class Lecteur {
      */
     public void exact(boolean oui) { exact = oui; }
 
+    /** Sans réponse du serveur au bout de ce temps (ns), un coup prédit s'efface. */
+    static final long PREDICTION_NS = 700_000_000L;
+    /** Avance maximale gardée sur le serveur après la confirmation d'un coup prédit (secondes). */
+    static final double AVANCE_PREDITE = 0.6;
+    /** Après la réponse du serveur, la main et le corps du jeu restent cachés ce temps (ns) : le temps qu'il les cache lui-même. */
+    static final long CACHE_APRES_NS = 400_000_000L;
+
+    /** Coups annoncés par le serveur ({@link Protocole#PREVU}), en temps d'ici. */
+    private static final class Annonce {
+        int instance, drapeaux;
+        long memoireNs;
+        /** {animation, début (ns), fin (ns, Long.MAX_VALUE : sans limite)} */
+        final List<long[]> coups = new ArrayList<>();
+    }
+
+    /** Un coup parti ici au clic, avant la réponse du serveur. */
+    private static final class Prediction {
+        int instance, anim;
+        long departNs;
+        /** Le serveur a dit qu'il joue cette animation ({@link Protocole#DEPART}) : elle sera dans sa prochaine image. */
+        boolean suivie;
+    }
+
+    private Annonce annonce;
+    private Prediction prediction;
+    /** Fin (ns) du temps pendant lequel la main et le corps du jeu restent cachés chez le joueur. */
+    private long cacheJusquA = Long.MIN_VALUE / 2;
+    private int predites, confirmees, abandonnees, corrigees;
+    private double derniereAvance;
+
     private static final class Couche {
         int anim;
         boolean partielle;
@@ -73,6 +103,8 @@ public final class Lecteur {
         float vitesse;
         long recuNs;
         float poids, poidsCible;
+        /** Avance (secondes) gardée sur le temps du serveur : animation partie ici au clic, avant sa réponse. */
+        double avance;
     }
 
     private static final class Instance {
@@ -86,6 +118,10 @@ public final class Lecteur {
         boolean aRegard;
         /** Fin d'un arrêt sur l'impact (ns) : jusque-là le temps des animations n'avance pas. */
         long finGelNs = Long.MIN_VALUE / 2;
+        /** En veille : entités cachées par le serveur, plus d'images ; seul un coup prédit le pilote. */
+        boolean veille;
+        /** Pilotée à la dernière image dessinée. */
+        boolean pilotee;
     }
 
     /** Oublie tout (déconnexion). */
@@ -93,7 +129,50 @@ public final class Lecteur {
         squelettes.clear();
         animations.clear();
         instances.clear();
+        annonce = null;
+        prediction = null;
+        cacheJusquA = Long.MIN_VALUE / 2;
     }
+
+    // ------------------------------------------------------------------ coups prédits
+
+    /**
+     * Le joueur clique (attaque). Si le serveur a annoncé le coup que ce clic donnera, son animation part ici tout de suite.
+     * @param surBloc le clic vise un bloc (il mine)
+     * @return vrai si un coup est parti (ou partira : clic retenu juste avant le début de sa fenêtre)
+     */
+    public boolean clic(long ns, boolean surBloc) {
+        Annonce a = annonce;
+        if (a == null || (surBloc && (a.drapeaux & Protocole.PAS_SUR_BLOC) != 0)) return false;
+        Instance i = instances.get(a.instance);
+        if (i == null || i.pantin == null || !squelettes.containsKey(i.pantin.modele()) || i.liaisons.isEmpty()) return false;
+        for (long[] c : a.coups) {
+            if (ns < c[1] - a.memoireNs || ns > c[2] || !animations.containsKey((int) c[0])) continue;
+            Prediction p = new Prediction();
+            p.instance = a.instance;
+            p.anim = (int) c[0];
+            p.departNs = Math.max(ns, c[1]);
+            prediction = p;
+            annonce = null;   // une annonce sert pour un seul clic : le serveur annonce la suite après chaque coup
+            predites++;
+            cacheJusquA = p.departNs + PREDICTION_NS;
+            return true;
+        }
+        return false;
+    }
+
+    /** Vrai tant que la main et le corps du jeu doivent rester cachés chez le joueur (coup prédit en cours). */
+    public boolean cacheJoueur(long ns) {
+        Prediction p = prediction;
+        return (p == null || ns >= p.departNs) && ns < cacheJusquA;
+    }
+
+    /** Coups prédits : {partis, confirmés par le serveur, abandonnés (le serveur n'a rien joué), corrigés (il a joué autre chose)}. */
+    public int[] predictions() { return new int[]{predites, confirmees, abandonnees, corrigees}; }
+    /** Avance (secondes) gagnée sur le serveur au dernier coup confirmé. */
+    public double derniereAvance() { return derniereAvance; }
+    /** Vrai si le serveur a annoncé un coup pour le prochain clic. */
+    public boolean annonce() { return annonce != null; }
 
     public int modeles() { return instances.size(); }
     public int animations() { return animations.size(); }
@@ -142,7 +221,49 @@ public final class Lecteur {
                     if (i != null) image(i, im, maintenantNs);
                 }
             }
-            case Protocole.FIN -> instances.remove(Protocole.lireFin(message));
+            case Protocole.FIN -> {
+                int id = Protocole.lireFin(message);
+                instances.remove(id);
+                if (prediction != null && prediction.instance == id) prediction = null;
+            }
+            case Protocole.VEILLE -> {
+                int[] v = Protocole.lireVeille(message);
+                Instance i = instances.get(v[0]);
+                if (i != null) {
+                    i.veille = true;
+                    i.siege = Float.intBitsToFloat(v[1]);
+                    i.couches = new ArrayList<>();
+                    i.premiere = true;
+                }
+            }
+            case Protocole.DEPART -> {
+                int[] d = Protocole.lireDepart(message);
+                Prediction p = prediction;
+                if (p != null && p.instance == d[0]) {
+                    if (p.anim == d[1]) p.suivie = true;
+                    else {
+                        // le serveur joue autre chose que le coup parti ici : on le suit
+                        prediction = null;
+                        corrigees++;
+                        cacheJusquA = maintenantNs + CACHE_APRES_NS;
+                    }
+                }
+            }
+            case Protocole.PREVU -> {
+                Protocole.Prevu p = Protocole.lirePrevu(message);
+                if (p.coups().isEmpty()) annonce = null;
+                else {
+                    Annonce a = new Annonce();
+                    a.instance = p.instance();
+                    a.drapeaux = p.drapeaux();
+                    a.memoireNs = p.memoireMs() * 1_000_000L;
+                    for (Protocole.Coup c : p.coups()) {
+                        a.coups.add(new long[]{c.anim(), maintenantNs + c.debutMs() * 1_000_000L,
+                            c.finMs() < 0 ? Long.MAX_VALUE : maintenantNs + c.finMs() * 1_000_000L});
+                    }
+                    annonce = a;
+                }
+            }
             case Protocole.GEL -> {
                 int[] g = Protocole.lireGel(message);
                 Instance i = instances.get(g[0]);
@@ -154,6 +275,13 @@ public final class Lecteur {
 
     private void image(Instance i, Image im, long ns) {
         boolean reprise = i.premiere || ns - i.derniereImageNs > PERIME_NS;
+        i.veille = false;
+        // le serveur joue-t-il le coup parti ici au clic ? Alors son animation continue d'ici, avec son avance
+        Prediction pr = prediction != null && prediction.suivie && instances.get(prediction.instance) == i ? prediction : null;
+        CoucheImage confirmee = null;
+        if (pr != null) {
+            for (CoucheImage c : im.couches()) if (c.anim() == pr.anim && !c.partielle()) { confirmee = c; break; }
+        }
         List<Couche> nouvelles = new ArrayList<>(im.couches().size());
         for (int k = 0; k < im.couches().size(); k++) {
             CoucheImage c = im.couches().get(k);
@@ -165,18 +293,26 @@ public final class Lecteur {
                 }
             }
             Couche n = avant != null ? avant : new Couche();
-            if (avant == null) {
+            if (c == confirmee) {
+                double ici = Math.max(0, (ns - pr.departNs) / 1e9);
+                n.anim = c.anim();
+                n.partielle = false;
+                n.avance = exact ? 0 : Math.max(0, Math.min(AVANCE_PREDITE, ici - c.temps()));
+                n.temps = c.temps() + n.avance;
+                n.poids = 1f;
+                derniereAvance = n.avance;
+            } else if (avant == null) {
                 n.anim = c.anim();
                 n.partielle = c.partielle();
                 n.temps = c.temps();
                 n.poids = c.poids();
             } else {
                 double prevu = temps(i, n, ns);
-                double ecart = c.temps() - prevu;
+                double ecart = c.temps() + n.avance - prevu;
                 Animation a = animations.get(n.anim);
                 // animation en boucle : le serveur a pu repartir au début pendant que le temps d'ici dépasse la fin (ou l'inverse)
                 if (a != null && a.duree() > 0 && Math.abs(ecart) > a.duree() / 2) ecart -= Math.rint(ecart / a.duree()) * a.duree();
-                n.temps = exact || Math.abs(ecart) > ECART_SAUT ? c.temps() : prevu + ecart * 0.35;
+                n.temps = exact || Math.abs(ecart) > ECART_SAUT ? c.temps() + n.avance : prevu + ecart * 0.35;
             }
             n.recuNs = ns;
             n.vitesse = c.vitesse();
@@ -192,6 +328,23 @@ public final class Lecteur {
         i.siege = im.siege();
         i.aRegard = !Float.isNaN(im.regard());
         i.ecartCorpsCible = i.aRegard ? enDegres(im.yaw() - im.regard()) : 0f;
+        if (confirmee != null) {
+            // les autres couches (fin du coup d'avant...) repartent de zéro : à l'écran il n'y avait que le coup prédit
+            for (Couche c : nouvelles) if (c.anim != pr.anim || c.partielle) c.poids = 0f;
+            prediction = null;
+            confirmees++;
+            cacheJusquA = ns + CACHE_APRES_NS;
+            if (reprise && !exact) {
+                // sortie de veille : le corps était déjà tourné comme le regard, on ne saute que sur ce que la veille ignorait
+                i.yaw = i.yawCible;
+                i.ecartCorps = 0f;
+                i.teteYaw = 0f;
+                i.tetePitch = 0f;
+                i.leve = 0f;
+                i.inclinaison = 0f;
+                reprise = false;
+            }
+        }
         if (reprise || exact) {
             i.yaw = i.yawCible;
             i.teteYaw = i.teteYawCible;
@@ -201,7 +354,7 @@ public final class Lecteur {
             i.ecartCorps = i.ecartCorpsCible;
             for (Couche c : nouvelles) c.poids = c.poidsCible;
             i.finGelNs = Long.MIN_VALUE / 2;
-        }
+        } else if (confirmee != null) i.finGelNs = Long.MIN_VALUE / 2;
         i.premiere = false;
         i.derniereImageNs = ns;
     }
@@ -237,11 +390,34 @@ public final class Lecteur {
         Vector3f t = new Vector3f(), e = new Vector3f();
         Quaternionf g = new Quaternionf();
         int pilotees = 0;
+        Prediction pr = prediction;
+        if (pr != null && maintenantNs - pr.departNs > PREDICTION_NS) {
+            // le serveur n'a pas joué ce coup (clic refusé, annonce dépassée) : le geste s'efface
+            prediction = pr = null;
+            abandonnees++;
+            cacheJusquA = Long.MIN_VALUE / 2;
+        }
+        Instance predite = pr == null || maintenantNs < pr.departNs ? null : instances.get(pr.instance);
         for (Iterator<Instance> it = instances.values().iterator(); it.hasNext(); ) {
             Instance i = it.next();
-            if (i.pantin == null || i.premiere || maintenantNs - i.derniereImageNs > PERIME_NS) continue;
-            ModeleBB m = squelettes.get(i.pantin.modele());
-            if (m == null) continue;
+            ModeleBB m = i.pantin == null ? null : squelettes.get(i.pantin.modele());
+            if (i == predite && m != null && animations.get(pr.anim) != null) {
+                dessinerPrediction(i, m, pr, maintenantNs, monde, poseur, t, g, e);
+                i.pilotee = true;
+                pilotees++;
+                continue;
+            }
+            if (m == null || i.veille || i.premiere || maintenantNs - i.derniereImageNs > PERIME_NS) {
+                if (i.pilotee && i.veille) {
+                    // elle n'est plus pilotée et le serveur la tient cachée : on la cache ici aussi (il ne renverra rien)
+                    e.set(0f);
+                    g.identity();
+                    for (Liaison l : i.liaisons.values()) poseur.poser(l.entite(), t.set(0f), g, e, l.droite());
+                }
+                i.pilotee = false;
+                continue;
+            }
+            i.pilotee = true;
             // adoucissement vers les dernières valeurs reçues
             i.yaw += enDegres(i.yawCible - i.yaw) * k;
             i.teteYaw += (i.teteYawCible - i.teteYaw) * k;
@@ -281,6 +457,31 @@ public final class Lecteur {
             pilotees++;
         }
         piloteesDerniereImage = pilotees;
+    }
+
+    /** Le coup parti au clic : son animation seule, le corps tourné comme le regard du joueur à l'instant même. */
+    private void dessinerPrediction(Instance i, ModeleBB m, Prediction pr, long ns, Monde monde, Poseur poseur,
+                                    Vector3f t, Quaternionf g, Vector3f e) {
+        float yaw = i.yaw;
+        int base = i.pantin.entiteBase();
+        if (base >= 0) {
+            float regard = monde.regard(base);
+            if (!Float.isNaN(regard)) yaw = regard;
+        }
+        i.yaw = yaw;
+        float taille = i.pantin.taille();
+        List<Animateur.Couche> couches = List.of(new Animateur.Couche(animations.get(pr.anim), (ns - pr.departNs) / 1e9, 1f, false));
+        Pose[] poses = Animateur.posesCompletes(m, couches, yaw, taille, 0f, 0f, 0f);
+        float siege = i.siege;
+        if (siege != 0f && base >= 0) {
+            float h = monde.hauteur(base);
+            if (!Float.isNaN(h)) siege = h;
+        }
+        for (Liaison l : i.liaisons.values()) {
+            if (l.os() < 0 || l.os() >= poses.length || poses[l.os()] == null) continue;
+            Protocole.poser(l, poses[l.os()], Protocole.avant(l.drapeaux(), siege, i.pantin.recul(), yaw), t, g, e);
+            poseur.poser(l.entite(), t, g, e, l.droite());
+        }
     }
 
     /**

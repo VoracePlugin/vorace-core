@@ -13,10 +13,19 @@ les couches en cours (quelle animation, à quel instant, avec quel poids, où re
 calcul à chaque image de son écran, avec le même code que le serveur (`Animateur`). Le serveur garde toute la logique :
 le mod ne décide de rien, il dessine.
 
+## Coups partis au clic (0.2.0)
+
+Sans cela, un coup se voit après l'aller-retour vers le serveur (le ping, plus un tic). Le serveur annonce donc à l'avance
+au mod l'animation que donnera le prochain clic du joueur, et garde son pantin prêt (ses morceaux existent, cachés). Au
+clic, le mod joue l'animation tout de suite et cache la main du jeu ; quand la réponse du serveur arrive, il continue sans
+retour en arrière. Si le serveur joue autre chose, le mod le suit ; s'il ne joue rien, le geste s'efface. Les dégâts et les
+effets restent ceux du serveur.
+
 ## Dans le jeu
 
 - `/voracemod` : état du mod (serveur reconnu, modèles pilotés, animations reçues).
 - `/voracemod bascule` : coupe ou remet le pilotage, pour comparer avec et sans.
+- `/voracemod prediction` : coupe ou remet les coups partis au clic.
 
 ## Compiler
 

@@ -29,6 +29,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -773,6 +774,54 @@ public final class Pantins implements Listener {
         return s != null && (s.animations().containsKey(nom) || m.emprunter(s, nom) != null);
     }
 
+    /**
+     * (1.16.0) Prépare le pantin du joueur sur ce modèle, en veille, pour que son prochain geste parte sans délai : rend le
+     * pantin prêt (en veille ou déjà en train de jouer sur ce modèle), ou null (pantins coupés, autre pantin en cours).
+     */
+    Modeles.Instance pret(Player p, String modele) {
+        Modeles m = plugin.modeles();
+        if (m == null || !actif() || permanent(p) || p.isDead() || p.getGameMode() == org.bukkit.GameMode.SPECTATOR) return null;
+        Map<String, ItemStack> pretes = peaux.get(p.getUniqueId());
+        if (pretes == null) {
+            preparer(p);
+            pretes = peaux.getOrDefault(p.getUniqueId(), Map.of());
+        }
+        return m.preparerJoueur(p, modele == null || modele.isBlank() ? SQUELETTE : modele, new LinkedHashMap<>(pretes), tenue(p), null);
+    }
+
+    /**
+     * (1.16.0) Annonce au mod client du joueur les coups que son pantin jouera s'il clique : le mod les fait partir dès le
+     * clic, sans attendre le serveur. Voir {@link fr.vorace.api.VoraceAPI#annoncerCoups}.
+     */
+    public boolean annoncerCoups(Player p, String modele, List<Object[]> coups, int memoireMs, boolean pasSurBloc, boolean repeter) {
+        ModClient mc = plugin.modClient();
+        if (mc == null || !mc.predit(p)) return false;
+        Modeles.Instance i = coups.isEmpty() ? null : pret(p, modele);
+        return mc.annoncer(p, i, i == null ? List.of() : coups, memoireMs, pasSurBloc ? fr.vorace.mod.Protocole.PAS_SUR_BLOC : 0, repeter);
+    }
+
+    /** Coups normaux (pantin.coups-temporaires) : annonce au mod le coup que donnera le prochain clic du joueur. */
+    void annoncerCoupTemporaire(Player p) {
+        annoncerCoupTemporaire(p, false);
+    }
+
+    private void annoncerCoupTemporaire(Player p, boolean repeter) {
+        if (!coupsTemporairesActifs()) return;   // un autre plugin (combos) annonce lui-même ses coups
+        Modeles m = plugin.modeles();
+        boolean possible = m != null && !p.isHandRaised() && !p.isDead() && p.getGameMode() != org.bukkit.GameMode.SPECTATOR
+            && !p.getPersistentDataContainer().has(new org.bukkit.NamespacedKey(plugin, Modeles.CLE_CAMERA))
+            && !p.hasPotionEffect(org.bukkit.potion.PotionEffectType.INVISIBILITY)
+            && !(m.instance(p) != null && !coupsTemporaires.contains(p.getUniqueId()));
+        String voulu = null;
+        if (possible) {
+            String coup = coup(p.getInventory().getItemInMainHand());
+            for (String n : new String[]{coup, "geste_main"}) if (aCoup(n)) { voulu = n; break; }
+        }
+        List<Object[]> coups = new java.util.ArrayList<>();
+        if (voulu != null) coups.add(new Object[]{voulu, 0, -1});
+        annoncerCoups(p, SQUELETTE, coups, 0, !plugin.getConfig().getBoolean("pantin.coups-temporaires-blocs", false), repeter);
+    }
+
     /** Coup de bras sans pantin permanent : le pantin apparaît le temps du coup (voir {@link #coupsTemporairesActifs()}). */
     private void coupTemporaire(Player p, boolean gauche) {
         Modeles m = plugin.modeles();
@@ -791,7 +840,10 @@ public final class Pantins implements Listener {
             if (aCoup(n)) { voulu = n; break; }
         }
         if (voulu == null) return;
-        if (animer(p, SQUELETTE, voulu, false)) coupsTemporaires.add(p.getUniqueId());
+        if (animer(p, SQUELETTE, voulu, false)) {
+            coupsTemporaires.add(p.getUniqueId());
+            annoncerCoupTemporaire(p, true);   // le mod a consommé l'annonce d'avant : voici le coup suivant
+        }
     }
 
     /** Armure ou objets tenus changés : le pantin permanent se rhabille au tic suivant. */

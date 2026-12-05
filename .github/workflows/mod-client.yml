@@ -108,7 +108,7 @@ jobs:
       - name: Essai dans le jeu
         env:
           VORACE_TACHE: ${{ matrix.tache }}
-        run: outils/essai-client.sh build/libs/Vorace-*.jar "$JAVA_HOME_21_X64/bin/java" 50
+        run: outils/essai-client.sh build/libs/Vorace-*.jar "$JAVA_HOME_21_X64/bin/java" 67
       - name: Garder les captures
         if: always()
         uses: actions/upload-artifact@v4

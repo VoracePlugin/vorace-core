@@ -38,9 +38,27 @@ final class Essai {
                 JOURNAL.info("ESSAI t={} ecran={} {}", t, jeu.screen == null ? "aucun" : jeu.screen.getClass().getSimpleName(), mod.etat());
             }
             // une capture toutes les 2,5 s à partir de la 8e seconde (le pack de ressources est alors chargé)
-            if (t >= 160 && t % 50 == 10 && jeu.screen == null) {
+            if (t >= 160 && t < 760 && t % 50 == 10 && jeu.screen == null) {
                 String nom = String.format("vorace_%02d.png", tics[1]++);
                 Screenshot.grab(jeu.gameDirectory, nom, jeu.getMainRenderTarget(), message -> JOURNAL.info("ESSAI CAPTURE {}", nom));
+            }
+            // coups au clic : à partir de la 38e seconde (le serveur d'essai ne joue alors plus rien sur le pantin), le bras se
+            // lève toutes les 1,5 s, comme un clic du joueur ; d'abord à la première personne, puis de dos
+            if (t >= 760 && jeu.screen == null) {
+                if (t == 760) jeu.options.setCameraType(CameraType.FIRST_PERSON);
+                if (t == 1020) jeu.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                if (t % 30 == 0) {
+                    String avant = mod.predictions();
+                    jeu.player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+                    JOURNAL.info("ESSAI CLIC t={} cache={} avant[{}] apres[{}]", t, VoraceClient.cacheJoueur(), avant, mod.predictions());
+                }
+                // deux captures par coup : 2 tics après le clic (le geste est déjà parti) et 6 tics après
+                boolean capture = (t >= 780 && t < 880) || (t >= 960 && t < 1010) || (t >= 1050 && t < 1150);
+                if (capture && (t % 30 == 2 || t % 30 == 6)) {
+                    String nom = String.format("vorace_clic_%03d_%s.png", t, t % 30 == 2 ? "a" : "b");
+                    Screenshot.grab(jeu.gameDirectory, nom, jeu.getMainRenderTarget(), message -> JOURNAL.info("ESSAI CAPTURE {} cache={} {}", nom,
+                        VoraceClient.cacheJoueur(), mod.etat()));
+                }
             }
             if (t == secondes * 20) {
                 JOURNAL.info("ESSAI FIN {}", mod.etat());

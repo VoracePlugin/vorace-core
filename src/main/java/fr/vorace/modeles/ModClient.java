@@ -36,7 +36,7 @@ public final class ModClient implements PluginMessageListener, Listener {
     static int prochainId() { return IDS.getAndIncrement(); }
 
     private final Vorace plugin;
-    private boolean actif = true, tous = true;
+    private boolean actif = true, tous = true, prediction = true;
     private double portee2 = 96 * 96;
 
     /** Ce qu'un joueur qui a le mod a déjà reçu. */
@@ -48,6 +48,9 @@ public final class ModClient implements PluginMessageListener, Listener {
         final Map<Integer, int[]> instances = new HashMap<>();
         final List<Protocole.Image> lot = new ArrayList<>();
         long messages, octets;
+        /** Dernière annonce de coups envoyée (pour ne pas la répéter), et son heure. */
+        String annonce = "";
+        long annonceTic;
 
         Etat(Player joueur, String version) {
             this.joueur = joueur;
@@ -72,13 +75,28 @@ public final class ModClient implements PluginMessageListener, Listener {
         lireReglages();
         Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, Protocole.CANAL);
         Bukkit.getMessenger().registerIncomingPluginChannel(plugin, Protocole.CANAL, this);
+        // coups normaux de Vorace (pantin.coups-temporaires) : le prochain coup de chaque joueur qui a le mod est annoncé
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            if (!ecoute() || plugin.pantins() == null) return;
+            for (Etat e : new ArrayList<>(joueurs.values())) {
+                try {
+                    if (e.joueur.isOnline()) plugin.pantins().annoncerCoupTemporaire(e.joueur);
+                } catch (Throwable t) {
+                    if (!erreurAnnonce) plugin.getLogger().log(java.util.logging.Level.WARNING, "Annonce des coups au mod impossible", t);
+                    erreurAnnonce = true;
+                }
+            }
+        }, 20L, 5L);
     }
+
+    private boolean erreurAnnonce;
 
     public void lireReglages() {
         actif = plugin.getConfig().getBoolean("mod.actif", true);
         tous = !"pantins".equalsIgnoreCase(plugin.getConfig().getString("mod.modeles", "tous"));
         double portee = Math.max(16, Math.min(256, plugin.getConfig().getDouble("mod.portee", 96)));
         portee2 = portee * portee;
+        prediction = plugin.getConfig().getBoolean("mod.prediction", true);
         if (!actif) joueurs.clear();
     }
 
@@ -96,6 +114,11 @@ public final class ModClient implements PluginMessageListener, Listener {
     /** Ce joueur a-t-il le mod (même version du protocole) ? */
     public boolean aLeMod(Player p) {
         return p != null && joueurs.containsKey(p.getUniqueId());
+    }
+
+    /** Ce joueur a le mod et la prédiction des coups est permise : son pantin reste prêt entre deux animations. */
+    public boolean predit(Player p) {
+        return actif && prediction && aLeMod(p);
     }
 
     /** Pour /vorace mod : « nom (version du mod, messages, octets) » de chaque joueur qui a le mod. */
@@ -256,6 +279,57 @@ public final class ModClient implements PluginMessageListener, Listener {
         Integer id = idsAnimations.get(a);
         if (id == null) idsAnimations.put(a, id = suivant.getAndIncrement());
         return id;
+    }
+
+    /** Pantin en veille : son joueur reçoit ses entités et leurs places (les autres ne le voient pas : il est caché). */
+    void veille(Modeles.Instance i) {
+        if (ecoute()) {
+            // ceux qui le voyaient jouer arrêtent de le piloter tout de suite
+            byte[] m = Protocole.veille(i.idMod, i.siegeMod);
+            Etat sien = i.proprietaire == null ? null : joueurs.get(i.proprietaire);
+            if (sien != null && sien.joueur.isOnline()) connaitre(sien, i);
+            for (Etat e : joueurs.values()) if (e.instances.containsKey(i.idMod)) envoyer(e, m);
+        }
+        i.liaisonsChangees.clear();
+    }
+
+    /**
+     * Annonce au mod du joueur les coups que son pantin jouera s'il clique ({@link Protocole#PREVU}) : le mod les fait partir
+     * dès le clic. Le pantin doit être prêt (en veille ou en train de jouer).
+     *
+     * @param coups     {nom de l'animation, début en ms, fin en ms (négatif : sans limite)} ; vide : plus rien de prévu
+     * @param repeter   faux : une annonce identique à la précédente n'est pas renvoyée (annonces sans horaire)
+     * @return faux si le joueur n'a pas le mod ou si aucune animation n'est connue du pantin
+     */
+    boolean annoncer(Player p, Modeles.Instance i, List<Object[]> coups, int memoireMs, int drapeaux, boolean repeter) {
+        Etat e = joueurs.get(p.getUniqueId());
+        if (e == null || !predit(p)) return false;
+        List<Protocole.Coup> l = new ArrayList<>();
+        if (i != null) {
+            for (Object[] c : coups) {
+                Animation a = i.trouver((String) c[0]);
+                if (a == null) continue;
+                int id = idAnimation(a);
+                if (e.animations.add(id)) envoyer(e, animationsEcrites.computeIfAbsent(id, k -> Protocole.animation(id, a)));
+                l.add(new Protocole.Coup(id, (Integer) c[1], (Integer) c[2]));
+            }
+        }
+        String cle = (i == null ? 0 : i.idMod) + "|" + l + "|" + memoireMs + "|" + drapeaux;
+        // la même annonce n'est renvoyée qu'après 2 s (le mod l'a peut-être consommée par un clic que le serveur n'a pas suivi)
+        if (!repeter && cle.equals(e.annonce) && ticImages - e.annonceTic < 40) return !l.isEmpty();
+        e.annonce = cle;
+        e.annonceTic = ticImages;
+        if (i != null && !i.liaisonsMod.isEmpty()) connaitre(e, i);
+        envoyer(e, Protocole.prevu(new Protocole.Prevu(i == null ? 0 : i.idMod, l, Math.max(0, Math.min(60000, memoireMs)), drapeaux)));
+        return !l.isEmpty();
+    }
+
+    /** Une animation part sur le pantin d'un joueur : son mod l'apprend tout de suite ({@link Protocole#DEPART}). */
+    void depart(Modeles.Instance i, Animation a) {
+        if (!ecoute() || !prediction || i.idMod == 0) return;
+        Etat e = joueurs.get(i.proprietaire);
+        if (e == null || !e.joueur.isOnline() || !e.instances.containsKey(i.idMod)) return;
+        envoyer(e, Protocole.depart(i.idMod, idAnimation(a)));
     }
 
     /** Arrêt sur l'impact d'un modèle : ses animations se figent chez le mod aussi. */

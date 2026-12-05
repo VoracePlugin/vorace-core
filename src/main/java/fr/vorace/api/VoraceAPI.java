@@ -259,6 +259,35 @@ public final class VoraceAPI {
         return plugin != null && plugin.paquets() != null;
     }
 
+    // ------------------------------------------------------------------ mod client (1.16.0)
+
+    /** Le jeu de ce joueur a-t-il le mod client de Vorace, avec la prédiction des coups permise (mod.prediction) ? */
+    public static boolean aLeMod(Player joueur) {
+        return plugin != null && plugin.modClient() != null && plugin.modClient().predit(joueur);
+    }
+
+    /**
+     * Annonce au mod client du joueur les animations que son pantin jouera s'il clique (attaque) : le mod fait alors partir
+     * le geste chez le joueur dès le clic, sans attendre la réponse du serveur, puis se recale quand le serveur joue la même
+     * animation ({@link #animerJoueur}). Si le serveur ne la joue pas, le geste prédit s'efface au bout de 0,7 s.
+     * Le pantin du joueur est gardé prêt (en veille) sur ce modèle. À rappeler à chaque fois que la suite change (après
+     * chaque coup, changement d'arme, de mode) ; une annonce sert pour un seul clic.
+     *
+     * @param coups     chaque coup : {nom de l'animation (String), début (Integer, ms à partir de maintenant), fin (Integer,
+     *                  ms à partir de maintenant ; négatif : sans limite)} ; le premier dont la fenêtre contient le clic part
+     * @param memoireMs un clic donné jusqu'à tant de ms avant le début d'un coup est retenu : le coup part à son début
+     * @param pasSurBloc vrai : un clic sur un bloc (miner) ne lance rien
+     * @return faux si le joueur n'a pas le mod, ou si son pantin n'a aucune de ces animations
+     */
+    public static boolean annoncerCoups(Player joueur, String modele, java.util.List<Object[]> coups, int memoireMs, boolean pasSurBloc) {
+        return plugin != null && plugin.pantins() != null && plugin.pantins().annoncerCoups(joueur, modele, coups, memoireMs, pasSurBloc, true);
+    }
+
+    /** Plus aucun coup prévu pour ce joueur : son mod ne prédit plus rien jusqu'à la prochaine annonce. */
+    public static void annulerCoups(Player joueur) {
+        if (plugin != null && plugin.pantins() != null) plugin.pantins().annoncerCoups(joueur, null, java.util.List.of(), 0, false, false);
+    }
+
     // ------------------------------------------------------------------ pantins et réactions (1.4.0)
 
     /**

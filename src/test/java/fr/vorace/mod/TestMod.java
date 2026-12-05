@@ -79,6 +79,125 @@ public final class TestMod {
         return max;
     }
 
+    /** Écart max entre ce que le lecteur pose à l'instant ns et les transformations attendues ; 99 s'il en manque. */
+    static double ecartA(Lecteur l, long ns, Lecteur.Monde monde, Map<Integer, Transfo> attendu) {
+        Map<Integer, Transfo> vu = new HashMap<>();
+        l.dessiner(ns, monde, (e, tt, g, ee, d) -> vu.put(e, new Transfo(new Vector3f(tt), new Quaternionf(g), new Vector3f(ee), new Quaternionf(d))));
+        double pire = 0;
+        for (Map.Entry<Integer, Transfo> e : attendu.entrySet()) {
+            Transfo v = vu.get(e.getKey());
+            pire = Math.max(pire, v == null ? 99 : ecart(e.getValue(), v.t(), v.g(), v.e(), v.d()));
+        }
+        return pire;
+    }
+
+    /** Coups prédits : le geste part au clic, garde son avance quand le serveur confirme, s'efface ou se corrige sinon. */
+    static void predictions(ModeleBB m, Animation essai, Animation salut) throws Exception {
+        final long ms = 1_000_000L;
+        float yaw = 40f;
+        Lecteur.Monde monde = new Lecteur.Monde() {
+            public float regard(int entite) { return 40f; }
+            public float hauteur(int entite) { return SIEGE; }
+        };
+        java.util.function.BiFunction<Animation, Double, Map<Integer, Transfo>> pose = (a, t) ->
+            serveur(m, Animateur.posesCompletes(m, List.of(new Animateur.Couche(a, t, 1f, false)), yaw, 1f, 0f, 0f, 0f), yaw);
+        Lecteur l = new Lecteur();
+        l.recevoir(Protocole.squelette(1, m), 0);
+        l.recevoir(Protocole.animation(10, essai), 0);
+        l.recevoir(Protocole.animation(11, salut), 0);
+        Pose[] repos = Animateur.posesCompletes(m, List.of(), yaw, 1f, 0f, 0f, 0f);
+        Map<Integer, Transfo> tr = serveur(m, repos, yaw);
+        long t0 = 5_000 * ms;
+        l.recevoir(Protocole.pantin(new Protocole.Pantin(7, 1, 99, 1f, RECUL, true, tr.keySet().stream().mapToInt(Integer::intValue).toArray())), t0);
+        l.recevoir(Protocole.liaisons(7, liaisons(repos, tr, yaw)), t0);
+        l.recevoir(Protocole.veille(7, SIEGE), t0);
+        int[] poses = {0};
+        l.dessiner(t0, monde, (e, tt, g, ee, d) -> poses[0]++);
+        verifier(poses[0] == 0 && l.pilotes() == 0, "veille : le pantin en veille n'est pas piloté");
+
+        // annonce, clic sur un bloc (rien), clic dans le vide (le geste part)
+        Protocole.Prevu relu = Protocole.lirePrevu(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 0, -1), new Protocole.Coup(11, 30, 900)), 120, 1)));
+        verifier(relu.instance() == 7 && relu.coups().size() == 2 && relu.coups().get(1).equals(new Protocole.Coup(11, 30, 900)) && relu.memoireMs() == 120
+            && relu.drapeaux() == 1, "coups prévus : le message se relit");
+        l.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 0, -1)), 0, Protocole.PAS_SUR_BLOC)), t0);
+        verifier(!l.clic(t0 + 100 * ms, true) && !l.cacheJoueur(t0 + 100 * ms), "coup prédit : un clic sur un bloc ne lance rien");
+        verifier(l.clic(t0 + 100 * ms, false) && l.cacheJoueur(t0 + 100 * ms), "coup prédit : le clic lance le geste, la main du jeu est cachée");
+        verifier(!l.clic(t0 + 110 * ms, false), "coup prédit : une annonce sert pour un seul clic");
+        double e1 = ecartA(l, t0 + 130 * ms, monde, pose.apply(essai, 0.03));
+        verifier(e1 < 2e-4 && l.pilotes() == 1, "coup prédit : 30 ms après le clic, le pantin (en veille pour le serveur) joue l'animation à 0,03 s (écart " + e1 + ")");
+
+        // le serveur joue le coup 100 ms après le clic : le geste continue d'ici, sans retour en arrière
+        long t1 = t0 + 200 * ms;
+        l.recevoir(Protocole.depart(7, 10), t1);
+        l.recevoir(Protocole.images(List.of(new Protocole.Image(7, yaw, 0f, 0f, 0f, 0f, 40f, SIEGE, List.of(new Protocole.CoucheImage(10, 0f, 1f, 1f, false))))), t1);
+        double e2 = ecartA(l, t1 + 10 * ms, monde, pose.apply(essai, 0.11));
+        int[] n = l.predictions();
+        verifier(e2 < 2e-4 && n[0] == 1 && n[1] == 1 && Math.abs(l.derniereAvance() - 0.1) < 1e-6,
+            "coup confirmé : le geste continue à 0,11 s (le serveur en est à 0,01 s), avance gardée " + l.derniereAvance() + " s (écart " + e2 + ")");
+        l.recevoir(Protocole.images(List.of(new Protocole.Image(7, yaw, 0f, 0f, 0f, 0f, 40f, SIEGE, List.of(new Protocole.CoucheImage(10, 0.1f, 1f, 1f, false))))), t1 + 100 * ms);
+        double e3 = ecartA(l, t1 + 100 * ms, monde, pose.apply(essai, 0.2));
+        verifier(e3 < 2e-4, "coup confirmé : aux images suivantes l'avance reste (0,2 s ici pour 0,1 s au serveur, écart " + e3 + ")");
+        verifier(l.cacheJoueur(t1 + 300 * ms) && !l.cacheJoueur(t1 + 700 * ms), "coup confirmé : la main du jeu reste cachée 0,4 s, le temps que le serveur la cache");
+
+        // même animation encore en cours au clic suivant : seule l'image d'après le départ confirme
+        long t2 = t1 + 400 * ms;
+        l.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 0, -1)), 0, 0)), t2);
+        l.clic(t2, false);
+        l.recevoir(Protocole.images(List.of(new Protocole.Image(7, yaw, 0f, 0f, 0f, 0f, 40f, SIEGE, List.of(new Protocole.CoucheImage(10, 0.4f, 1f, 1f, false))))), t2 + 20 * ms);
+        double e4 = ecartA(l, t2 + 30 * ms, monde, pose.apply(essai, 0.03));
+        verifier(e4 < 2e-4 && l.predictions()[1] == 1, "coup enchaîné : l'image du coup d'avant ne confirme pas le nouveau (geste à 0,03 s, écart " + e4 + ")");
+        l.recevoir(Protocole.depart(7, 10), t2 + 80 * ms);
+        l.recevoir(Protocole.images(List.of(new Protocole.Image(7, yaw, 0f, 0f, 0f, 0f, 40f, SIEGE, List.of(new Protocole.CoucheImage(10, 0f, 1f, 1f, false))))), t2 + 80 * ms);
+        double e5 = ecartA(l, t2 + 90 * ms, monde, pose.apply(essai, 0.09));
+        verifier(e5 < 2e-4 && l.predictions()[1] == 2, "coup enchaîné : confirmé au départ donné par le serveur (geste à 0,09 s, écart " + e5 + ")");
+
+        // le serveur joue autre chose : on le suit
+        long t3 = t2 + 1000 * ms;
+        l.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 0, -1)), 0, 0)), t3);
+        l.clic(t3, false);
+        l.recevoir(Protocole.depart(7, 11), t3 + 100 * ms);
+        l.recevoir(Protocole.images(List.of(new Protocole.Image(7, yaw, 0f, 0f, 0f, 0f, 40f, SIEGE, List.of(new Protocole.CoucheImage(11, 0f, 1f, 1f, false))))), t3 + 100 * ms);
+        l.exact(true);
+        double e6 = ecartA(l, t3 + 100 * ms, monde, pose.apply(salut, 0.0));
+        l.exact(false);
+        verifier(e6 < 2e-4 && l.predictions()[3] == 1, "coup corrigé : le serveur joue une autre animation, le mod la suit (écart " + e6 + ")");
+
+        // le serveur ne joue rien : le geste s'efface et les entités sont cachées
+        long t4 = t3 + 2000 * ms;
+        l.recevoir(Protocole.veille(7, SIEGE), t4);
+        l.dessiner(t4, monde, (e, tt, g, ee, d) -> { });
+        l.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 0, -1)), 0, 0)), t4);
+        l.clic(t4 + 10 * ms, false);
+        l.dessiner(t4 + 300 * ms, monde, (e, tt, g, ee, d) -> { });
+        boolean encore = l.pilotes() == 1 && l.cacheJoueur(t4 + 300 * ms);
+        float[] echelle = {-1f};
+        int[] posees = {0};
+        l.dessiner(t4 + 800 * ms, monde, (e, tt, g, ee, d) -> { posees[0]++; echelle[0] = Math.max(echelle[0], ee.length()); });
+        verifier(encore && l.pilotes() == 0 && posees[0] == tr.size() && echelle[0] == 0f && l.predictions()[2] == 1 && !l.cacheJoueur(t4 + 800 * ms),
+            "coup abandonné : sans réponse du serveur en 0,7 s, le geste s'efface (" + posees[0] + " entités recachées, la main du jeu revient)");
+        posees[0] = 0;
+        l.dessiner(t4 + 820 * ms, monde, (e, tt, g, ee, d) -> posees[0]++);
+        verifier(posees[0] == 0, "coup abandonné : ensuite le pantin en veille n'est plus touché");
+
+        // fenêtres : trop tôt (rien), dans la mémoire (part au début de la fenêtre), puis coup suivant de la liste
+        long t5 = t4 + 3000 * ms;
+        l.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 200, 500), new Protocole.Coup(11, 500, -1)), 100, 0)), t5);
+        verifier(!l.clic(t5 + 50 * ms, false), "fenêtre : un clic trop tôt ne lance rien");
+        verifier(l.clic(t5 + 150 * ms, false) && !l.cacheJoueur(t5 + 160 * ms), "fenêtre : un clic retenu (mémoire) ne montre rien avant le début du coup");
+        l.dessiner(t5 + 180 * ms, monde, (e, tt, g, ee, d) -> { });
+        boolean pasEncore = l.pilotes() == 0;
+        double e7 = ecartA(l, t5 + 230 * ms, monde, pose.apply(essai, 0.03));
+        verifier(pasEncore && e7 < 2e-4 && l.cacheJoueur(t5 + 230 * ms), "fenêtre : le coup retenu part au début de sa fenêtre (écart " + e7 + ")");
+        l.recevoir(Protocole.fin(7), t5 + 300 * ms);
+        l.recevoir(Protocole.pantin(new Protocole.Pantin(7, 1, 99, 1f, RECUL, true, tr.keySet().stream().mapToInt(Integer::intValue).toArray())), t5 + 300 * ms);
+        l.recevoir(Protocole.liaisons(7, liaisons(repos, tr, yaw)), t5 + 300 * ms);
+        l.recevoir(Protocole.veille(7, SIEGE), t5 + 300 * ms);
+        l.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 200, 500), new Protocole.Coup(11, 500, -1)), 100, 0)), t5 + 2000 * ms);
+        l.clic(t5 + 2600 * ms, false);
+        double e8 = ecartA(l, t5 + 2650 * ms, monde, pose.apply(salut, 0.05));
+        verifier(e8 < 2e-4, "fenêtre : après la fin de la première, c'est le coup suivant de l'annonce qui part (écart " + e8 + ")");
+    }
+
     public static void main(String[] args) throws Exception {
         ModeleBB m = lire("joueur");
         Animation essai = m.animations().get("essai"), salut = m.animations().get("salut");
@@ -207,6 +326,8 @@ public final class TestMod {
         }, (e, tt, g, ee, d) -> q[0] = new Quaternionf(g));
         Pose[] attendu = Animateur.posesCompletes(m, List.of(), 140f, 1f, 0, 0, 0);
         verifier(q[0] != null && Math.abs(q[0].dot(attendu[os].rotation())) > 0.99999f, "pantin d'un joueur : corps à 140° (regard vu ici 130° + écart du serveur 10°)");
+
+        predictions(m, essai, salut);
 
         System.exit(echecs == 0 ? 0 : 1);
     }

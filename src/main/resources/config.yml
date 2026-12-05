@@ -88,6 +88,10 @@ mod:
   modeles: tous
   # un joueur qui a le mod reçoit les images des modèles à moins de tant de blocs
   portee: 96
+  # (1.16.0) Coups prédits : le pantin d'un joueur qui a le mod reste prêt entre deux animations (ses entités existent,
+  # cachées), et le serveur annonce à son mod l'animation que donnera son prochain clic. Le geste part alors chez lui dès
+  # le clic, sans attendre l'aller-retour vers le serveur. false : comme la 1.15.0 (le geste part à la réponse du serveur).
+  prediction: true
 
 modeles:
   # Modèles animés (plugins/Vorace/modeles-animes/*.bbmodel) : nombre de tics entre deux images de l'animation.
@@ -139,6 +143,10 @@ pantin:
   # Sa copie est reculée de ce nombre de pixels (comme le mod « First Person Model ») : ses bras et son arme partent devant
   # lui sans avoir les épaules dans la caméra. 0 : pas de recul.
   recul-pour-soi: 4
+  # (1.16.0) Pantin prêt pour tous : après sa première animation, le pantin de chaque joueur (mod ou non) reste en veille
+  # (entités gardées, cachées) au lieu d'être retiré puis recréé au coup suivant : deux ou trois tics de délai en moins à
+  # chaque coup, au prix de quelques dizaines d'entités cachées par joueur. Non essayé avec beaucoup de joueurs.
+  pret-pour-tous: false
   # Taille du pantin des joueurs. Le jeu dessine ses joueurs à 0,9375 (1,875 bloc de haut) : à 1, le pantin fait 2 blocs et
   # son crâne entre dans le plafond d'un couloir de 2 blocs.
   taille: 0.9375

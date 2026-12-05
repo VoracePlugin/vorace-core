@@ -154,6 +154,13 @@ public final class Modeles {
     /** Ancien identifiant (chemin dans le dossier, « classes/mage/mage ») → identifiant (nom du fichier, « mage »). */
     private volatile Map<String, String> alias = Map.of();
     private final Map<UUID, Instance> instances = new LinkedHashMap<>();
+    /**
+     * (1.16.0) Pantins en veille : leurs entités d'affichage existent, cachées (échelle 0), entre deux animations du joueur.
+     * Le coup suivant n'a plus à les créer ni à les monter (deux ou trois tics de moins), et le mod client peut faire partir
+     * le geste dès le clic. Rangés à part : pour tout le reste du code, un joueur en veille n'a pas de pantin.
+     */
+    private final Map<UUID, Instance> veilles = new LinkedHashMap<>();
+    private boolean pretPourTous;
     /** Ce que vise chaque joueur (point du monde, heure limite) : ses prochaines apparitions volent jusque-là. */
     private final Map<UUID, Object[]> visees = new HashMap<>();
     private BukkitTask tache;
@@ -234,7 +241,15 @@ public final class Modeles {
         modeles = lus;
         problemes.forEach(m -> plugin.getLogger().warning("Modèles animés : " + m));
         plugin.getLogger().info(lus.size() + " modèle(s) animé(s) chargé(s)");
-        if (Bukkit.isPrimaryThread()) for (Instance i : new ArrayList<>(instances.values())) i.reconstruire();
+        if (Bukkit.isPrimaryThread()) {
+            for (Instance i : new ArrayList<>(instances.values())) i.reconstruire();
+            // les pantins en veille sont refaits au prochain besoin (leur modèle a pu changer)
+            for (Instance i : new ArrayList<>(veilles.values())) {
+                i.supprimerParties();
+                i.finir();
+            }
+            veilles.clear();
+        }
     }
 
     /** Identifiants des objets d'apparence de toutes les parties visibles (pour le pack). */
@@ -381,6 +396,50 @@ public final class Modeles {
             i.finir();
         }
         instances.clear();
+        for (Instance i : new ArrayList<>(veilles.values())) {
+            i.supprimerParties();
+            i.finir();
+        }
+        veilles.clear();
+    }
+
+    /** Retire le pantin en veille d'un joueur, s'il en a un. */
+    void oublierVeille(UUID joueur) {
+        Instance v = veilles.remove(joueur);
+        if (v != null) {
+            v.supprimerParties();
+            v.finir();
+        }
+    }
+
+    /** Le pantin en veille de ce joueur, ou null. */
+    Instance veille(Player joueur) {
+        return veilles.get(joueur.getUniqueId());
+    }
+
+    /**
+     * Prépare le pantin d'un joueur sans rien jouer : ses entités d'affichage sont créées, cachées, pour que son prochain
+     * geste parte sans délai (et que le mod client puisse le prédire). Rend le pantin prêt (en veille, ou déjà en train de
+     * jouer sur ce modèle) ; null si un autre pantin du joueur est en cours, ou si le modèle n'existe pas.
+     */
+    Instance preparerJoueur(Player joueur, String id, Map<String, ItemStack> peaux, List<Map.Entry<String, ItemStack>> armure, Runnable fin) {
+        ModeleBB m = modele(id);
+        if (m == null) return null;
+        Instance actif = instances.get(joueur.getUniqueId());
+        if (actif != null) return actif.pantin && !actif.permanent && actif.modele == m ? actif : null;
+        Instance v = veilles.get(joueur.getUniqueId());
+        if (v != null && v.modele == m && v.base.equals(joueur) && v.base.isValid() && v.memeArmure(armure)) return v;
+        if (v != null) oublierVeille(joueur.getUniqueId());
+        Instance i = new Instance(m, joueur, true, joueur.getLocation().getYaw());
+        i.pantin = true;
+        i.taille = pantinTaille;
+        i.proprietaire = joueur.getUniqueId();
+        habiller(i, m, peaux, armure);
+        i.veille = true;
+        i.endormi = false;
+        veilles.put(joueur.getUniqueId(), i);
+        i.reconstruire();
+        return i;
     }
 
     /**
@@ -452,6 +511,7 @@ public final class Modeles {
     public Instance porterJoueur(Player joueur, String id, Map<String, ItemStack> peaux, List<Map.Entry<String, ItemStack>> armure) {
         ModeleBB m = modele(id);
         if (m == null) return null;
+        oublierVeille(joueur.getUniqueId());
         Instance ancien = instances.get(joueur.getUniqueId());
         if (ancien != null && ancien.pantin && ancien.permanent && ancien.modele == m) {
             ancien.rhabiller(peaux, armure);
@@ -606,6 +666,19 @@ public final class Modeles {
         ModeleBB m = modele(id);
         if (m == null) return false;
         Instance ancien = instances.get(joueur.getUniqueId());
+        Instance dort = veilles.remove(joueur.getUniqueId());
+        if (dort != null) {
+            if (ancien == null && dort.modele == m && dort.base.equals(joueur) && dort.base.isValid() && dort.trouver(animation) != null
+                && dort.memeArmure(armure)) {
+                // pantin en veille : il se réveille pour ce geste, sans rien recréer
+                dort.sortirDeVeille(fin);
+                instances.put(joueur.getUniqueId(), dort);
+                ancien = dort;
+            } else {
+                dort.supprimerParties();
+                dort.finir();
+            }
+        }
         if (ancien != null && ancien.pantin && ancien.permanent && ancien.modele == m && ancien.trouver(animation) != null) {
             // pantin permanent : il joue l'animation puis revient à ses mouvements ; fin est appelé à la fin de l'animation
             if (!ancien.memeArmure(armure)) ancien.rhabiller(peaux, armure);
@@ -964,6 +1037,7 @@ public final class Modeles {
             sortieTics = (int) Math.round(Math.max(0, Math.min(1, plugin.getConfig().getDouble("pantin.retour-secondes", 0.25))) * 20);
             pantinCacherTete = plugin.getConfig().getBoolean("pantin.cacher-sa-tete", false);
             pantinRecul = (float) Math.max(0, Math.min(12, plugin.getConfig().getDouble("pantin.recul-pour-soi", 4)));
+            pretPourTous = plugin.getConfig().getBoolean("pantin.pret-pour-tous", false);
             pantinCorpsVersMouvement = plugin.getConfig().getBoolean("pantin.corps-vers-le-mouvement", true);
             economieImages = plugin.getConfig().getBoolean("modeles.economie-images", true);
             armuresFondues = plugin.getConfig().getBoolean("pantin.armures-fondues", true);
@@ -1006,6 +1080,10 @@ public final class Modeles {
                     i.supprimerParties();
                     instances.remove(i.base.getUniqueId());
                     i.finir();
+                } else if (i.veille) {
+                    // son animation est finie : il passe en veille (entités gardées, cachées)
+                    instances.remove(i.base.getUniqueId());
+                    veilles.put(i.base.getUniqueId(), i);
                 }
             } catch (Throwable ex) {
                 // une erreur (même de type Error) ne doit jamais figer tous les modèles : on la note une fois et on continue
@@ -1014,6 +1092,19 @@ public final class Modeles {
                     erreurJournalisee = true;
                     plugin.getLogger().log(java.util.logging.Level.WARNING, "Animation du modèle " + i.modele.id() + " impossible", ex);
                 }
+            }
+        }
+        for (Instance i : new ArrayList<>(veilles.values())) {
+            try {
+                if (!i.mettreAJour(1)) {
+                    i.supprimerParties();
+                    veilles.remove(i.base.getUniqueId());
+                    i.finir();
+                }
+            } catch (Throwable ex) {
+                veilles.remove(i.base.getUniqueId());
+                try { i.supprimerParties(); } catch (Throwable ignore) { /* déjà parti */ }
+                plugin.getLogger().log(java.util.logging.Level.WARNING, "Pantin en veille de " + i.base.getName() + " retiré", ex);
             }
         }
         ModClient modc = plugin.modClient();
@@ -1060,6 +1151,9 @@ public final class Modeles {
         List<Animateur.Couche> couchesMod;
         float teteYawMod, tetePitchMod, leveMod, inclinaisonMod, regardMod = Float.NaN, siegeMod;
         private boolean gelMod;
+        /** En veille (voir Modeles.veilles) ; veillePrete : ses entités sont cachées et leurs places connues du mod. */
+        boolean veille;
+        private boolean veillePrete;
         ItemDisplay[] parties = new ItemDisplay[0];
         private TextDisplay[] etiquettes = new TextDisplay[0];
         private ItemStack[] objets = new ItemStack[0], rouges;
@@ -2069,6 +2163,11 @@ public final class Modeles {
             entreeCoup = pantin && !dessus && !boucle && !a.boucle().equals("loop") && !a.boucle().equals("hold") && a.duree() <= 1.5;
             debutForcee = tic;
             debutRetour = -1;  // coup suivant d'un combo pendant le retour : il reprend, en fondu
+            if (pantin && !dessus && proprietaire != null) {
+                // le mod du joueur apprend tout de suite quelle animation part (il a pu en prédire une au clic)
+                ModClient modc = plugin.modClient();
+                if (modc != null) modc.depart(this, a);
+            }
             if (!mob) memoriser();
             return true;
         }
@@ -2493,6 +2592,7 @@ public final class Modeles {
                 derniere = l;
             }
 
+            if (veille) return tenirVeille(l);
             if (finEclair >= 0 && tic >= finEclair) finirEclair();
             if (finTeinte >= 0 && tic >= finTeinte) finirTeinte();
             if (finArret >= 0) {
@@ -2532,7 +2632,11 @@ public final class Modeles {
             }
             boolean retour = pantin && !permanent && forcee == null && debutRetour >= 0;
             // fin de l'animation du joueur : le pantin disparaît (après le retour à la pose du jeu), sauf s'il est permanent
-            if (pantin && !permanent && forcee == null && (!retour || tic - debutRetour >= sortieTics + intervalle)) return false;
+            if (pantin && !permanent && forcee == null && (!retour || tic - debutRetour >= sortieTics + intervalle)) {
+                if (!veillePossible()) return false;
+                entrerVeille(l);
+                return true;
+            }
             if (retour) {
                 // le corps du pantin tourne vers celui du vrai joueur (le jeu le fait tourner en retard sur le regard),
                 // la tête continue de regarder où regarde le joueur
@@ -2683,6 +2787,65 @@ public final class Modeles {
             return true;
         }
 
+        /** Ce pantin peut-il rester en veille à la fin de son animation ? (joueur qui a le mod, ou pantin.pret-pour-tous) */
+        private boolean veillePossible() {
+            if (!pantin || permanent || !mob || !(base instanceof Player pj) || !pj.isOnline() || pj.isDead() || ancre != null || fixe != null) return false;
+            ModClient modc = plugin.modClient();
+            return pretPourTous || (modc != null && modc.predit(pj));
+        }
+
+        /** Fin de l'animation : le vrai joueur revient, les entités du pantin restent, cachées. */
+        private void entrerVeille(Location l) {
+            finCinema();
+            Runnable r = fin;
+            fin = null;
+            if (r != null) {
+                try { r.run(); } catch (Throwable t) { plugin.getLogger().warning("Fin du pantin : " + t); }
+            }
+            veille = true;
+            veillePrete = false;
+            forcee = null;
+            forceePartielle = false;
+            debutRetour = -1;
+            retourAnim = null;
+            pleine = null;
+            avant = null;
+            auto = null;
+            debutFondu = Long.MIN_VALUE / 2;
+            gesteSortant = null;
+            visibleUneFois = false;
+            aLApparition = null;
+            apresAnimation = null;
+            tenirVeille(l);
+        }
+
+        /** Le pantin en veille reprend du service pour une animation. */
+        void sortirDeVeille(Runnable fin) {
+            veille = false;
+            this.fin = fin;
+            visibleUneFois = false;
+        }
+
+        /** Un tic de veille : faux quand le pantin en veille doit disparaître (joueur parti, mort, autre monde, plus de mod). */
+        private boolean tenirVeille(Location l) {
+            if (!veillePossible()) return false;
+            List<Display> aff = affichages();
+            if (!aff.isEmpty() && !aff.get(0).getWorld().equals(l.getWorld())) return false;
+            if (!veillePrete) {
+                // pose de repos, entités cachées : sert à donner au mod la place de chaque morceau par rapport à son os
+                yaw = l.getYaw();
+                Pose[] poses = Animateur.posesCompletes(modele, List.of(), yaw, taille, 0f, 0f);
+                noterMod(List.of(), 0f, 0f, 0f, 0f, l);
+                dessiner(poses, 1);
+            }
+            return true;
+        }
+
+        /** En veille, les entités sont posées à l'échelle 0 (invisibles) ; leur vraie place est notée pour le mod avant. */
+        private Transformation cachee(Transformation t) {
+            return veille ? new Transformation(t.getTranslation(), t.getLeftRotation(), new Vector3f(), t.getRightRotation()) : t;
+        }
+
         /** Mod client : recul (blocs) de la copie que le joueur voit de lui-même ; 0 s'il n'en a pas. */
         float reculMod() {
             return partiesSoi.length == 0 || pantinRecul <= 0 ? 0f : pantinRecul / 16f * taille;
@@ -2731,8 +2894,10 @@ public final class Modeles {
             // pantin permanent sans personne d'autre tout près : ses morceaux (pas la copie pour soi) moins souvent
             imageAutres = !permanent || ivAutres <= 1 || tic % ivAutres == 0;
             dernieresPoses = poses;
-            teteProprietaire(poses);
-            majCamera();
+            if (!veille) {
+                teteProprietaire(poses);
+                majCamera();
+            }
             Quaternionf droite = Animateur.demiTour();
             float siege = monte() ? (float) base.getHeight() : 0f;
             ModClient modc = plugin.modClient();
@@ -2745,7 +2910,8 @@ public final class Modeles {
             boolean attente = monte() && moAtt != null && moAtt.actif() && !affAtt.isEmpty() && moAtt.enAttente(affAtt.get(0));
             // première image visible : posée d'un coup (sans glisser depuis l'échelle 0 des images d'attente), et le vrai joueur
             // ne disparaît qu'à ce moment-là (quandVisible) : avant, il disparaissait 2 ou 3 tics avant que son pantin se montre
-            boolean premiere = !attente && !visibleUneFois;
+            boolean premiere = !attente && !visibleUneFois && !veille;
+            if (veille) veillePrete = !attente;
             // copie pour soi : reculée vers l'arrière du corps (l'avant du modèle regarde -z), comme avant 1.10.0
             Vector3f recul = partiesSoi.length == 0 || pantinRecul <= 0 ? new Vector3f()
                 : new Quaternionf().rotateY((float) (Math.PI - Math.toRadians(yaw))).transform(new Vector3f(0, 0, pantinRecul / 16f * taille));
@@ -2769,12 +2935,13 @@ public final class Modeles {
                         tr.getRightRotation());
                     if (mod) lierMod(partiesSoi[k], k, p, trSoi.getTranslation(), trSoi.getLeftRotation(), trSoi.getScale(), trSoi.getRightRotation(),
                         porteK, true, siege, recul);
-                    envoyer(partiesSoi[k], trSoi, envoyeesSoi, k, premiere ? 0 : intervalle);
+                    envoyer(partiesSoi[k], cachee(trSoi), envoyeesSoi, k, premiere || veille ? 0 : intervalle);
                 }
+                tr = cachee(tr);
                 if (!imageAutres || dejaEnvoyee(tr, envoyees[k])) continue;
                 envoyees[k] = tr;
                 d.setInterpolationDelay(0);
-                d.setInterpolationDuration(premiere ? 0 : ivAutres(intervalle));
+                d.setInterpolationDuration(premiere || veille ? 0 : ivAutres(intervalle));
                 d.setTransformation(tr);
             }
             // couches d'armure : même pose que l'os qui les porte (modèle généré à l'échelle 1, pivot en 8, 8, 8)
@@ -2826,17 +2993,19 @@ public final class Modeles {
                     boolean sansArme = (main(a) == 1 || main(a) == 2) && permanent && !animationDemandee() && mainDuJeu();
                     // toute sa copie est marquée : le shader du pack l'efface à la première personne, on la voit en F5
                     if (mod) lierMod(armuresSoi[a], k, p, new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite, porteA, true, siege, recul);
-                    envoyer(armuresSoi[a], (new Transformation(new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite)),
-                        armuresEnvoyeesSoi, a, premiere ? 0 : intervalle);
+                    envoyer(armuresSoi[a], cachee(new Transformation(new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite)),
+                        armuresEnvoyeesSoi, a, premiere || veille ? 0 : intervalle);
                 }
+                t = cachee(t);
                 if (!imageAutres || dejaEnvoyee(t, armuresEnvoyees[a])) continue;
                 armuresEnvoyees[a] = t;
                 d.setInterpolationDelay(0);
-                d.setInterpolationDuration(premiere ? 0 : ivAutres(intervalle));
+                d.setInterpolationDuration(premiere || veille ? 0 : ivAutres(intervalle));
                 d.setTransformation(t);
             }
             if (aEtiquettes) etiquettes(poses, position(), intervalle);
-            if (mod) modc.image(this);
+            if (mod && veille) modc.veille(this);
+            else if (mod) modc.image(this);
             if (premiere) {
                 visibleUneFois = true;
                 Runnable r = aLApparition;

@@ -1,5 +1,24 @@
 # Journal des changements
 
+## 1.16.0
+
+- **Coups partis au clic (mod client 0.2.0)** : le geste du pantin part chez le joueur à l'instant où il clique, sans
+  attendre l'aller-retour vers le serveur. Le serveur annonce au mod l'animation que donnera son prochain clic
+  (`VoraceAPI.annoncerCoups`, message `PREVU`) ; au clic, le mod la joue tout de suite sur le pantin du joueur et cache la
+  main et le corps du jeu ; quand le serveur joue la même animation (message `DEPART`), le mod garde son avance et suit
+  ensuite le serveur. Si le serveur en joue une autre, le mod la suit ; s'il ne joue rien, le geste s'efface après 0,7 s.
+  Les dégâts, les effets et les sons restent décidés par le serveur, à son heure. Réglage `mod.prediction` (vrai par défaut) ;
+  dans le jeu, `/voracemod prediction` coupe ou remet.
+- **Pantin en veille** : entre deux animations, le pantin d'un joueur qui a le mod n'est plus retiré puis recréé ; ses
+  entités d'affichage restent, cachées (échelle 0). Le coup suivant part donc au tic qui suit le clic chez tout le monde
+  (avant : deux à trois tics pour créer et monter le pantin). `pantin.pret-pour-tous` l'étend aux joueurs sans le mod.
+- Coups normaux de Vorace (`pantin.coups-temporaires`) : annoncés au mod par Vorace lui-même. Les autres plugins (combos)
+  annoncent leurs coups avec `VoraceAPI.annoncerCoups` / `annulerCoups` ; `VoraceAPI.aLeMod` dit si un joueur a le mod.
+- Protocole du mod : version 2 (messages `PREVU`, `VEILLE`, `DEPART`). Un mod 0.1.0 n'est plus servi par ce plugin, et
+  inversement : mettre à jour les deux ensemble.
+- Essais : `TestMod` (coup prédit, confirmé avec son avance, enchaîné, corrigé, abandonné, fenêtres), et l'essai dans un
+  vrai jeu lève le bras tout seul et compte les coups partis au clic que le serveur a confirmés.
+
 ## 1.15.0
 
 - **Mod client (facultatif pour les joueurs)** : un joueur qui a le mod « Vorace Client » (Fabric 1.21.4, dossier `client/`)

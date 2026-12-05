@@ -38,7 +38,7 @@ public final class Protocole {
 
     public static final String CANAL = "vorace:mod";
     /** Version du protocole : le serveur ne parle qu'aux mods de la même version. */
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
 
     /** Client → serveur et serveur → client : version du protocole (int), version du mod ou du plugin (texte). */
     public static final byte BONJOUR = 0;
@@ -56,6 +56,23 @@ public final class Protocole {
     public static final byte FIN = 7;
     /** Arrêt sur l'impact : les animations du modèle se figent pendant tant de tics. */
     public static final byte GEL = 8;
+    /**
+     * Coups prévus (au joueur lui-même) : les animations que son pantin jouera s'il clique, pour que le mod les fasse partir
+     * dès le clic, sans attendre la réponse du serveur.
+     */
+    public static final byte PREVU = 9;
+
+    /** Le modèle passe en veille : ses entités restent, cachées, et il n'est plus piloté jusqu'à sa prochaine image. */
+    public static final byte VEILLE = 10;
+
+    /**
+     * Départ d'une animation sur le pantin du joueur (à lui seul) : si son mod avait fait partir la même au clic, il la garde
+     * avec son avance ; si c'en est une autre, il lâche la sienne et suit le serveur.
+     */
+    public static final byte DEPART = 11;
+
+    /** Coups prévus : le clic ne compte pas quand le joueur vise un bloc (il mine). */
+    public static final int PAS_SUR_BLOC = 1;
 
     /** Affichage : copie que le joueur voit de lui-même (reculée de {@link Pantin#recul()}). */
     public static final int SOI = 1;
@@ -98,6 +115,18 @@ public final class Protocole {
      */
     public record Image(int instance, float yaw, float teteYaw, float tetePitch, float leve, float inclinaison, float regard, float siege,
                         List<CoucheImage> couches) {}
+
+    /**
+     * Un coup que le serveur jouera si le joueur clique entre debutMs et finMs (millisecondes après l'arrivée du message ;
+     * finMs négatif : sans limite).
+     */
+    public record Coup(int anim, int debutMs, int finMs) {}
+
+    /**
+     * @param memoireMs un clic donné jusqu'à tant de millisecondes avant le début d'un coup est retenu : le coup part à son début
+     * @param drapeaux  {@link #PAS_SUR_BLOC}
+     */
+    public record Prevu(int instance, List<Coup> coups, int memoireMs, int drapeaux) {}
 
     // ------------------------------------------------------------------ liaisons
 
@@ -238,6 +267,56 @@ public final class Protocole {
                 }
             }
         });
+    }
+
+    public static byte[] prevu(Prevu p) {
+        return ecrire(PREVU, o -> {
+            o.writeInt(p.instance());
+            o.writeByte(p.coups().size());
+            for (Coup c : p.coups()) {
+                o.writeInt(c.anim());
+                o.writeInt(c.debutMs());
+                o.writeInt(c.finMs());
+            }
+            o.writeShort(p.memoireMs());
+            o.writeByte(p.drapeaux());
+        });
+    }
+
+    public static Prevu lirePrevu(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        int instance = i.readInt();
+        int n = i.readUnsignedByte();
+        List<Coup> coups = new ArrayList<>(n);
+        for (int k = 0; k < n; k++) coups.add(new Coup(i.readInt(), i.readInt(), i.readInt()));
+        return new Prevu(instance, coups, i.readUnsignedShort(), i.readUnsignedByte());
+    }
+
+    /** @param siege hauteur du siège du modèle (voir {@link Image}), pour que le mod puisse le poser sans image du serveur */
+    public static byte[] veille(int instance, float siege) {
+        return ecrire(VEILLE, o -> {
+            o.writeInt(instance);
+            o.writeFloat(siege);
+        });
+    }
+
+    /** {numéro du modèle, siège (bits du float)} */
+    public static int[] lireVeille(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new int[]{i.readInt(), Float.floatToIntBits(i.readFloat())};
+    }
+
+    public static byte[] depart(int instance, int anim) {
+        return ecrire(DEPART, o -> {
+            o.writeInt(instance);
+            o.writeInt(anim);
+        });
+    }
+
+    /** {numéro du modèle, animation} */
+    public static int[] lireDepart(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new int[]{i.readInt(), i.readInt()};
     }
 
     public static byte[] fin(int instance) {
