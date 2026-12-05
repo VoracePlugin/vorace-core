@@ -13,7 +13,8 @@ mkdir -p "$RACINE/essai-client/plugins" && cd "$RACINE/essai-client"
 cp "$JAR" plugins/
 # coups normaux sur le pantin : c'est sur eux que l'essai vérifie les coups partis au clic (annonce, prédiction, confirmation)
 mkdir -p plugins/Vorace
-printf 'pantin:\n  coups-temporaires: true\n' > plugins/Vorace/config.yml
+# (aussi sur un bloc : à la première personne l'essai baisse le regard vers le sol pour avoir les bras du pantin dans l'image)
+printf 'pantin:\n  coups-temporaires: true\n  coups-temporaires-blocs: true\n' > plugins/Vorace/config.yml
 URL=$(curl -fsSL "https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["downloads"]["server:default"]["url"])')
 echo "Paper : $URL"
 curl -fsSL -o paper.jar "$URL"
