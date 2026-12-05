@@ -203,8 +203,9 @@ public final class VoraceClient implements ClientModInitializer {
         }));
         WorldRenderEvents.START.register(this::dessiner);
         WorldRenderEvents.AFTER_ENTITIES.register(this::dessinerMorceaux);
-        // (0.6.0) les sorts : après l'eau et le verre, en lumière ajoutée à l'image
-        WorldRenderEvents.AFTER_TRANSLUCENT.register(contexte -> {
+        // (0.6.0) les sorts, en lumière ajoutée à l'image : avec les entités (le jeu les dessine dans le même lot, au bon
+        // moment ; dessinés plus tard, après l'eau, ils l'étaient avec la mauvaise caméra)
+        WorldRenderEvents.AFTER_ENTITIES.register(contexte -> {
             if (!actif) return;
             try {
                 renduSorts.dessiner(contexte, lecteur.sorts(), System.nanoTime());

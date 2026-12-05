@@ -61,7 +61,6 @@ final class RenduSorts {
             dessines++;
         }
         dessinesEnTout += dessines;
-        if (tampons instanceof MultiBufferSource.BufferSource b) b.endBatch(RenduVorace.LUEUR);
     }
 
     // ================================================================== styles
