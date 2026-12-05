@@ -1,0 +1,63 @@
+name: Mod client
+
+on:
+  push:
+    paths:
+      - "client/**"
+      - "installateur/**"
+      - "src/main/java/fr/vorace/mod/**"
+      - "src/main/java/fr/vorace/modeles/Animateur.java"
+      - "src/main/java/fr/vorace/modeles/ModeleBB.java"
+      - "src/main/java/fr/vorace/modeles/Molang.java"
+      - ".github/workflows/mod-client.yml"
+  workflow_dispatch:
+
+jobs:
+  mod:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "9.8.2"
+      - name: Compiler le mod
+        working-directory: client
+        run: gradle build --stacktrace
+      - name: Contenu du jar
+        run: |
+          ls -la client/build/libs/
+          unzip -l client/build/libs/vorace-client-*.jar | grep -v sources | tail -40
+      - name: Garder le jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: vorace-client
+          path: client/build/libs/vorace-client-*.jar
+      # le jar est rangé sur la branche mod-client-dist : c'est là que l'installateur va le chercher
+      - name: Ranger le jar (branche mod-client-dist)
+        run: |
+          V=$(grep '^version=' client/gradle.properties | cut -d= -f2)
+          JAR=client/build/libs/vorace-client-$V.jar
+          test -f "$JAR"
+          git config user.name "AntoineJarnoux"
+          git config user.email "121873232+AntoineJarnoux@users.noreply.github.com"
+          if git fetch origin mod-client-dist 2>/dev/null; then
+            git worktree add /tmp/dist FETCH_HEAD
+            (cd /tmp/dist && git checkout -B mod-client-dist)
+          else
+            git worktree add --orphan -b mod-client-dist /tmp/dist
+          fi
+          mkdir -p /tmp/dist/mod
+          cp "$JAR" /tmp/dist/mod/
+          cd /tmp/dist
+          SHA=$(sha256sum mod/vorace-client-$V.jar | cut -d' ' -f1)
+          printf '{\n  "version": "%s",\n  "fichier": "mod/vorace-client-%s.jar",\n  "sha256": "%s",\n  "minecraft": "1.21.4",\n  "source": "%s"\n}\n' "$V" "$V" "$SHA" "$GITHUB_SHA" > mod/dernier.json
+          git add -A
+          if git diff --cached --quiet; then echo "rien de nouveau"; exit 0; fi
+          git commit -q -m "Mod client $V (compilé depuis ${GITHUB_SHA::7})" -m "Co-authored-by: ORA-KUN <155745418+ORA-KUN@users.noreply.github.com>"
+          git push origin mod-client-dist

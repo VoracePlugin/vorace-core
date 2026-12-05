@@ -1,0 +1,33 @@
+{
+	"schemaVersion": 1,
+	"id": "vorace_client",
+	"version": "${version}",
+	"name": "Vorace Client",
+	"description": "Le compagnon du plugin Vorace : les modèles animés du serveur (pantins des joueurs, mobs, effets) sont recalculés à chaque image de l'écran au lieu de glisser d'une pose à l'autre. Ne fait rien sur un serveur sans Vorace.",
+	"authors": [
+		"AntoineJarnoux",
+		"ORA-KUN"
+	],
+	"contact": {
+		"sources": "https://github.com/VoracePlugin/vorace-core"
+	},
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"fr.vorace.client.VoraceClient"
+		]
+	},
+	"mixins": [
+		{
+			"config": "vorace_client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.16.0",
+		"minecraft": "~1.21.4",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}
