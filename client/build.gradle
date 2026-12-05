@@ -21,6 +21,18 @@ sourceSets {
 	}
 }
 
+// Essai automatique (outils/essai-client.sh) : le jeu se connecte tout seul au serveur d'essai et le mod se filme
+loom {
+	runs {
+		client {
+			if (System.getenv('VORACE_ESSAI')) {
+				vmArg "-Dvorace.client.essai=${System.getenv('VORACE_ESSAI')}"
+				programArgs '--username', 'Essai', '--quickPlayMultiplayer', '127.0.0.1:25565'
+			}
+		}
+	}
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	mappings loom.officialMojangMappings()

@@ -10,6 +10,7 @@ on:
       - "src/main/java/fr/vorace/modeles/ModeleBB.java"
       - "src/main/java/fr/vorace/modeles/Molang.java"
       - ".github/workflows/mod-client.yml"
+      - "outils/essai-client.sh"
   workflow_dispatch:
 
 jobs:
@@ -61,3 +62,55 @@ jobs:
           if git diff --cached --quiet; then echo "rien de nouveau"; exit 0; fi
           git commit -q -m "Mod client $V (compilé depuis ${GITHUB_SHA::7})" -m "Co-authored-by: ORA-KUN <155745418+ORA-KUN@users.noreply.github.com>"
           git push origin mod-client-dist
+
+  # le mod dans un vrai jeu : serveur Paper avec Vorace, jeu lancé sous un écran virtuel, captures gardées
+  essai-jeu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "9.8.2"
+      - name: Écran virtuel
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri mesa-utils > /dev/null
+      - name: Compiler le plugin
+        run: gradle jar -PpaperApi=1.21.4-R0.1-SNAPSHOT && ls build/libs
+      - name: Essai dans le jeu
+        run: outils/essai-client.sh build/libs/Vorace-*.jar "$JAVA_HOME_21_X64/bin/java" 50
+      - name: Garder les captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: essai-jeu
+          path: |
+            client/run/screenshots
+            essai-client/jeu.txt
+            essai-client/journal.txt
+      - name: Ranger les captures (branche mod-client-dist)
+        if: always()
+        run: |
+          ls client/run/screenshots/*.png > /dev/null 2>&1 || { echo "pas de capture"; exit 0; }
+          git config user.name "AntoineJarnoux"
+          git config user.email "121873232+AntoineJarnoux@users.noreply.github.com"
+          for essai in 1 2 3; do
+            rm -rf /tmp/dist && git worktree prune
+            if git fetch origin mod-client-dist 2>/dev/null; then
+              git worktree add /tmp/dist FETCH_HEAD && (cd /tmp/dist && git checkout -B mod-client-dist)
+            else
+              git worktree add --orphan -b mod-client-dist /tmp/dist
+            fi
+            rm -rf /tmp/dist/essais && mkdir -p /tmp/dist/essais
+            cp client/run/screenshots/*.png /tmp/dist/essais/
+            grep -a -E "Vorace Client|ESSAI" essai-client/jeu.txt > /tmp/dist/essais/jeu.txt || true
+            (cd /tmp/dist && git add -A && git commit -q -m "Essai du mod dans le jeu (${GITHUB_SHA::7})" -m "Co-authored-by: ORA-KUN <155745418+ORA-KUN@users.noreply.github.com>" && git push origin mod-client-dist) && break
+            sleep 5
+          done

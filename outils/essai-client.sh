@@ -1,0 +1,105 @@
+#!/bin/bash
+# Essai du mod client dans un vrai jeu (CI) : un serveur Paper avec Vorace, le jeu lancé par Loom sous un écran virtuel
+# avec le mod, qui se connecte tout seul. Le mod note ce qu'il pilote et prend des captures (client/run/screenshots).
+# Usage : outils/essai-client.sh <Vorace-x.jar> <java du serveur> [secondes en jeu]
+set -uo pipefail
+JAR=$(realpath "$1")
+JAVA=${2:-java}
+SECONDES=${3:-45}
+RACINE=$(cd "$(dirname "$0")/.." && pwd)
+mkdir -p "$RACINE/essai-client/plugins" && cd "$RACINE/essai-client"
+cp "$JAR" plugins/
+URL=$(curl -fsSL "https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["downloads"]["server:default"]["url"])')
+echo "Paper : $URL"
+curl -fsSL -o paper.jar "$URL"
+echo "eula=true" > eula.txt
+cat > server.properties <<PROPS
+online-mode=false
+level-type=minecraft\:flat
+generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains"}
+generate-structures=false
+spawn-protection=0
+spawn-monsters=false
+spawn-animals=false
+view-distance=4
+simulation-distance=4
+PROPS
+rm -f console && mkfifo console
+exec 3<>console
+"$JAVA" -Xmx2G -jar paper.jar --nogui < console > journal.txt 2>&1 &
+SERVEUR=$!
+cmd() { echo ">>> $1" >> commandes.txt; echo "$1" >&3; }
+attendre() { for _ in $(seq 1 "$3"); do grep -q "$1" "$2" 2>/dev/null && return 0; sleep 1; done; return 1; }
+if ! attendre 'Done (' journal.txt 400; then echo "Le serveur n'a pas démarré"; tail -80 journal.txt; exit 1; fi
+cmd "setworldspawn 0 -60 0"
+cmd "gamerule doDaylightCycle false"
+cmd "time set 6000"
+
+# le jeu : réglages qui évitent les écrans d'accueil, et le serveur déjà dans la liste avec son pack accepté
+mkdir -p "$RACINE/client/run"
+cat > "$RACINE/client/run/options.txt" <<OPT
+onboardAccessibility:false
+skipMultiplayerWarning:true
+joinedFirstServer:true
+tutorialStep:none
+pauseOnLostFocus:false
+narrator:0
+renderDistance:4
+simulationDistance:5
+maxFps:60
+graphicsMode:0
+soundCategory_master:0.0
+lang:fr_fr
+OPT
+python3 - "$RACINE/client/run/servers.dat" <<'PY'
+import struct, sys
+def texte(s): b = s.encode(); return struct.pack('>H', len(b)) + b
+serveur = b'\x08' + texte('name') + texte('Essai') + b'\x08' + texte('ip') + texte('127.0.0.1:25565') + b'\x01' + texte('acceptTextures') + b'\x01' + b'\x00'
+open(sys.argv[1], 'wb').write(b'\x0a' + texte('') + b'\x09' + texte('servers') + b'\x0a' + struct.pack('>i', 1) + serveur + b'\x00')
+PY
+
+# quand le joueur d'essai est là : un golem animé devant lui, puis son propre pantin qui joue une animation, en boucle
+(
+  attendre 'Essai joined the game' journal.txt 1500 || exit 0
+  sleep 6
+  cmd "op Essai"
+  cmd "gamemode creative Essai"
+  cmd "tp Essai 0.5 -60 -1.5 0 5"
+  sleep 1
+  cmd "vorace modele poser golem_rubis"
+  sleep 1
+  cmd "vorace modele anim marche boucle"
+  for k in $(seq 1 30); do
+    cmd "vorace pantin jouer Essai essai"
+    sleep 1.5
+    [ $((k % 4)) -eq 0 ] && cmd "vorace mod"
+    [ $((k % 5)) -eq 0 ] && cmd "vorace modele anim attaque"
+  done
+) &
+SCENARIO=$!
+
+cd "$RACINE/client"
+VORACE_ESSAI=$SECONDES timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" gradle runClient > "$RACINE/essai-client/jeu.txt" 2>&1
+CODE=$?
+kill $SCENARIO 2>/dev/null
+cd "$RACINE/essai-client"
+cmd "vorace mod"
+sleep 1
+cmd "stop"
+for _ in $(seq 1 60); do kill -0 $SERVEUR 2>/dev/null || break; sleep 1; done
+kill $SERVEUR 2>/dev/null
+
+echo "===== Jeu (code $CODE) : lignes du mod"
+grep -a -E "Vorace Client|ESSAI|Exception|Mixin|ERROR|FATAL|crash" jeu.txt | head -150
+echo "===== Fin du journal du jeu"; tail -25 jeu.txt
+echo "===== Serveur (Vorace)"
+grep -a -iE 'mod client|Essai|exception|at fr\.' journal.txt | head -60
+echo "===== Commandes"; cat commandes.txt | tail -20
+echo "===== Captures"; ls -la "$RACINE/client/run/screenshots" 2>/dev/null
+
+# verdict : le jeu a tenu jusqu'au bout, le serveur a reconnu le mod, et le mod a posé des morceaux
+grep -aq "ESSAI FIN" jeu.txt || { echo "ECHEC : le jeu n'est pas allé au bout de l'essai"; exit 1; }
+grep -aq "Mod client : Essai" journal.txt || { echo "ECHEC : le serveur n'a pas reconnu le mod"; exit 1; }
+POSES=$(grep -a "ESSAI FIN" jeu.txt | grep -o 'poses=[0-9]*' | cut -d= -f2)
+[ "${POSES:-0}" -gt 100 ] || { echo "ECHEC : le mod n'a posé aucun morceau (poses=${POSES:-0})"; exit 1; }
+echo "ESSAI REUSSI : $POSES poses de morceaux calculées par le mod"

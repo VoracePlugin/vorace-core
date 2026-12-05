@@ -62,6 +62,16 @@ public final class VoraceClient implements ClientModInitializer {
     private String serveur;
     private boolean actif = true;
     private long erreurs;
+    /** Entités d'affichage posées à la dernière image, et en tout depuis la connexion. */
+    private int posees;
+    private long poseesEnTout, images;
+
+    /** Une ligne sur ce que fait le mod (commande /voracemod, essais). */
+    String etat() {
+        return "serveur=" + (serveur == null ? "aucun" : serveur) + " modeles=" + lecteur.modeles() + " pilotes=" + lecteur.pilotes()
+            + " animations=" + lecteur.animations() + " affichages=" + posees + " poses=" + poseesEnTout + " images=" + images
+            + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non");
+    }
 
     @Override
     public void onInitializeClient() {
@@ -77,6 +87,8 @@ public final class VoraceClient implements ClientModInitializer {
         ClientPlayConnectionEvents.JOIN.register((gestionnaire, envoi, client) -> {
             lecteur.vider();
             serveur = null;
+            poseesEnTout = 0;
+            images = 0;
             envoi.sendPacket(new Message(Protocole.bonjour(version)));
         });
         ClientPlayConnectionEvents.DISCONNECT.register((gestionnaire, client) -> client.execute(() -> {
@@ -91,8 +103,8 @@ public final class VoraceClient implements ClientModInitializer {
                 .executes(c -> {
                     c.getSource().sendFeedback(Component.literal("Vorace Client " + version + " : "
                         + (serveur == null ? "ce serveur n'a pas répondu (pas de Vorace, ou une autre version)." : "serveur Vorace " + serveur + ", ")
-                        + (serveur == null ? "" : lecteur.modeles() + " modèle(s) connus, " + lecteur.pilotes() + " piloté(s), "
-                        + lecteur.animations() + " animation(s) reçues, pilotage " + (actif ? "en marche" : "coupé") + ".")));
+                        + (serveur == null ? "" : lecteur.modeles() + " modèle(s) connus, " + lecteur.pilotes() + " piloté(s) (" + posees
+                        + " morceaux), " + lecteur.animations() + " animation(s) reçues, pilotage " + (actif ? "en marche" : "coupé") + ".")));
                     return 1;
                 })
                 .then(ClientCommandManager.literal("bascule").executes(c -> {
@@ -100,6 +112,14 @@ public final class VoraceClient implements ClientModInitializer {
                     c.getSource().sendFeedback(Component.literal("Vorace Client : pilotage " + (actif ? "remis" : "coupé (poses du serveur)") + "."));
                     return 1;
                 }))));
+        String essai = System.getProperty("vorace.client.essai");
+        if (essai != null && !essai.isBlank()) {
+            try {
+                Essai.brancher(this, Integer.parseInt(essai.trim()));
+            } catch (NumberFormatException e) {
+                JOURNAL.warn("vorace.client.essai : nombre de secondes attendu");
+            }
+        }
         JOURNAL.info("Vorace Client {} prêt (protocole {}).", version, Protocole.VERSION);
     }
 
@@ -127,6 +147,7 @@ public final class VoraceClient implements ClientModInitializer {
         ClientLevel monde = jeu.level;
         if (!actif || monde == null || lecteur.modeles() == 0) return;
         float partiel = contexte.tickCounter().getGameTimeDeltaPartialTick(false);
+        int[] n = {0};
         try {
             lecteur.dessiner(System.nanoTime(), new Lecteur.Monde() {
                 @Override
@@ -147,7 +168,11 @@ public final class VoraceClient implements ClientModInitializer {
                 Transformation t = new Transformation(new Vector3f(translation), new Quaternionf(gauche), new Vector3f(echelle), new Quaternionf(droite));
                 ((DisplayAccessor) affichage).vorace$renderState(new Display.RenderState(Display.GenericInterpolator.constant(t),
                     etat.billboardConstraints(), etat.brightnessOverride(), etat.shadowRadius(), etat.shadowStrength(), etat.glowColorOverride()));
+                n[0]++;
             });
+            posees = n[0];
+            poseesEnTout += n[0];
+            images++;
         } catch (RuntimeException e) {
             if (erreurs++ < 5) JOURNAL.warn("Image des modèles impossible", e);
         }
