@@ -64,13 +64,14 @@ PY
   sleep 6
   cmd "op Essai"
   cmd "gamemode creative Essai"
-  cmd "tp Essai 0.5 -60 -1.5 0 5"
+  cmd "tp Essai -1.5 -60 -1.5 0 5"
   sleep 1
   cmd "vorace modele poser golem_rubis"
   sleep 1
   cmd "vorace modele anim marche boucle"
   for k in $(seq 1 30); do
-    cmd "vorace pantin jouer Essai essai"
+    # « croix » (bras en croix) et « salut » : des poses qu'on reconnaît sur une capture
+    if [ $((k % 2)) -eq 0 ]; then cmd "vorace pantin jouer Essai croix"; else cmd "vorace pantin jouer Essai salut"; fi
     sleep 1.5
     [ $((k % 4)) -eq 0 ] && cmd "vorace mod"
     [ $((k % 5)) -eq 0 ] && cmd "vorace modele anim attaque"
@@ -79,8 +80,14 @@ PY
 SCENARIO=$!
 
 cd "$RACINE/client"
-VORACE_ESSAI=$SECONDES timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" gradle runClient > "$RACINE/essai-client/jeu.txt" 2>&1
-CODE=$?
+# (les dépôts Maven répondent parfois « trop de demandes » aux machines de GitHub : on réessaie tant que le jeu n'a pas démarré)
+for essai in 1 2 3; do
+  VORACE_ESSAI=$SECONDES timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" gradle runClient > "$RACINE/essai-client/jeu.txt" 2>&1
+  CODE=$?
+  grep -aq "Vorace Client" "$RACINE/essai-client/jeu.txt" && break
+  echo "Le jeu n'a pas démarré (essai $essai) :"; grep -a -E "What went wrong|Could not|429" "$RACINE/essai-client/jeu.txt" | head -5
+  sleep 45
+done
 kill $SCENARIO 2>/dev/null
 cd "$RACINE/essai-client"
 cmd "vorace mod"

@@ -133,19 +133,34 @@ public final class ModClient implements PluginMessageListener, Listener {
             int version = (Integer) b[0];
             String mod = (String) b[1];
             if (mod.length() > 32) mod = mod.substring(0, 32);
-            // on répond toujours : un mod d'une autre version sait ainsi pourquoi il n'est pas servi
-            joueur.sendPluginMessage(plugin, Protocole.CANAL, Protocole.bonjour(plugin.getPluginMeta().getVersion()));
-            if (version != Protocole.VERSION) {
-                plugin.getLogger().info("Mod client de " + joueur.getName() + " : protocole " + version + " (ici " + Protocole.VERSION
-                    + "), il jouera sans le mod.");
-                joueurs.remove(joueur.getUniqueId());
-                return;
-            }
-            joueurs.put(joueur.getUniqueId(), new Etat(joueur, mod));
-            plugin.getLogger().info("Mod client : " + joueur.getName() + " (mod " + mod + ").");
+            joueurs.remove(joueur.getUniqueId());
+            saluer(joueur, version, mod, 40);
         } catch (Exception ex) {
             plugin.getLogger().warning("Mod client : bonjour illisible de " + joueur.getName() + " (" + ex + ")");
         }
+    }
+
+    /**
+     * Répond au bonjour du mod et commence à le servir, dès que son jeu écoute le canal. Le bonjour peut arriver avant
+     * l'inscription du jeu au canal : tout message envoyé avant elle serait perdu sans bruit (Bukkit ne l'envoie pas), et le
+     * mod n'aurait jamais le squelette ou les animations des premiers modèles. On attend donc l'inscription (10 s au plus).
+     */
+    private void saluer(Player joueur, int version, String mod, int essais) {
+        if (!actif || !joueur.isOnline()) return;
+        if (!joueur.getListeningPluginChannels().contains(Protocole.CANAL)) {
+            if (essais > 0) Bukkit.getScheduler().runTaskLater(plugin, () -> saluer(joueur, version, mod, essais - 1), 5L);
+            else plugin.getLogger().info("Mod client de " + joueur.getName() + " : son jeu n'écoute pas le canal " + Protocole.CANAL + ", il jouera sans le mod.");
+            return;
+        }
+        // on répond toujours : un mod d'une autre version sait ainsi pourquoi il n'est pas servi
+        joueur.sendPluginMessage(plugin, Protocole.CANAL, Protocole.bonjour(plugin.getPluginMeta().getVersion()));
+        if (version != Protocole.VERSION) {
+            plugin.getLogger().info("Mod client de " + joueur.getName() + " : protocole " + version + " (ici " + Protocole.VERSION
+                + "), il jouera sans le mod.");
+            return;
+        }
+        joueurs.put(joueur.getUniqueId(), new Etat(joueur, mod));
+        plugin.getLogger().info("Mod client : " + joueur.getName() + " (mod " + mod + ").");
     }
 
     @EventHandler

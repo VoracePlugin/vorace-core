@@ -32,7 +32,8 @@ final class Essai {
             }
             int t = tics[0]++;
             if (t == 0) JOURNAL.info("ESSAI EN JEU");
-            if (t == 60) jeu.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            // d'abord à la première personne (les bras de sa copie), puis de dos
+            if (t == 420) jeu.options.setCameraType(CameraType.THIRD_PERSON_BACK);
             if (t % 20 == 0) {
                 JOURNAL.info("ESSAI t={} ecran={} {}", t, jeu.screen == null ? "aucun" : jeu.screen.getClass().getSimpleName(), mod.etat());
             }

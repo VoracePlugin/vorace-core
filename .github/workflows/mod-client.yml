@@ -11,6 +11,7 @@ on:
       - "src/main/java/fr/vorace/modeles/Molang.java"
       - ".github/workflows/mod-client.yml"
       - "outils/essai-client.sh"
+      - "src/main/java/fr/vorace/modeles/ModClient.java"
   workflow_dispatch:
 
 jobs:
@@ -29,7 +30,13 @@ jobs:
           gradle-version: "9.8.2"
       - name: Compiler le mod
         working-directory: client
-        run: gradle build --stacktrace
+        # les dépôts Maven répondent parfois « trop de demandes » (429) aux machines de GitHub : trois essais
+        run: |
+          for essai in 1 2 3; do
+            gradle build && exit 0
+            sleep 45
+          done
+          exit 1
       - name: Contenu du jar
         run: |
           ls -la client/build/libs/
@@ -83,7 +90,12 @@ jobs:
       - name: Écran virtuel
         run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri mesa-utils > /dev/null
       - name: Compiler le plugin
-        run: gradle jar -PpaperApi=1.21.4-R0.1-SNAPSHOT && ls build/libs
+        run: |
+          for essai in 1 2 3; do
+            gradle jar -PpaperApi=1.21.4-R0.1-SNAPSHOT && break
+            sleep 45
+          done
+          ls build/libs
       - name: Essai dans le jeu
         run: outils/essai-client.sh build/libs/Vorace-*.jar "$JAVA_HOME_21_X64/bin/java" 50
       - name: Garder les captures
@@ -114,3 +126,72 @@ jobs:
             (cd /tmp/dist && git add -A && git commit -q -m "Essai du mod dans le jeu (${GITHUB_SHA::7})" -m "Co-authored-by: ORA-KUN <155745418+ORA-KUN@users.noreply.github.com>" && git push origin mod-client-dist) && break
             sleep 5
           done
+
+  # l'installateur .exe : essais, compilation pour Windows, puis un vrai essai sur Windows (sans ouvrir le launcher)
+  installateur:
+    runs-on: ubuntu-24.04
+    needs: mod
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+      - name: Essais et compilation
+        working-directory: installateur
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+          V=$(grep '^version=' ../client/gradle.properties | cut -d= -f2)
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$V" -o ../Babel-Installateur.exe .
+          ls -la ../Babel-Installateur.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installateur
+          path: Babel-Installateur.exe
+      - name: Ranger l'installateur et ses réglages (branche mod-client-dist)
+        run: |
+          git config user.name "AntoineJarnoux"
+          git config user.email "121873232+AntoineJarnoux@users.noreply.github.com"
+          for essai in 1 2 3; do
+            rm -rf /tmp/dist && git worktree prune
+            git fetch origin mod-client-dist
+            git worktree add /tmp/dist FETCH_HEAD && (cd /tmp/dist && git checkout -B mod-client-dist)
+            mkdir -p /tmp/dist/installateur
+            cp Babel-Installateur.exe /tmp/dist/installateur/
+            cp installateur/reglages.json /tmp/dist/installateur.json
+            (cd /tmp/dist && git add -A && { git diff --cached --quiet || git commit -q -m "Installateur (${GITHUB_SHA::7})" -m "Co-authored-by: ORA-KUN <155745418+ORA-KUN@users.noreply.github.com>"; } && git push origin mod-client-dist) && break
+            sleep 5
+          done
+
+  installateur-windows:
+    runs-on: windows-latest
+    needs: installateur
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installateur
+      - name: Installation dans un faux dossier .minecraft
+        shell: pwsh
+        run: |
+          $mc = Join-Path $env:RUNNER_TEMP ".minecraft"
+          $jeu = Join-Path $env:RUNNER_TEMP ".babel"
+          New-Item -ItemType Directory -Force $mc | Out-Null
+          '{"profiles":{"abc":{"name":"","type":"latest-release"}},"version":3}' | Set-Content -Encoding utf8NoBOM (Join-Path $mc "launcher_profiles.json")
+          .\Babel-Installateur.exe --sans-lancer --sans-pause --minecraft $mc --dossier $jeu
+          if ($LASTEXITCODE -ne 0) { throw "l'installateur a échoué ($LASTEXITCODE)" }
+          .\Babel-Installateur.exe --sans-lancer --sans-pause --minecraft $mc --dossier $jeu
+          if ($LASTEXITCODE -ne 0) { throw "le second passage a échoué ($LASTEXITCODE)" }
+          Get-ChildItem -Recurse $jeu | Select-Object FullName, Length
+          Get-ChildItem -Recurse (Join-Path $mc "versions") | Select-Object FullName, Length
+          Get-Content (Join-Path $mc "launcher_profiles.json")
+          $p = Get-Content (Join-Path $mc "launcher_profiles.json") -Raw | ConvertFrom-Json
+          if (-not $p.profiles.'vorace-babel') { throw "profil Babel absent" }
+          if (-not $p.profiles.abc) { throw "profil du joueur perdu" }
+          if (-not $p.profiles.'vorace-babel'.lastVersionId.StartsWith("fabric-loader-")) { throw "version Fabric absente du profil" }
+          if (-not (Get-ChildItem (Join-Path $jeu "mods") -Filter "vorace-client-*.jar")) { throw "mod Vorace Client absent" }
+          if (-not (Get-ChildItem (Join-Path $jeu "mods") -Filter "fabric-api-*.jar")) { throw "Fabric API absent" }
+          Write-Host "INSTALLATEUR OK"
