@@ -1,0 +1,11 @@
+{
+  "nom": "Babel",
+  "dossier": ".babel",
+  "minecraft": "1.21.4",
+  "memoire": "4G",
+  "serveur": {
+    "nom": "Babel",
+    "adresse": ""
+  },
+  "mods": ["fabric-api"]
+}
