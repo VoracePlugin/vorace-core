@@ -70,7 +70,11 @@ public final class Lecteur {
         /** Entité qui porte le modèle (le joueur), ou -1. */
         public int base;
         public boolean lumiere;
-        /** Place du modèle quand le morceau n'est pas porté (sinon NaN : il se pose sur le porteur, au sommet de sa boîte). */
+        /** Porté par le joueur : le morceau se pose sur lui, au sommet de sa boîte (comme un passager). */
+        public boolean porte;
+        /** Non porté : le modèle suit son entité de base si le jeu la connaît (un mob) ; sinon il est à la place x, y, z. */
+        public boolean suitBase;
+        /** Place du modèle quand le morceau n'est pas porté (NaN si elle n'est pas connue). */
         public double x, y, z;
     }
 
@@ -165,8 +169,9 @@ public final class Lecteur {
         boolean pilotee;
         /** Pantin dessiné par le mod : ses morceaux (par numéro d'entité du serveur) ; vide : entités d'affichage du jeu. */
         final Map<Integer, Protocole.Morceau> morceaux = new HashMap<>();
-        /** Place du modèle quand il n'est pas porté par son joueur. */
-        double[] place;
+        /** Place du modèle quand il n'est pas porté par son joueur : la dernière reçue, celle d'avant, et quand. */
+        double[] place, placeAvant;
+        long placeNs, placeDureeNs;
         /** Le mod dessine le corps du joueur avec son vrai skin ; teinte du corps. */
         boolean corps;
         int teinte;
@@ -303,7 +308,16 @@ public final class Lecteur {
             case Protocole.PLACE -> {
                 double[] p = Protocole.lirePlace(message);
                 Instance i = instances.get((int) p[0]);
-                if (i != null) i.place = new double[]{p[1], p[2], p[3]};
+                if (i != null) {
+                    double[] nouvelle = {p[1], p[2], p[3]};
+                    // le modèle glisse de sa place d'avant à la nouvelle, le temps qui sépare deux places (sauf grand saut)
+                    double[] ici = i.place == null ? null : place(i, maintenantNs);
+                    boolean saut = ici == null || Math.abs(ici[0] - p[1]) + Math.abs(ici[1] - p[2]) + Math.abs(ici[2] - p[3]) > 8;
+                    i.placeAvant = saut ? nouvelle : ici;
+                    i.placeDureeNs = Math.max(40_000_000L, Math.min(300_000_000L, maintenantNs - i.placeNs));
+                    i.placeNs = maintenantNs;
+                    i.place = nouvelle;
+                }
             }
             case Protocole.LIAISONS -> {
                 Map.Entry<Integer, List<Liaison>> e = Protocole.lireLiaisons(message);
@@ -598,12 +612,20 @@ public final class Lecteur {
         if (i.corps) sortirCorps(i, poses, siege, yaw, poseur);
     }
 
+    /** Place adoucie d'un modèle non porté à l'instant ns. */
+    private static double[] place(Instance i, long ns) {
+        if (i.placeAvant == null || i.placeDureeNs <= 0) return i.place;
+        double f = Math.max(0, Math.min(1, (ns - i.placeNs) / (double) i.placeDureeNs));
+        return new double[]{i.placeAvant[0] + (i.place[0] - i.placeAvant[0]) * f, i.placeAvant[1] + (i.place[1] - i.placeAvant[1]) * f,
+            i.placeAvant[2] + (i.place[2] - i.placeAvant[2]) * f};
+    }
+
     /** Donne au mod la pose du corps du joueur, qu'il dessine avec son vrai skin. */
     private void sortirCorps(Instance i, Pose[] poses, float siege, float yaw, Poseur poseur) {
         boolean porte = siege != 0f;
         if (!porte && i.place == null) return;
         Vector3f recul = Protocole.avant(Protocole.SOI, 0f, i.pantin.recul(), yaw);
-        poseur.corps(instanceId(i), i.pantin.modele(), i.pantin.entiteBase(), poses, recul, porte ? null : i.place, i.teinte);
+        poseur.corps(instanceId(i), i.pantin.modele(), i.pantin.entiteBase(), poses, recul, porte ? null : place(i, dernierDessinNs), i.teinte);
     }
 
     private int instanceId(Instance i) {
@@ -619,16 +641,20 @@ public final class Lecteur {
         Protocole.Morceau m = i.morceaux.get(l.entite());
         if (m == null || m.objet() == 0 || (e.x == 0f && e.y == 0f && e.z == 0f)) return;   // rien à dessiner
         boolean porte = (l.drapeaux() & Protocole.PORTE) != 0;
-        if (!porte && i.place == null) return;
+        boolean suitBase = !porte && !i.pantin.joueur() && i.pantin.entiteBase() >= 0;
+        if (!porte && i.place == null && !suitBase) return;
+        double[] ou = porte || i.place == null ? null : place(i, dernierDessinNs);
+        trace.porte = porte;
+        trace.suitBase = suitBase;
         trace.entite = m.entite();
         trace.objet = m.objet();
         trace.contexte = m.contexte();
         trace.lumiere = m.lumiere();
         trace.drapeaux = l.drapeaux();
         trace.base = i.pantin.entiteBase();
-        trace.x = porte ? Double.NaN : i.place[0];
-        trace.y = porte ? Double.NaN : i.place[1];
-        trace.z = porte ? Double.NaN : i.place[2];
+        trace.x = ou == null ? Double.NaN : ou[0];
+        trace.y = ou == null ? Double.NaN : ou[1];
+        trace.z = ou == null ? Double.NaN : ou[2];
         poseur.dessiner(trace, t, g, e, l.droite());
     }
 

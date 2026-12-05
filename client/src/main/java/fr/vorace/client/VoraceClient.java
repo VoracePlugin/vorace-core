@@ -379,9 +379,9 @@ public final class VoraceClient implements ClientModInitializer {
                     if (objet.isEmpty()) return;
                     double x = m.x, y = m.y, z = m.z;
                     int lumiere;
-                    if (Double.isNaN(x)) {
+                    Entity porteur = m.porte || m.suitBase ? monde.getEntity(m.base) : null;
+                    if (m.porte) {
                         // porté par le joueur : là où le jeu poserait un passager, au sommet de sa boîte
-                        Entity porteur = monde.getEntity(m.base);
                         if (porteur == null) return;
                         Vec3 p = porteur.getPosition(partiel);
                         x = p.x;
@@ -389,6 +389,13 @@ public final class VoraceClient implements ClientModInitializer {
                         z = p.z;
                         lumiere = LevelRenderer.getLightColor(monde, BlockPos.containing(porteur.getEyePosition(partiel)));
                     } else {
+                        Vec3 p = porteur == null ? null : porteur.getPosition(partiel);
+                        if (p != null && (Double.isNaN(x) || p.distanceToSqr(x, y, z) < 4.0)) {
+                            // modèle d'un mob (sa place est celle du mob) : il suit le mob tel que le jeu le déplace, image par image
+                            x = p.x;
+                            y = p.y;
+                            z = p.z;
+                        } else if (Double.isNaN(x)) return;
                         lumiere = LevelRenderer.getLightColor(monde, BlockPos.containing(x, y + 1.0, z));
                     }
                     aDessiner.add(new Dessin(objet, CONTEXTES[m.contexte >= 0 && m.contexte < CONTEXTES.length ? m.contexte : 0],

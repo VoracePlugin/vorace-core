@@ -110,6 +110,9 @@ mod:
   #   corps    : (1.19.0) le mod dessine le corps du joueur avec son vrai skin, membres soudés aux jointures ; armure et
   #              objets tenus en morceaux ; le serveur ne cache plus le vrai joueur, le mod s'en charge
   dessin-pantins: entites
+  # (1.20.0) Les autres modèles (mobs, effets des coups, modèles posés) dessinés par le mod, de la même façon : plus aucun
+  # paquet d'entité pour eux. Mêmes réserves (mod obligatoire). Aussi : /vorace mod modeles mod|entites.
+  dessin-modeles: false
 
 modeles:
   # Modèles animés (plugins/Vorace/modeles-animes/*.bbmodel) : nombre de tics entre deux images de l'animation.

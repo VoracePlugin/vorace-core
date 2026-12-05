@@ -15,7 +15,7 @@ cp "$JAR" plugins/
 mkdir -p plugins/Vorace
 # (aussi sur un bloc : à la première personne l'essai baisse le regard vers le sol pour avoir les bras du pantin dans l'image)
 # mod obligatoire et pantins dessinés par le mod : aucun morceau de pantin n'est envoyé au jeu comme entité
-printf 'pantin:\n  coups-temporaires: true\n  coups-temporaires-blocs: true\nmod:\n  obligatoire: true\n  dessin-pantins: %s\n' "${VORACE_DESSIN:-corps}" > plugins/Vorace/config.yml
+printf 'pantin:\n  coups-temporaires: true\n  coups-temporaires-blocs: true\nmod:\n  obligatoire: true\n  dessin-pantins: %s\n  dessin-modeles: %s\n' "${VORACE_DESSIN:-corps}" "${VORACE_MODELES:-true}" > plugins/Vorace/config.yml
 URL=$(curl -fsSL "https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["downloads"]["server:default"]["url"])')
 echo "Paper : $URL"
 curl -fsSL -o paper.jar "$URL"
@@ -120,7 +120,8 @@ echo "===== Captures"; ls -la "$RACINE/client/run/screenshots" 2>/dev/null
 grep -aq "ESSAI FIN" jeu.txt || { echo "ECHEC : le jeu n'est pas allé au bout de l'essai"; exit 1; }
 grep -aq "Mod client : Essai" journal.txt || { echo "ECHEC : le serveur n'a pas reconnu le mod"; exit 1; }
 POSES=$(grep -a "ESSAI FIN" jeu.txt | grep -o 'poses=[0-9]*' | cut -d= -f2)
-[ "${POSES:-0}" -gt 100 ] || { echo "ECHEC : le mod n'a posé aucun morceau (poses=${POSES:-0})"; exit 1; }
+TOUT=$(( ${POSES:-0} + $(grep -a "ESSAI FIN" jeu.txt | tail -1 | grep -o 'morceaux=[0-9]*' | cut -d= -f2 || echo 0) ))
+[ "${TOUT:-0}" -gt 100 ] || { echo "ECHEC : le mod n'a posé ni dessiné aucun morceau (poses=${POSES:-0})"; exit 1; }
 # coups au clic : le mod en a fait partir, et le serveur a joué la même animation à chaque fois (ou presque)
 FIN=$(grep -a "ESSAI FIN" jeu.txt | tail -1)
 PREDITS=$(echo "$FIN" | grep -o 'predits=[0-9]*' | cut -d= -f2)

@@ -102,6 +102,7 @@ public final class ModClient implements PluginMessageListener, Listener {
         boolean avant = obligatoire;
         obligatoire = plugin.getConfig().getBoolean("mod.obligatoire", false);
         dessin = lireDessin(plugin.getConfig().getString("mod.dessin-pantins", "entites"));
+        dessinModeles = plugin.getConfig().getBoolean("mod.dessin-modeles", false);
         delaiRefus = Math.max(3, Math.min(60, plugin.getConfig().getInt("mod.delai-refus-secondes", 10))) * 20L;
         if (!actif) joueurs.clear();
         if (obligatoire && !actif) plugin.getLogger().warning("mod.obligatoire est sans effet : mod.actif est à false.");
@@ -116,6 +117,23 @@ public final class ModClient implements PluginMessageListener, Listener {
     /** 0 : entités d'affichage ; 1 : morceaux dessinés par le mod ; 2 : corps du joueur dessiné par le mod avec son vrai skin. */
     private int dessin;
     private final Map<Integer, byte[]> peauxEcrites = new HashMap<>();
+    private boolean dessinModeles;
+
+    /**
+     * Les autres modèles (mobs, effets des coups, modèles posés) sont-ils dessinés par le mod (mod.dessin-modeles) ? Comme
+     * pour les pantins, leurs morceaux ne sont alors envoyés à aucun jeu comme entités.
+     */
+    public boolean dessineModeles() {
+        return actif && dessinModeles;
+    }
+
+    /** Règle mod.dessin-modeles, l'écrit dans config.yml et refait les modèles en place. */
+    public void dessineModeles(boolean oui) {
+        plugin.getConfig().set("mod.dessin-modeles", oui);
+        ecrireDansConfig("dessin-modeles", String.valueOf(oui));
+        lireReglages();
+        if (plugin.modeles() != null) plugin.modeles().refaireModeles();
+    }
     /** Objets des morceaux : leur numéro (par objet, puis par contenu : deux copies du même objet ont le même numéro). */
     private final IdentityHashMap<org.bukkit.inventory.ItemStack, Integer> idsObjets = new IdentityHashMap<>();
     private final Map<String, Integer> idsContenuObjets = new HashMap<>();
@@ -397,8 +415,12 @@ public final class ModClient implements PluginMessageListener, Listener {
         Protocole.Image image = null;
         List<Animation> anims = null;
         // pantin dessiné par le mod : au moins aussi loin que le jeu montre les joueurs (sinon on ne verrait plus personne)
-        double loin2 = i.dessinMod ? Math.max(portee2, 128.0 * 128.0) : portee2;
+        double loin2 = i.dessinMod && i.pantin ? Math.max(portee2, 128.0 * 128.0) : portee2;
+        // modèle dessiné par le mod et non porté par un joueur : sa place, redonnée à tous quand elle change
         byte[] place = i.dessinMod && i.siegeMod == 0f ? Protocole.place(i.idMod, l.getX(), l.getY(), l.getZ()) : null;
+        boolean bouge = place != null && (i.placeMod == null || i.placeMod[0] != l.getX() || i.placeMod[1] != l.getY() || i.placeMod[2] != l.getZ());
+        if (place != null) i.placeMod = new double[]{l.getX(), l.getY(), l.getZ()};
+        else i.placeMod = null;
         for (Etat e : joueurs.values()) {
             Player p = e.joueur;
             if (!p.isOnline() || !p.getWorld().equals(l.getWorld()) || p.getLocation().distanceSquared(l) > loin2 || !i.serviMod(p.getUniqueId())) {
@@ -411,8 +433,10 @@ public final class ModClient implements PluginMessageListener, Listener {
                 anims = new ArrayList<>(i.couchesMod.size());
                 image = construire(i, anims);
             }
+            int[] avant = e.instances.get(i.idMod);
+            boolean decouvre = avant == null || avant[0] != i.versionMod;
             connaitre(e, i);
-            if (place != null) envoyer(e, place);
+            if (place != null && (bouge || decouvre)) envoyer(e, place);
             for (Animation a : anims) {
                 if (a == null) continue;
                 int id = idAnimation(a);

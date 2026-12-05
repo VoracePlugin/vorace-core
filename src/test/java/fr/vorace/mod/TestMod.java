@@ -412,6 +412,41 @@ public final class TestMod {
         });
         verifier(apres[0] == 0, "pantin dessiné par le mod : en veille (ou caché pour ce joueur), plus rien n'est dessiné");
 
+        // --- modèle non porté (effet, mob) dessiné par le mod : il suit sa base, ou glisse d'une place à la suivante
+        Lecteur lp = new Lecteur();
+        lp.exact(true);
+        lp.recevoir(Protocole.squelette(1, m), 0);
+        lp.recevoir(Protocole.animation(10, essai), 0);
+        lp.recevoir(Protocole.pantin(new Protocole.Pantin(12, 1, 55, 1f, 0f, false, new int[]{1001})), 0);
+        Pose[] pr0 = Animateur.posesCompletes(m, List.of(), 0f, 1f, 0, 0, 0);
+        int osP = 1;
+        while (pr0[osP] == null) osP++;
+        lp.recevoir(Protocole.liaisons(12, List.of(Protocole.lier(1001, osP, 0, pr0[osP], null, pr0[osP].translation(), pr0[osP].rotation(), pr0[osP].echelle(),
+            Animateur.demiTour()))), 0);
+        lp.recevoir(Protocole.objet(5, new byte[]{9}), 0);
+        lp.recevoir(Protocole.parties(12, List.of(new Protocole.Morceau(1001, 5, 0, false))), 0);
+        long tp = 1_000_000_000L;
+        lp.recevoir(Protocole.images(List.of(new Protocole.Image(12, 0f, 0, 0, 0, 0, Float.NaN, 0f, List.of()))), tp);
+        double[] vus = new double[8];
+        Lecteur.Poseur pp = new Lecteur.Poseur() {
+            public void poser(int e, Vector3f tt, Quaternionf g, Vector3f ee, Quaternionf d) { vus[7]++; }
+            public void dessiner(Lecteur.Trace tr, Vector3f tt, Quaternionf g, Vector3f ee, Quaternionf d) {
+                vus[0] = tr.x; vus[1] = tr.y; vus[2] = tr.z; vus[3] = tr.suitBase ? 1 : 0; vus[4] = tr.porte ? 1 : 0; vus[5]++;
+            }
+        };
+        lp.dessiner(tp, md, pp);
+        boolean sansPlace = vus[5] == 1 && vus[3] == 1 && vus[4] == 0 && Double.isNaN(vus[0]);
+        lp.recevoir(Protocole.place(12, 10, 64, 10), tp);
+        lp.dessiner(tp, md, pp);
+        boolean premierePlace = vus[0] == 10 && vus[1] == 64 && vus[2] == 10;
+        lp.recevoir(Protocole.images(List.of(new Protocole.Image(12, 0f, 0, 0, 0, 0, Float.NaN, 0f, List.of()))), tp + 100_000_000L);
+        lp.recevoir(Protocole.place(12, 12, 64, 10), tp + 100_000_000L);
+        lp.dessiner(tp + 150_000_000L, md, pp);
+        boolean milieu = Math.abs(vus[0] - 11) < 1e-6;
+        lp.dessiner(tp + 250_000_000L, md, pp);
+        verifier(sansPlace && premierePlace && milieu && vus[0] == 12 && vus[7] == 0,
+            "modèle non porté dessiné par le mod : il suit sa base, prend sa place quand elle arrive, et glisse vers la suivante (à mi-chemin au milieu)");
+
         // --- corps du joueur dessiné avec son vrai skin : boîtes, zones du skin, jointures soudées
         List<Corps.Boite> large = Corps.boites(m, false), fins = Corps.boites(m, true);
         int paires = 0, bras = 0;

@@ -413,6 +413,11 @@ public final class Modeles {
         for (Instance i : new ArrayList<>(instances.values())) if (i.pantin && i.base instanceof Player) i.reconstruire();
     }
 
+    /** Refait les entités de tous les modèles (le réglage mod.dessin-modeles a changé). */
+    public void refaireModeles() {
+        for (Instance i : new ArrayList<>(instances.values())) if (!(i.pantin && i.base instanceof Player)) i.reconstruire();
+    }
+
     /** Retire le pantin en veille d'un joueur, s'il en a un. */
     void oublierVeille(UUID joueur) {
         Instance v = veilles.remove(joueur);
@@ -1446,9 +1451,12 @@ public final class Modeles {
         void reconstruire() {
             supprimerParties();
             ModClient mcDessin = plugin.modClient();
-            dessinMod = mcDessin != null && mcDessin.dessinePantins() && pantin && mob && base instanceof Player;
+            boolean pantinDeJoueur = pantin && mob && base instanceof Player;
+            // (1.20.0) les autres modèles (mobs, effets, modèles posés) aussi, avec mod.dessin-modeles ; pas un modèle visé
+            // (sort tendu vers sa cible : ses poses ne sont pas données au mod)
+            dessinMod = mcDessin != null && (pantinDeJoueur ? mcDessin.dessinePantins() : mcDessin.dessineModeles() && visee == null);
             osPeauMod.clear();
-            if (dessinMod && mcDessin.dessineCorps()) {
+            if (dessinMod && pantinDeJoueur && mcDessin.dessineCorps()) {
                 for (fr.vorace.mod.Corps.Boite b : fr.vorace.mod.Corps.boites(modele, false)) osPeauMod.add(b.os());
             }
             corpsMod = !osPeauMod.isEmpty();
@@ -1654,6 +1662,8 @@ public final class Modeles {
         final Map<Integer, ItemStack> objetsMod = new HashMap<>();
         final List<Integer> objetsChangesMod = new ArrayList<>();
         int revisionObjetsMod;
+        /** Dernière place donnée au mod (modèle non porté) : elle n'est renvoyée que si elle change. */
+        double[] placeMod;
 
         /** Montre une entité à un joueur, sauf un morceau d'un pantin dessiné par le mod (personne ne le reçoit). */
         private void montrerA(Player j, org.bukkit.entity.Entity d) {
@@ -2697,6 +2707,16 @@ public final class Modeles {
                     base.addPassenger(d);
                 }
                 derniere = l;
+            } else if (dessinMod) {
+                // dessiné par le mod : personne ne reçoit ces entités, on les garde seulement près de leur base
+                if (posMorceaux == null || !posMorceaux.getWorld().equals(l.getWorld()) || posMorceaux.distanceSquared(l) > 64.0) {
+                    Location c = l.clone();
+                    c.setYaw(0);
+                    c.setPitch(0);
+                    for (Display d : affichages()) d.teleport(c);
+                    posMorceaux = c;
+                }
+                derniere = l;
             } else if (derniere == null || !derniere.getWorld().equals(l.getWorld()) || derniere.distanceSquared(l) > 1e-6) {
                 Location c = l.clone();
                 c.setYaw(0);
@@ -3268,7 +3288,11 @@ public final class Modeles {
                         }
                     }
                     Instance inv = apparition(p[1], ici, lacet, p[2], t * taille);
-                    if (inv != null) inv.visee = vers;
+                    if (inv != null) {
+                        inv.visee = vers;
+                        // un modèle visé n'est pas dessiné par le mod : ses entités redeviennent visibles
+                        if (vers != null && inv.dessinMod) inv.reconstruire();
+                    }
                     if (inv != null && spectateurs != null) {
                         List<Player> vus = new ArrayList<>();
                         for (UUID u : spectateurs) { Player j = Bukkit.getPlayer(u); if (j != null) vus.add(j); }

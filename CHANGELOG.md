@@ -1,5 +1,14 @@
 # Journal des changements
 
+## 1.20.0
+
+- **Mobs, effets et modèles posés dessinés par le mod** (`mod.dessin-modeles`, faux par défaut ; mod client 0.5.0) : comme
+  pour les pantins, leurs entités d'affichage restent sur le serveur, invisibles pour tous, et le mod dessine leurs
+  morceaux lui-même. Un modèle porté par un mob suit le mob tel que le jeu le déplace ; un modèle sans entité connue du
+  jeu (effet d'un coup) reçoit sa place (`PLACE`, seulement quand elle change) et glisse de l'une à l'autre.
+  `/vorace mod modeles [mod|entites]`. Les modèles visés (sorts tendus vers leur cible) restent des entités.
+- Le serveur ne déplace plus à chaque tic les entités d'un modèle dessiné par le mod (seulement quand sa base s'éloigne).
+
 ## 1.19.0
 
 - **Le corps du joueur dessiné par le mod avec son vrai skin** (`mod.dessin-pantins: corps` ; mod client 0.4.0, protocole 4) :
