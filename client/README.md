@@ -1,0 +1,34 @@
+# Vorace Client
+
+Le mod client de Vorace (Fabric, Minecraft 1.21.4). Facultatif : un joueur sans le mod joue comme avant.
+
+## Ce qu'il fait
+
+Vorace anime ses modèles (pantins des joueurs, mobs, effets) avec des entités d'affichage, et envoie une pose toutes les
+deux images du serveur (dix par seconde) ; le jeu glisse d'une pose à l'autre, morceau par morceau. Un coup rapide tient
+alors en une ou deux poses, et les morceaux se décollent pendant les mouvements vifs.
+
+Avec le mod, le serveur envoie en plus de quoi **calculer** les poses : le squelette, les animations, et à chaque image
+les couches en cours (quelle animation, à quel instant, avec quel poids, où regarde la tête). Le jeu du joueur refait le
+calcul à chaque image de son écran, avec le même code que le serveur (`Animateur`). Le serveur garde toute la logique :
+le mod ne décide de rien, il dessine.
+
+## Dans le jeu
+
+- `/voracemod` : état du mod (serveur reconnu, modèles pilotés, animations reçues).
+- `/voracemod bascule` : coupe ou remet le pilotage, pour comparer avec et sans.
+
+## Compiler
+
+GitHub Actions (`.github/workflows/mod-client.yml`) compile le mod à chaque changement et range le jar sur la branche
+`mod-client-dist` (`mod/vorace-client-<version>.jar`, avec `mod/dernier.json` pour l'installateur).
+À la main : `gradle build` dans ce dossier (Gradle 9.8, Java 21 ou plus).
+
+Le cœur du mod (`fr.vorace.mod.Protocole`, `fr.vorace.mod.Lecteur`, `fr.vorace.modeles.Animateur`, `ModeleBB`, `Molang`)
+est compilé depuis les sources du plugin : un seul code pour le serveur et le jeu.
+
+## Essais
+
+- `gradle tests` à la racine : `fr.vorace.mod.TestMod` (messages, lecteur contre les transformations du serveur).
+- `outils/essai-client.sh` : un serveur Paper avec Vorace et un vrai jeu avec le mod sous un écran virtuel ; le mod note
+  ce qu'il pilote et prend des captures (rangées sur `mod-client-dist`, dossier `essais/`).

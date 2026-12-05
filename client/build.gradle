@@ -38,6 +38,18 @@ dependencies {
 	mappings loom.officialMojangMappings()
 	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	// pour l'essai du jar final : ce qu'un joueur aura dans son dossier mods
+	productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+// Essai du jar final (celui que les joueurs installent, avec les noms du jeu d'origine) dans un jeu comme le leur :
+// outils/essai-client.sh le lance quand VORACE_TACHE=essaiProduction.
+tasks.register('essaiProduction', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+	mods.from(tasks.named('remapJar'))
+	mods.from(configurations.productionRuntimeMods)
+	useXVFB = false   // l'écran virtuel est déjà fourni par le script
+	jvmArgs.add("-Dvorace.client.essai=${System.getenv('VORACE_ESSAI') ?: '50'}")
+	programArgs.addAll('--username', 'Essai', '--quickPlayMultiplayer', '127.0.0.1:25565')
 }
 
 processResources {

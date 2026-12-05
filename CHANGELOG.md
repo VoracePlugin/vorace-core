@@ -1,5 +1,20 @@
 # Journal des changements
 
+## 1.15.0
+
+- **Mod client (facultatif pour les joueurs)** : un joueur qui a le mod « Vorace Client » (Fabric 1.21.4, dossier `client/`)
+  reçoit sur le canal `vorace:mod` le squelette, les animations et l'état des couches de chaque modèle animé (pantins des
+  joueurs, mobs, effets). Son jeu recalcule alors les poses à chaque image de l'écran avec le même `Animateur` que le
+  serveur : le geste suit la courbe de l'animation au lieu de glisser d'une pose à l'autre dix fois par seconde, et tous les
+  morceaux d'un modèle sortent du même calcul (ils ne se décollent plus). Le serveur garde toute la logique ; pour les
+  joueurs sans le mod, rien ne change (ils ne reçoivent rien de plus).
+- `/vorace mod` : joueurs en ligne qui ont le mod. Réglages `mod.actif`, `mod.modeles` (tous ou pantins), `mod.portee`.
+- Dans le jeu du joueur : `/voracemod` (état du mod) et `/voracemod bascule` (couper ou remettre le pilotage, pour comparer).
+- Les modèles visés (sorts tendus vers leur cible) ne sont pas pilotés par le mod pour l'instant.
+- Installateur Windows (`installateur/`, Go) : installe Fabric, le mod et Fabric API dans un profil du launcher officiel.
+- Essais : `fr.vorace.mod.TestMod` (messages relus à l'identique, lecteur du mod contre les transformations du serveur),
+  et `outils/essai-client.sh` (un vrai jeu avec le mod sur un vrai serveur, captures d'écran).
+
 ## 1.14.0
 
 - **Pantin à la première personne, bras seulement** (retour d'Antoine du 4 déc. : « il faut toujours le système de pantin

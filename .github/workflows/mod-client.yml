@@ -76,6 +76,15 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # dev : le mod dans le jeu de développement ; prod : le jar final, dans un jeu comme celui des joueurs
+        include:
+          - nom: dev
+            tache: runClient
+          - nom: prod
+            tache: essaiProduction
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -97,12 +106,14 @@ jobs:
           done
           ls build/libs
       - name: Essai dans le jeu
+        env:
+          VORACE_TACHE: ${{ matrix.tache }}
         run: outils/essai-client.sh build/libs/Vorace-*.jar "$JAVA_HOME_21_X64/bin/java" 50
       - name: Garder les captures
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: essai-jeu
+          name: essai-jeu-${{ matrix.nom }}
           path: |
             client/run/screenshots
             essai-client/jeu.txt
@@ -120,10 +131,12 @@ jobs:
             else
               git worktree add --orphan -b mod-client-dist /tmp/dist
             fi
-            rm -rf /tmp/dist/essais && mkdir -p /tmp/dist/essais
-            cp client/run/screenshots/*.png /tmp/dist/essais/
-            grep -a -E "Vorace Client|ESSAI" essai-client/jeu.txt > /tmp/dist/essais/jeu.txt || true
-            (cd /tmp/dist && git add -A && git commit -q -m "Essai du mod dans le jeu (${GITHUB_SHA::7})" -m "Co-authored-by: ORA-KUN <155745418+ORA-KUN@users.noreply.github.com>" && git push origin mod-client-dist) && break
+            rm -rf /tmp/dist/essais/${{ matrix.nom }} /tmp/dist/essais/*.png /tmp/dist/essais/jeu.txt && mkdir -p /tmp/dist/essais/${{ matrix.nom }}
+            cp client/run/screenshots/*.png /tmp/dist/essais/${{ matrix.nom }}/
+            grep -a -E "Vorace Client|ESSAI" essai-client/jeu.txt > /tmp/dist/essais/${{ matrix.nom }}/jeu.txt || true
+            # le plugin qui va avec le mod, à poser sur le serveur
+            mkdir -p /tmp/dist/plugin && rm -f /tmp/dist/plugin/Vorace-*.jar && cp build/libs/Vorace-*.jar /tmp/dist/plugin/
+            (cd /tmp/dist && git add -A && git commit -q -m "Essai du mod dans le jeu, ${{ matrix.nom }} (${GITHUB_SHA::7})" -m "Co-authored-by: ORA-KUN <155745418+ORA-KUN@users.noreply.github.com>" && git push origin mod-client-dist) && break
             sleep 5
           done
 

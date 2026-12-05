@@ -6,6 +6,8 @@ set -uo pipefail
 JAR=$(realpath "$1")
 JAVA=${2:-java}
 SECONDES=${3:-45}
+# runClient : le mod dans le jeu de développement ; essaiProduction : le jar final, dans un jeu comme celui des joueurs
+TACHE=${VORACE_TACHE:-runClient}
 RACINE=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$RACINE/essai-client/plugins" && cd "$RACINE/essai-client"
 cp "$JAR" plugins/
@@ -37,6 +39,7 @@ cmd "time set 6000"
 
 # le jeu : réglages qui évitent les écrans d'accueil, et le serveur déjà dans la liste avec son pack accepté
 mkdir -p "$RACINE/client/run"
+echo "Tâche du jeu : $TACHE"
 cat > "$RACINE/client/run/options.txt" <<OPT
 onboardAccessibility:false
 skipMultiplayerWarning:true
@@ -82,7 +85,7 @@ SCENARIO=$!
 cd "$RACINE/client"
 # (les dépôts Maven répondent parfois « trop de demandes » aux machines de GitHub : on réessaie tant que le jeu n'a pas démarré)
 for essai in 1 2 3; do
-  VORACE_ESSAI=$SECONDES timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" gradle runClient > "$RACINE/essai-client/jeu.txt" 2>&1
+  VORACE_ESSAI=$SECONDES timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" gradle "$TACHE" > "$RACINE/essai-client/jeu.txt" 2>&1
   CODE=$?
   grep -aq "Vorace Client" "$RACINE/essai-client/jeu.txt" && break
   echo "Le jeu n'a pas démarré (essai $essai) :"; grep -a -E "What went wrong|Could not|429" "$RACINE/essai-client/jeu.txt" | head -5
