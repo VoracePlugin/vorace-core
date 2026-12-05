@@ -275,7 +275,7 @@ public final class VoraceAPI {
      *
      * @param coups     chaque coup : {nom de l'animation (String), début (Integer, ms à partir de maintenant), fin (Integer,
      *                  ms à partir de maintenant ; négatif : sans limite)} ; le premier dont la fenêtre contient le clic part
-     * @param memoireMs un clic donné jusqu'à tant de ms avant le début d'un coup est retenu : le coup part à son début
+     * @param memoireMs un clic donné jusqu'à tant de ms avant le début du premier coup est retenu : il part à son début
      * @param pasSurBloc vrai : un clic sur un bloc (miner) ne lance rien
      * @return faux si le joueur n'a pas le mod, ou si son pantin n'a aucune de ces animations
      */

@@ -90,6 +90,11 @@ public final class Lecteur {
 
     private Annonce annonce;
     private Prediction prediction;
+    /**
+     * Coup parti ici dont le serveur a donné le départ, mais pas encore l'image, quand un clic suivant est déjà retenu
+     * (rafale) : il reste dessiné d'ici et sera confirmé par son image.
+     */
+    private Prediction aConfirmer;
     /** Fin (ns) du temps pendant lequel la main et le corps du jeu restent cachés chez le joueur. */
     private long cacheJusquA = Long.MIN_VALUE / 2;
     private int predites, confirmees, abandonnees, corrigees;
@@ -131,6 +136,7 @@ public final class Lecteur {
         instances.clear();
         annonce = null;
         prediction = null;
+        aConfirmer = null;
         cacheJusquA = Long.MIN_VALUE / 2;
     }
 
@@ -146,16 +152,18 @@ public final class Lecteur {
         if (a == null || (surBloc && (a.drapeaux & Protocole.PAS_SUR_BLOC) != 0)) return false;
         Instance i = instances.get(a.instance);
         if (i == null || i.pantin == null || !squelettes.containsKey(i.pantin.modele()) || i.liaisons.isEmpty()) return false;
-        for (long[] c : a.coups) {
-            if (ns < c[1] - a.memoireNs || ns > c[2] || !animations.containsKey((int) c[0])) continue;
+        for (int k = 0; k < a.coups.size(); k++) {
+            long[] c = a.coups.get(k);
+            // la mémoire de clic ne vaut que pour le premier coup de l'annonce (la suite du combo en cours)
+            if (ns < c[1] - (k == 0 ? a.memoireNs : 0) || ns > c[2] || !animations.containsKey((int) c[0])) continue;
             Prediction p = new Prediction();
             p.instance = a.instance;
             p.anim = (int) c[0];
             p.departNs = Math.max(ns, c[1]);
+            if (prediction != null && prediction.suivie) aConfirmer = prediction;
             prediction = p;
             annonce = null;   // une annonce sert pour un seul clic : le serveur annonce la suite après chaque coup
             predites++;
-            cacheJusquA = p.departNs + PREDICTION_NS;
             return true;
         }
         return false;
@@ -164,7 +172,7 @@ public final class Lecteur {
     /** Vrai tant que la main et le corps du jeu doivent rester cachés chez le joueur (coup prédit en cours). */
     public boolean cacheJoueur(long ns) {
         Prediction p = prediction;
-        return (p == null || ns >= p.departNs) && ns < cacheJusquA;
+        return aConfirmer != null || (p != null && ns >= p.departNs && ns - p.departNs <= PREDICTION_NS) || ns < cacheJusquA;
     }
 
     /** Coups prédits : {partis, confirmés par le serveur, abandonnés (le serveur n'a rien joué), corrigés (il a joué autre chose)}. */
@@ -225,6 +233,7 @@ public final class Lecteur {
                 int id = Protocole.lireFin(message);
                 instances.remove(id);
                 if (prediction != null && prediction.instance == id) prediction = null;
+                if (aConfirmer != null && aConfirmer.instance == id) aConfirmer = null;
             }
             case Protocole.VEILLE -> {
                 int[] v = Protocole.lireVeille(message);
@@ -239,6 +248,11 @@ public final class Lecteur {
             case Protocole.DEPART -> {
                 int[] d = Protocole.lireDepart(message);
                 Prediction p = prediction;
+                if (aConfirmer != null && aConfirmer.instance == d[0]) {
+                    // un nouveau départ avant l'image du coup d'avant : celui-là ne sera plus confirmé
+                    aConfirmer = null;
+                    cacheJusquA = maintenantNs + CACHE_APRES_NS;
+                }
                 if (p != null && p.instance == d[0]) {
                     if (p.anim == d[1]) p.suivie = true;
                     else {
@@ -251,6 +265,9 @@ public final class Lecteur {
             }
             case Protocole.PREVU -> {
                 Protocole.Prevu p = Protocole.lirePrevu(message);
+                // un coup parti ici attend encore la réponse du serveur : cette annonce a été écrite avant qu'il ne voie le
+                // clic, elle est dépassée (la bonne suivra le départ du coup)
+                if (prediction != null && !prediction.suivie) break;
                 if (p.coups().isEmpty()) annonce = null;
                 else {
                     Annonce a = new Annonce();
@@ -277,7 +294,8 @@ public final class Lecteur {
         boolean reprise = i.premiere || ns - i.derniereImageNs > PERIME_NS;
         i.veille = false;
         // le serveur joue-t-il le coup parti ici au clic ? Alors son animation continue d'ici, avec son avance
-        Prediction pr = prediction != null && prediction.suivie && instances.get(prediction.instance) == i ? prediction : null;
+        Prediction pr = aConfirmer != null && instances.get(aConfirmer.instance) == i ? aConfirmer
+            : prediction != null && prediction.suivie && instances.get(prediction.instance) == i ? prediction : null;
         CoucheImage confirmee = null;
         if (pr != null) {
             for (CoucheImage c : im.couches()) if (c.anim() == pr.anim && !c.partielle()) { confirmee = c; break; }
@@ -331,9 +349,10 @@ public final class Lecteur {
         if (confirmee != null) {
             // les autres couches (fin du coup d'avant...) repartent de zéro : à l'écran il n'y avait que le coup prédit
             for (Couche c : nouvelles) if (c.anim != pr.anim || c.partielle) c.poids = 0f;
-            prediction = null;
+            if (pr == aConfirmer) aConfirmer = null;
+            else prediction = null;
             confirmees++;
-            cacheJusquA = ns + CACHE_APRES_NS;
+            cacheJusquA = Math.max(cacheJusquA, ns + CACHE_APRES_NS);
             if (reprise && !exact) {
                 // sortie de veille : le corps était déjà tourné comme le regard, on ne saute que sur ce que la veille ignorait
                 i.yaw = i.yawCible;
@@ -397,7 +416,13 @@ public final class Lecteur {
             abandonnees++;
             cacheJusquA = Long.MIN_VALUE / 2;
         }
-        Instance predite = pr == null || maintenantNs < pr.departNs ? null : instances.get(pr.instance);
+        if (aConfirmer != null && maintenantNs - aConfirmer.departNs > PREDICTION_NS) {
+            aConfirmer = null;
+            abandonnees++;
+        }
+        // le coup dessiné d'ici : celui du dernier clic s'il est parti, sinon celui d'avant qui attend encore son image
+        if (pr == null || maintenantNs < pr.departNs) pr = aConfirmer;
+        Instance predite = pr == null ? null : instances.get(pr.instance);
         for (Iterator<Instance> it = instances.values().iterator(); it.hasNext(); ) {
             Instance i = it.next();
             ModeleBB m = i.pantin == null ? null : squelettes.get(i.pantin.modele());

@@ -196,6 +196,37 @@ public final class TestMod {
         l.clic(t5 + 2600 * ms, false);
         double e8 = ecartA(l, t5 + 2650 * ms, monde, pose.apply(salut, 0.05));
         verifier(e8 < 2e-4, "fenêtre : après la fin de la première, c'est le coup suivant de l'annonce qui part (écart " + e8 + ")");
+
+        // une annonce écrite avant que le serveur ne voie le clic est dépassée : elle ne relance pas un coup (clics en rafale)
+        l.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 0, -1)), 0, 0)), t5 + 2700 * ms);
+        verifier(!l.annonce() && !l.clic(t5 + 2710 * ms, false), "rafale : pendant un coup parti ici et pas encore joué par le serveur, une annonce est ignorée");
+        l.recevoir(Protocole.depart(7, 11), t5 + 2750 * ms);
+        l.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 300, 600), new Protocole.Coup(11, 601, -1)), 0, 0)), t5 + 2750 * ms);
+        verifier(l.annonce() && !l.clic(t5 + 2760 * ms, false), "rafale : après le départ donné par le serveur, l'annonce suivante est prise ; un clic trop tôt ne lance rien");
+        Lecteur l9 = new Lecteur();
+        l9.recevoir(Protocole.squelette(1, m), 0);
+        l9.recevoir(Protocole.animation(10, essai), 0);
+        l9.recevoir(Protocole.animation(11, salut), 0);
+        l9.recevoir(Protocole.pantin(new Protocole.Pantin(7, 1, 99, 1f, RECUL, true, tr.keySet().stream().mapToInt(Integer::intValue).toArray())), 0);
+        l9.recevoir(Protocole.liaisons(7, liaisons(repos, tr, yaw)), 0);
+        l9.recevoir(Protocole.veille(7, SIEGE), 0);
+        l9.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 300, 600), new Protocole.Coup(11, 1000, -1)), 350, 0)), 0);
+        verifier(!l9.clic(700 * ms, false), "mémoire : elle ne vaut que pour le premier coup de l'annonce (clic 0,3 s avant le second : rien)");
+
+        // rafale : le clic suivant est retenu alors que l'image du coup en cours n'est pas encore arrivée ; ce coup garde son avance
+        long t9 = 2000 * ms;
+        l9.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(10, 0, -1)), 0, 0)), t9);
+        l9.clic(t9, false);
+        l9.recevoir(Protocole.depart(7, 10), t9 + 100 * ms);
+        l9.recevoir(Protocole.prevu(new Protocole.Prevu(7, List.of(new Protocole.Coup(11, 300, 900)), 350, 0)), t9 + 100 * ms);
+        boolean retenu = l9.clic(t9 + 110 * ms, false);
+        double e9 = ecartA(l9, t9 + 120 * ms, monde, pose.apply(essai, 0.12));
+        l9.recevoir(Protocole.images(List.of(new Protocole.Image(7, yaw, 0f, 0f, 0f, 0f, 40f, SIEGE, List.of(new Protocole.CoucheImage(10, 0f, 1f, 1f, false))))), t9 + 130 * ms);
+        double e10 = ecartA(l9, t9 + 200 * ms, monde, pose.apply(essai, 0.2));
+        verifier(retenu && e9 < 2e-4 && e10 < 2e-4 && l9.predictions()[1] == 1 && l9.cacheJoueur(t9 + 200 * ms),
+            "rafale : clic retenu avant l'image du coup en cours, ce coup continue d'ici puis garde son avance (écarts " + e9 + ", " + e10 + ")");
+        double e11 = ecartA(l9, t9 + 100 * ms + 300 * ms + 40 * ms, monde, pose.apply(salut, 0.04));
+        verifier(e11 < 2e-4, "rafale : le coup retenu part ensuite au début de sa fenêtre (écart " + e11 + ")");
     }
 
     public static void main(String[] args) throws Exception {

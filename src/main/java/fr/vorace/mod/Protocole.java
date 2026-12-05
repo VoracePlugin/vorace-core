@@ -123,7 +123,7 @@ public final class Protocole {
     public record Coup(int anim, int debutMs, int finMs) {}
 
     /**
-     * @param memoireMs un clic donné jusqu'à tant de millisecondes avant le début d'un coup est retenu : le coup part à son début
+     * @param memoireMs un clic donné jusqu'à tant de millisecondes avant le début du premier coup est retenu : il part à son début
      * @param drapeaux  {@link #PAS_SUR_BLOC}
      */
     public record Prevu(int instance, List<Coup> coups, int memoireMs, int drapeaux) {}
