@@ -12,7 +12,7 @@ const note = (qui, quoi, plus = {}) => sortie.write(JSON.stringify({ qui, t: ns(
 function bonjour() {
   const v = Buffer.from('essai', 'utf8');
   const b = Buffer.alloc(1 + 4 + 2 + v.length);
-  b.writeUInt8(0, 0); b.writeInt32BE(4, 1); b.writeUInt16BE(v.length, 5); v.copy(b, 7);
+  b.writeUInt8(0, 0); b.writeInt32BE(5, 1); b.writeUInt16BE(v.length, 5); v.copy(b, 7);
   return b;
 }
 function creer(nom) {
@@ -34,6 +34,7 @@ function creer(nom) {
     (compte[n] ??= [0, 0]); compte[n][0]++; compte[n][1] += tampon.length;
   });
   comptes[nom] = compte;
+  bot.on('entitySpawn', (e) => { if (compter && e.name === 'item_display') { (compte['item_display'] ??= [0, 0]); compte['item_display'][0]++; } });
   bot.once('spawn', async () => {
     bot._client.write('custom_payload', { channel: 'minecraft:register', data: Buffer.from('vorace:mod\0') });
     await att(300);
@@ -50,13 +51,14 @@ joueur.once('spawn', async () => {
   while (!fs.existsSync('/tmp/go4')) await att(200);
   if (scenario.startsWith('combo:')) {
     joueur.chat('/essai ' + scenario.slice(6)); await att(4000);
+    if (process.env.COMBO) { joueur.chat('/matsuri combo Predit ' + process.env.COMBO); await att(800); }
     joueur._client.write('block_dig', { status: 6, location: { x: 0, y: 0, z: 0 }, face: 0, sequence: 0 });   // mode combat (touche F)
     await att(1500);
   }
   temoin.chat('/tp Temoin Predit'); await att(1500);
   await joueur.look(0.3, 0, true);
   await att(2500);   // le temps des premières annonces
-  note('Predit', 'debut'); compter = true;
+  note('Predit', 'debut', { id: joueur.entity.id }); compter = true;
   if (scenario === 'coups') {
     // coups espacés, puis rapprochés (pendant le coup d'avant), puis une arme en main, puis en regardant le sol (bloc)
     for (let k = 0; k < 6; k++) { clic(); await att(1300); }
@@ -85,6 +87,7 @@ joueur.once('spawn', async () => {
     const entites = ['spawn_entity', 'entity_metadata', 'set_passengers', 'entity_teleport', 'sync_entity_position', 'entity_destroy', 'rel_entity_move', 'entity_move_look', 'entity_look', 'entity_head_rotation', 'entity_velocity', 'entity_equipment'];
     let e = [0, 0]; for (const n of entites) if (c[n]) { e[0] += c[n][0]; e[1] += c[n][1]; }
     const m = c.custom_payload || [0, 0];
+    console.log(`AFFICHAGES ${nom} : ${(c.item_display || [0])[0]} entités d'affichage d'objet apparues`);
     console.log(`OCTETS ${nom} : paquets d'entités ${e[0]} (${e[1]} o) ; canal du mod ${m[0]} (${m[1]} o) ; ` + Object.entries(c).filter(([n]) => entites.includes(n)).map(([n, v]) => `${n}=${v[0]}/${v[1]}o`).join(' '));
   }
   joueur.chat('/vorace mod');

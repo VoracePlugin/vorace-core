@@ -20,6 +20,12 @@ public final class Sorts {
     public static final long PREDIT_NS = 700_000_000L;
     /** Temps (ns) pendant lequel un sort reste dessiné après son arrêt (éclat, rayon qui s'éteint). */
     public static final long APRES_NS = 450_000_000L;
+    /**
+     * Un tic du serveur (ns). Le serveur n'examine le chemin d'un sort qu'une fois par tic, un pas entier à la fois : vu par
+     * les autres joueurs, un sort part donc un tic après l'arrivée de son départ, pour ne jamais dépasser le point où le
+     * serveur l'arrêtera avant que celui-ci ne le dise.
+     */
+    public static final long TIC_NS = 50_000_000L;
     /** Au-delà de cet écart (blocs) entre l'arrêt vu ici et celui du serveur, un éclat est aussi dessiné au point du serveur. */
     public static final double ECART_FIN = 0.75;
 
@@ -122,7 +128,7 @@ public final class Sorts {
         w.lanceur = v.lanceur();
         w.sort = v.sort();
         ligne(w, v);
-        w.departNs = ns;
+        w.departNs = ns + TIC_NS;
         w.graine = graines++ * 0x9E3779B97F4A7C15L;
         vols.add(w);
     }

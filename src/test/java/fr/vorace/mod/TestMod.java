@@ -424,13 +424,14 @@ public final class TestMod {
         long s0 = 3_000_000_000L;
         lo.recevoir(Protocole.sort(new Protocole.Vol(42, 99, foudre, 0, 64, 0, 0f, 0f, 1f)), s0);
         Sorts.Vol vo = lo.sorts().vols().get(0);
-        double d1 = vo.distance(s0 + 100_000_000L);
-        lo.recevoir(Protocole.finSort(new Protocole.FinSort(42, Protocole.FIN_CIBLE, 0, 64, 6.0, 7)), s0 + 120_000_000L);
-        boolean volePlusLoin = vo.distance(s0 + 130_000_000L) > 4.4 && vo.apresFin(s0 + 130_000_000L) < 0;
-        double arret = vo.distance(s0 + 400_000_000L);
+        double d1 = vo.distance(s0 + 150_000_000L);
+        boolean attendUnTic = vo.distance(s0 + 40_000_000L) == 0;
+        lo.recevoir(Protocole.finSort(new Protocole.FinSort(42, Protocole.FIN_CIBLE, 0, 64, 6.0, 7)), s0 + 170_000_000L);
+        boolean volePlusLoin = vo.distance(s0 + 180_000_000L) > 4.4 && vo.apresFin(s0 + 180_000_000L) < 0;
+        double arret = vo.distance(s0 + 450_000_000L);
         lo.dessiner(s0 + 1_000_000_000L, md, (e, tt, g, ee, d) -> { });
-        verifier(Math.abs(d1 - 4.4) < 1e-5 && volePlusLoin && Math.abs(arret - 6.0) < 1e-6 && vo.genre == Protocole.FIN_CIBLE && lo.sorts().vols().isEmpty(),
-            "sorts vus par un autre joueur : 4,4 blocs en 0,1 s (2,2 par tic), il continue jusqu'au point du serveur (6 blocs), s'y arrête, puis s'en va");
+        verifier(attendUnTic && Math.abs(d1 - 4.4) < 1e-5 && volePlusLoin && Math.abs(arret - 6.0) < 1e-6 && vo.genre == Protocole.FIN_CIBLE && lo.sorts().vols().isEmpty(),
+            "sorts vus par un autre joueur : partis un tic après leur départ (le pas du serveur), 4,4 blocs en 0,1 s (2,2 par tic), il continue jusqu'au point du serveur (6 blocs), s'y arrête, puis s'en va");
         // lancé par le joueur de ce jeu : il part au clic, s'arrête sur l'obstacle vu ici, le serveur le reconnaît sans doublon
         double[] obstacleA = {3.0};
         Lecteur.Monde mm = new Lecteur.Monde() {
