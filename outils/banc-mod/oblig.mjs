@@ -20,5 +20,5 @@ function creer(nom, version) {
   bot.on('end', (r) => console.log(nom, 'fin', ((Date.now() - t0) / 1000).toFixed(1), r));
   return bot;
 }
-creer('SansMod', 0); creer('AvecMod', 2); creer('VieuxMod', 1);
+creer('SansMod', 0); creer('AvecMod', 4); creer('VieuxMod', 1);
 setTimeout(() => process.exit(0), Number(process.argv[2] || 22) * 1000);
