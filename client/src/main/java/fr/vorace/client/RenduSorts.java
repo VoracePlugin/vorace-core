@@ -12,7 +12,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 /**
- * Le dessin des sorts projetés (0.7.0, « Minecraft mais pas Minecraft ») : des formes en cubes nettes, comme le jeu, mais
+ * Le dessin des sorts projetés (« Minecraft mais pas Minecraft ») : des formes en cubes nettes, comme le jeu, mais
  * faites de lumière, avec de la lueur, des étincelles carrées qui volent et retombent, et des éclats qui durent.
  *
  * <p>Deux passes à chaque image : d'abord le « voile » (couleurs posées par-dessus l'image, pas ajoutées : le sort garde sa
