@@ -175,6 +175,9 @@ jobs:
             git worktree add /tmp/dist FETCH_HEAD && (cd /tmp/dist && git checkout -B mod-client-dist)
             mkdir -p /tmp/dist/installateur
             cp Babel-Installateur.exe /tmp/dist/installateur/
+            # lu par l'installateur déjà posé chez les joueurs : il se remplace tout seul quand l'empreinte change
+            V=$(grep '^version=' client/gradle.properties | cut -d= -f2)
+            printf '{"version":"%s","fichier":"installateur/Babel-Installateur.exe","sha256":"%s"}\n' "$V" "$(sha256sum Babel-Installateur.exe | cut -d' ' -f1)" > /tmp/dist/installateur/dernier.json
             cp installateur/reglages.json /tmp/dist/installateur.json
             (cd /tmp/dist && git add -A && { git diff --cached --quiet || git commit -q -m "Installateur (${GITHUB_SHA::7})" -m "Co-authored-by: ORA-KUN <155745418+ORA-KUN@users.noreply.github.com>"; } && git push origin mod-client-dist) && break
             sleep 5
@@ -194,9 +197,9 @@ jobs:
           $jeu = Join-Path $env:RUNNER_TEMP ".babel"
           New-Item -ItemType Directory -Force $mc | Out-Null
           '{"profiles":{"abc":{"name":"","type":"latest-release"}},"version":3}' | Set-Content -Encoding utf8NoBOM (Join-Path $mc "launcher_profiles.json")
-          .\Babel-Installateur.exe --sans-lancer --sans-pause --minecraft $mc --dossier $jeu
+          .\Babel-Installateur.exe --sans-maj --sans-lancer --sans-pause --minecraft $mc --dossier $jeu
           if ($LASTEXITCODE -ne 0) { throw "l'installateur a échoué ($LASTEXITCODE)" }
-          .\Babel-Installateur.exe --sans-lancer --sans-pause --minecraft $mc --dossier $jeu
+          .\Babel-Installateur.exe --sans-maj --sans-lancer --sans-pause --minecraft $mc --dossier $jeu
           if ($LASTEXITCODE -ne 0) { throw "le second passage a échoué ($LASTEXITCODE)" }
           Get-ChildItem -Recurse $jeu | Select-Object FullName, Length
           Get-ChildItem -Recurse (Join-Path $mc "versions") | Select-Object FullName, Length
@@ -207,4 +210,37 @@ jobs:
           if (-not $p.profiles.'vorace-babel'.lastVersionId.StartsWith("fabric-loader-")) { throw "version Fabric absente du profil" }
           if (-not (Get-ChildItem (Join-Path $jeu "mods") -Filter "vorace-client-*.jar")) { throw "mod Vorace Client absent" }
           if (-not (Get-ChildItem (Join-Path $jeu "mods") -Filter "fabric-api-*.jar")) { throw "Fabric API absent" }
+          # le raccourci « Babel » (bureau) lance la copie posée dans le dossier du jeu
+          if (-not (Test-Path (Join-Path $jeu "Babel.exe"))) { throw "copie de l'installateur absente" }
+          $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) "Babel.lnk"
+          if (-not (Test-Path $lnk)) { throw "raccourci Babel absent" }
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+          Write-Host "Raccourci : $($s.TargetPath) $($s.Arguments)"
+          if ($s.TargetPath -ne (Join-Path $jeu "Babel.exe") -or $s.Arguments -ne "-rapide") { throw "raccourci Babel faux" }
           Write-Host "INSTALLATEUR OK"
+      - name: Launcher trouvé tout seul (installé ailleurs que d'habitude, puis raccourci seul)
+        shell: pwsh
+        run: |
+          $jeu = Join-Path $env:RUNNER_TEMP ".babel-l"
+          $env:VORACE_SANS_STORE = "1"
+          .\Babel-Installateur.exe --sans-maj --ou-est-le-launcher --dossier $jeu
+          Write-Host "(sans launcher : code $LASTEXITCODE)"
+          # launcher classique installé sur un autre disque, dans un dossier « Jeux »
+          $racine = (Get-PSDrive -PSProvider FileSystem | Select-Object -First 1).Root
+          $dossier = Join-Path $racine "Jeux\Minecraft Launcher"
+          New-Item -ItemType Directory -Force $dossier | Out-Null
+          Copy-Item "$env:WINDIR\System32\whoami.exe" (Join-Path $dossier "MinecraftLauncher.exe")
+          $r = .\Babel-Installateur.exe --sans-maj --ou-est-le-launcher --dossier $jeu
+          Write-Host $r
+          if ($r -notlike "*Jeux*MinecraftLauncher.exe*") { throw "launcher installé ailleurs non trouvé" }
+          Remove-Item -Recurse -Force $dossier
+          # seulement un raccourci « Minecraft Launcher » dans le menu Démarrer, vers un dossier inconnu
+          $cache = Join-Path $env:RUNNER_TEMP "cache\ML"
+          New-Item -ItemType Directory -Force $cache | Out-Null
+          Copy-Item "$env:WINDIR\System32\whoami.exe" (Join-Path $cache "MinecraftLauncher.exe")
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) "Minecraft Launcher.lnk"
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); $s.TargetPath = (Join-Path $cache "MinecraftLauncher.exe"); $s.Save()
+          $r = .\Babel-Installateur.exe --sans-maj --ou-est-le-launcher --dossier $jeu
+          Write-Host $r
+          if ($r -notlike "*Minecraft Launcher.lnk*") { throw "raccourci du launcher non trouvé" }
+          Write-Host "LAUNCHER OK"

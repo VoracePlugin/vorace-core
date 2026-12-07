@@ -1,5 +1,13 @@
 # Journal des changements
 
+## Mod client 0.6.1 et installateur (7 déc.)
+
+- **Nom et ombre gardés pendant une animation** : quand le mod dessine le corps d'un joueur, le jeu ne saute plus tout le
+  joueur, seulement son corps et ses couches (armure, objets tenus) ; le nom au-dessus de la tête et l'ombre restent.
+- **Installateur** : trouve tout seul le launcher Minecraft du joueur (ouvert, Microsoft Store, registre, XboxGames,
+  autre disque, raccourcis ; sinon on le glisse dans la fenêtre une fois) ; raccourci « Babel » qui met tout à jour, y
+  compris l'installateur lui-même, puis ouvre le launcher ; une adresse de serveur changée remplace l'ancienne dans la liste.
+
 ## 1.21.0
 
 - **Sorts projetés dessinés par le mod** (`mod.dessin-sorts`, faux par défaut ; mod client 0.6.0, protocole 5) : un plugin

@@ -4,8 +4,11 @@
 	"compatibilityLevel": "JAVA_21",
 	"client": [
 		"DisplayAccessor",
-		"EntityRenderDispatcherMixin",
+		"EntityRenderStateMixin",
+		"EntityRendererInvoker",
+		"EntityRendererMixin",
 		"ItemInHandRendererMixin",
+		"LivingEntityRendererMixin",
 		"LocalPlayerMixin"
 	],
 	"injectors": {

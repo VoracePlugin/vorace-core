@@ -242,3 +242,25 @@ func ajouterServeur(existant []byte, nom, adresse string) []byte {
 	racine.poser("servers", liste)
 	return nbtEcrireFichier(racine)
 }
+
+// retirerServeur enlève de servers.dat le serveur à cette adresse (posé par une version précédente de l'installateur).
+func retirerServeur(existant []byte, adresse string) []byte {
+	racine, err := nbtLireFichier(existant)
+	if err != nil {
+		return existant
+	}
+	liste := racine.Champs["servers"]
+	if liste.Type != nbtListe {
+		return existant
+	}
+	gardes := liste.Liste[:0:0]
+	for _, s := range liste.Liste {
+		if s.Type == nbtCompose && s.Champs["ip"].Texte == adresse {
+			continue
+		}
+		gardes = append(gardes, s)
+	}
+	liste.Liste = gardes
+	racine.poser("servers", liste)
+	return nbtEcrireFichier(racine)
+}
