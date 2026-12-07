@@ -313,7 +313,7 @@ public final class Lecteur {
         if (nom == null) return true;
         String n = nom.toLowerCase(java.util.Locale.ROOT).replaceAll("_(combat|blesse)$", "");
         if (n.endsWith("_gauche") && !n.equals("pas_gauche")) n = n.substring(0, n.length() - 7);
-        return DEBOUT.contains(n) || n.startsWith("tenir_deux_mains") || DEBOUT.contains(racine(n));
+        return DEBOUT.contains(n) || n.startsWith("tenir_deux_mains") || (racine(n) instanceof String r && DEBOUT.contains(r));
     }
 
     /**
