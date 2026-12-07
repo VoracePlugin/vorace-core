@@ -4,8 +4,10 @@
   "minecraft": "1.21.4",
   "memoire": "4G",
   "serveur": {
-    "nom": "Babel",
-    "adresse": ""
+    "nom": "Babel (essai sur ce PC)",
+    "adresse": "localhost"
   },
-  "mods": ["fabric-api"]
+  "mods": [
+    "fabric-api"
+  ]
 }
