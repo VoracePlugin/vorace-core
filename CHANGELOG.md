@@ -1,5 +1,14 @@
 # Journal des changements
 
+## 1.22.2
+
+- **Polices du pack réparées** (Carte d'Orario en carrés blancs) : Minecraft refuse les majuscules dans un chemin de
+  ressource, et une seule suffit pour qu'il rejette toute la police `minecraft:default` (les 1 186 glyphes de Vorace,
+  carte comprise). 205 textures du tableau de quêtes (MatsuriQuetes, ex. `E01-Q001.png`) et les `cadre_A`/`noeud_U` de
+  MatsuriCoeur en avaient. À la construction du pack, les fichiers sous `assets/` sont maintenant renommés en minuscules et
+  les références des JSON réécrites ; un glyphe dont le chemin reste invalide est retiré (erreur au journal) au lieu de
+  casser la police entière.
+
 ## 1.22.1
 
 - **Repos, marche et course refaits** (`pantin_mouvements.bbmodel`, choix d'Antoine : « Minecraft de base, en plus

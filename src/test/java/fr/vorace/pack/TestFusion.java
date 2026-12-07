@@ -78,6 +78,24 @@ public final class TestFusion {
         String mc3 = lire(r3, "pack.mcmeta");
         verifier(mc3.contains("\"min_format\": 84") && mc3.contains("\"max_format\": 999") && !mc3.contains("pack_format"), "format 26.x : min_format/max_format " + mc3);
 
+        // chemins en majuscules : renommés, références réécrites, glyphe irréparable retiré sans casser la police
+        Map<String, byte[]> m = new java.util.LinkedHashMap<>();
+        m.put("assets/vorace/textures/item/tableau/E01-Q001.png", b("PNG-T"));
+        m.put("assets/vorace/textures/item/carte/000.png", b("PNG-C"));
+        m.put("assets/babel/textures/ui/cadre_A.png", b("PNG-A"));
+        m.put("assets/vorace/models/item/titre.json", b("{\"textures\":{\"layer0\":\"vorace:item/tableau/E01-Q001\"}}"));
+        m.put("assets/minecraft/font/default.json", b("{\"providers\":[{\"type\":\"bitmap\",\"file\":\"vorace:item/tableau/E01-Q001.png\",\"chars\":[\"a\"]},"
+            + "{\"type\":\"bitmap\",\"file\":\"vorace:item/carte/000.png\",\"chars\":[\"b\"]},"
+            + "{\"type\":\"bitmap\",\"file\":\"vorace:item/Absent é.png\",\"chars\":[\"c\"]}]}"));
+        m.put("assets/babel/font/arbre.json", b("{\"providers\":[{\"type\":\"bitmap\",\"file\":\"babel:ui/cadre_A.png\",\"chars\":[\"d\"]}]}"));
+        Constructeur.Resultat rm = Constructeur.construire(List.of(Source.enMemoire("m", m)), new Constructeur.Options("Test", new FormatPack(46, 0, "test"), true, null));
+        verifier("PNG-T".equals(lire(rm, "assets/vorace/textures/item/tableau/e01-q001.png")) && lire(rm, "assets/vorace/textures/item/tableau/E01-Q001.png") == null, "texture en majuscules renommée");
+        String fm = lire(rm, "assets/minecraft/font/default.json");
+        verifier(fm.contains("vorace:item/tableau/e01-q001.png") && fm.contains("vorace:item/carte/000.png") && !fm.contains("Absent"), "police : référence réécrite, glyphe invalide retiré, reste gardé " + fm);
+        verifier(lire(rm, "assets/vorace/models/item/titre.json").contains("vorace:item/tableau/e01-q001\""), "modèle : référence sans extension réécrite");
+        verifier(lire(rm, "assets/babel/font/arbre.json").contains("babel:ui/cadre_a.png"), "autre police (MatsuriCoeur) réécrite");
+        verifier(rm.journal().compter(Journal.Niveau.ERREUR) == 1, "une seule erreur : le glyphe irréparable");
+
         // vrais packs passés en argument
         if (args.length > 0) {
             List<Source> vrais = new ArrayList<>();

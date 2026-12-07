@@ -47,6 +47,8 @@ public final class Constructeur {
         }
         if (icone != null) sortie.put("pack.png", icone);
 
+        Normalisation.appliquer(fusion.fichiers(), journal);
+
         int minifies = 0;
         for (Map.Entry<String, byte[]> e : fusion.fichiers().entrySet()) {
             byte[] contenu = e.getValue();
