@@ -118,6 +118,28 @@ final class Essai {
                     message -> JOURNAL.info("ESSAI CAPTURE vorace_inventaire.png {}", mod.etat()));
             }
             if (t == 1200) jeu.setScreen(null);
+            // (7 déc.) les autres styles de sorts, de dos, un toutes les 36 tics, trois captures chacun
+            String[] autres = {"arc", "arcane", "rune", "esprit", "ombre", "eau", "feu", "glace", "sacre", "sceau", "roche"};
+            if (t == 1570 && jeu.screen == null) {
+                jeu.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            }
+            for (int i = 0; i < autres.length; i++) {
+                int t0 = 1580 + i * 36;
+                if (t == t0 - 2) {
+                    jeu.player.setYRot(regardTir[0]);
+                    jeu.player.setXRot(12f);
+                }
+                if (t == t0) jeu.player.connection.sendCommand("vorace mod sort " + autres[i]);
+                if (t == t0 + 1) {
+                    jeu.player.setYRot(regardTir[0] + 62f);
+                    jeu.player.setXRot(18f);
+                }
+                int apres = t - t0;
+                if (apres == 3 || apres == 7 || apres == 12 || apres == 18) {
+                    String nom = String.format("vorace_sort_%04d_%s_%02d.png", t0, autres[i], apres);
+                    Screenshot.grab(jeu.gameDirectory, nom, jeu.getMainRenderTarget(), message -> JOURNAL.info("ESSAI CAPTURE {} {}", nom, mod.sorts()));
+                }
+            }
             if (t == secondes * 20) {
                 JOURNAL.info("ESSAI FIN {}", mod.etat());
                 jeu.stop();

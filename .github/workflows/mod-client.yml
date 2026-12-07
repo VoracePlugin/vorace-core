@@ -113,7 +113,7 @@ jobs:
         env:
           VORACE_TACHE: ${{ matrix.tache }}
           VORACE_PERMANENT: ${{ matrix.permanent }}
-        run: outils/essai-client.sh build/libs/Vorace-*.jar "$JAVA_HOME_21_X64/bin/java" 80
+        run: outils/essai-client.sh build/libs/Vorace-*.jar "$JAVA_HOME_21_X64/bin/java" 102
       - name: Garder les captures
         if: always()
         uses: actions/upload-artifact@v4

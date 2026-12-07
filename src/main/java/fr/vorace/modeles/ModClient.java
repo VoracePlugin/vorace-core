@@ -214,6 +214,18 @@ public final class ModClient implements PluginMessageListener, Listener {
     static {
         STYLES.put("foudre", new Protocole.Sort("foudre", 0x8FB8FF, 0.55f, 2.2f, 24f, 0.15f, 100, 0.6f, false));
         STYLES.put("faisceau", new Protocole.Sort("faisceau", 0xFFC84A, 0.5f, 2.4f, 24f, 0.12f, 100, 0.6f, false));
+        // (7 déc.) les autres sorts du Mage et du Prêtre, en pixels
+        STYLES.put("arc", new Protocole.Sort("arc", 0xFFE14A, 0.5f, 2.6f, 24f, 0.12f, 100, 0.6f, false));
+        STYLES.put("arcane", new Protocole.Sort("arcane", 0xAC5CFF, 0.6f, 1.6f, 24f, 0.15f, 100, 0.6f, false));
+        STYLES.put("rune", new Protocole.Sort("rune", 0xFF8CC4, 0.6f, 1.5f, 24f, 0.15f, 100, 0.6f, false));
+        STYLES.put("esprit", new Protocole.Sort("esprit", 0x6EDEFF, 0.6f, 1.0f, 24f, 0.15f, 100, 0.6f, false));
+        STYLES.put("ombre", new Protocole.Sort("ombre", 0x7A3CC8, 0.7f, 1.2f, 24f, 0.15f, 100, 0.6f, false));
+        STYLES.put("eau", new Protocole.Sort("eau", 0x3C8CFF, 0.55f, 1.4f, 24f, 0.15f, 100, 0.6f, false));
+        STYLES.put("feu", new Protocole.Sort("feu", 0xFF8024, 0.7f, 1.0f, 24f, 0.15f, 100, 0.6f, false));
+        STYLES.put("glace", new Protocole.Sort("glace", 0x9EE6FF, 0.6f, 1.5f, 24f, 0.15f, 100, 0.6f, false));
+        STYLES.put("sacre", new Protocole.Sort("sacre", 0xFFCE5A, 0.6f, 1.5f, 24f, 0.15f, 100, 0.6f, false));
+        STYLES.put("sceau", new Protocole.Sort("sceau", 0x487AFF, 0.6f, 1.3f, 24f, 0.15f, 100, 0.6f, false));
+        STYLES.put("roche", new Protocole.Sort("roche", 0x8A8178, 0.7f, 1.3f, 24f, 0.15f, 100, 0.6f, false));
     }
 
     /**
