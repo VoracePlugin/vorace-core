@@ -68,7 +68,7 @@ func TestInstallation(t *testing.T) {
 	var journal []string
 	dire := func(f string, a ...any) { journal = append(journal, fmt.Sprintf(f, a...)) }
 	o := Options{Minecraft: mc, Jeu: jeu}
-	if err := installer(reglagesEssai(t), src, o, dire); err != nil {
+	if err := installer(reglagesEssai(t), src, &o, dire); err != nil {
 		t.Fatalf("installation : %v\n%s", err, strings.Join(journal, "\n"))
 	}
 	for _, f := range []string{
@@ -110,7 +110,7 @@ func TestInstallation(t *testing.T) {
 	// relancé : rien n'est retéléchargé, rien n'est en double
 	journal = nil
 	created := babel["created"]
-	if err := installer(reglagesEssai(t), src, o, dire); err != nil {
+	if err := installer(reglagesEssai(t), src, &o, dire); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(strings.Join(journal, "\n"), "vorace-client-0.1.0.jar (déjà à jour)") {
@@ -128,7 +128,7 @@ func TestInstallation(t *testing.T) {
 
 	// nouvelle version du mod : l'ancienne est retirée
 	_, src2 := fauxServeur(t, "0.2.0", "jouer.babel.example:25565")
-	if err := installer(reglagesEssai(t), src2, o, dire); err != nil {
+	if err := installer(reglagesEssai(t), src2, &o, dire); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(jeu, "mods", "vorace-client-0.2.0.jar")); err != nil {
@@ -160,7 +160,7 @@ func TestEmpreinteRefusee(t *testing.T) {
 
 func TestMinecraftAbsent(t *testing.T) {
 	_, src := fauxServeur(t, "0.1.0", "")
-	err := installer(reglagesEssai(t), src, Options{Minecraft: filepath.Join(t.TempDir(), "absent"), Jeu: t.TempDir()}, func(string, ...any) {})
+	err := installer(reglagesEssai(t), src, &Options{Minecraft: filepath.Join(t.TempDir(), "absent"), Jeu: t.TempDir()}, func(string, ...any) {})
 	if err == nil || !strings.Contains(err.Error(), "n'est pas installé") {
 		t.Errorf("message attendu quand Minecraft n'est pas installé, reçu : %v", err)
 	}
@@ -187,5 +187,101 @@ func TestServeursGardes(t *testing.T) {
 	// fichier abîmé : on repart d'une liste propre au lieu d'échouer
 	if lu, err := nbtLireFichier(ajouterServeur([]byte{1, 2, 3}, "Babel", "x")); err != nil || len(lu.Champs["servers"].Liste) != 1 {
 		t.Errorf("servers.dat abîmé mal géré")
+	}
+}
+
+func TestTrouvaillesLauncher(t *testing.T) {
+	existe := func(c string) bool {
+		c = strings.ReplaceAll(c, "/", `\`) // essais sous Linux : filepath.Join met des « / »
+		return c == `D:\XboxGames\Minecraft Launcher\Content\Minecraft.exe` || c == `E:\Jeux\Minecraft Launcher\MinecraftLauncher.exe` ||
+			c == `C:\Users\a\Desktop\Minecraft Launcher.lnk`
+	}
+	sortie := "\ufeffR|C:\\Program Files (x86)\\Minecraft Launcher\n" +
+		"L|C:\\Users\\a\\Desktop\\Minecraft Launcher.lnk\n" +
+		"R|\"E:\\Jeux\\Minecraft Launcher\\MinecraftLauncher.exe\",0\n" +
+		"R|D:\\XboxGames\\Minecraft Launcher\n" +
+		"R|E:\\Jeux\\Minecraft Launcher\n" +
+		"bruit sans barre\n"
+	l := lireTrouvailles(sortie, existe)
+	if len(l) != 3 || l[0].Chemin != `E:\Jeux\Minecraft Launcher\MinecraftLauncher.exe` || !strings.HasSuffix(l[1].Chemin, "Minecraft.exe") || l[2].Source != "raccourci" {
+		t.Errorf("trouvailles mal lues : %+v", l)
+	}
+	// un launcher ouvert passe avant tout, puis le Store
+	l = lireTrouvailles("R|D:\\XboxGames\\Minecraft Launcher\nA|Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft\nP|E:\\Jeux\\Minecraft Launcher\\MinecraftLauncher.exe\n", existe)
+	if len(l) != 3 || l[0].Source != "ouvert" || l[1].Appli != "Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft" {
+		t.Errorf("ordre de préférence : %+v", l)
+	}
+	if lireTrouvailles("A|pas une appli\nR|C:\\nulle part\n", existe) != nil {
+		t.Errorf("trouvailles inexistantes gardées")
+	}
+}
+
+func TestLauncherRetenu(t *testing.T) {
+	jeu := t.TempDir()
+	exe := filepath.Join(jeu, "MinecraftLauncher.exe")
+	os.WriteFile(exe, []byte("x"), 0o644)
+	retenirLauncher(jeu, Lanceur{Chemin: exe})
+	if l, ok := trouverLauncher(jeu); !ok || l.Chemin != exe {
+		t.Errorf("launcher retenu non relu : %+v", l)
+	}
+	retenirLauncher(jeu, Lanceur{Appli: "Fam_x!Minecraft"})
+	if l := lireLauncherRetenu(jeu); l.Appli != "Fam_x!Minecraft" {
+		t.Errorf("appli retenue non relue : %+v", l)
+	}
+	if c := nettoyerChemin(`  "C:\Mes jeux\Minecraft Launcher\MinecraftLauncher.exe"  ` + "\r\n"); c != `C:\Mes jeux\Minecraft Launcher\MinecraftLauncher.exe` {
+		t.Errorf("chemin glissé mal nettoyé : %q", c)
+	}
+}
+
+func TestAdresseServeurChangee(t *testing.T) {
+	racine := t.TempDir()
+	mc, jeu := filepath.Join(racine, ".minecraft"), filepath.Join(racine, ".babel")
+	os.MkdirAll(mc, 0o755)
+	dire := func(string, ...any) {}
+	_, src := fauxServeur(t, "0.1.0", "localhost")
+	o := Options{Minecraft: mc, Jeu: jeu}
+	if err := installer(reglagesEssai(t), src, &o, dire); err != nil {
+		t.Fatal(err)
+	}
+	_, src2 := fauxServeur(t, "0.1.0", "jouer.babel.example")
+	if err := installer(reglagesEssai(t), src2, &o, dire); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := os.ReadFile(filepath.Join(jeu, "servers.dat"))
+	lu, err := nbtLireFichier(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := lu.Champs["servers"].Liste
+	if len(l) != 1 || l[0].Champs["ip"].Texte != "jouer.babel.example" {
+		t.Errorf("l'ancienne adresse devait partir : %+v", l)
+	}
+}
+
+func TestNouvelInstallateur(t *testing.T) {
+	neuf := []byte("installateur 2")
+	s := sha256.Sum256(neuf)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/depot/installateur/dernier.json", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"version":"2","fichier":"installateur/Babel-Installateur.exe","sha256":"%s"}`, hex.EncodeToString(s[:]))
+	})
+	mux.HandleFunc("/depot/installateur/Babel-Installateur.exe", func(w http.ResponseWriter, r *http.Request) { w.Write(neuf) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	src := Sources{Depot: srv.URL + "/depot"}
+	moi := filepath.Join(t.TempDir(), "Babel.exe")
+	os.WriteFile(moi, []byte("installateur 1"), 0o755)
+	d, ok := nouvelInstallateur(src, moi)
+	if !ok || string(d) != string(neuf) {
+		t.Fatalf("nouvel installateur non trouvé")
+	}
+	if err := remplacerExecutable(moi, d); err != nil {
+		t.Fatal(err)
+	}
+	if lu, _ := os.ReadFile(moi); string(lu) != string(neuf) {
+		t.Errorf("installateur non remplacé")
+	}
+	if _, ok := nouvelInstallateur(src, moi); ok {
+		t.Errorf("déjà à jour : rien à télécharger")
 	}
 }

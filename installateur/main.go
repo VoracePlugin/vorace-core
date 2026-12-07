@@ -77,6 +77,8 @@ type Options struct {
 	Jeu       string // dossier du jeu de Babel
 	Lancer    bool
 	Pause     bool
+	Rapide    bool // lancé par le raccourci : pas d'attente à la fin si tout va bien
+	Nom       string
 }
 
 var client = &http.Client{Timeout: 120 * time.Second}
@@ -337,7 +339,7 @@ func profil(r Reglages, o Options, versionFabric string) error {
 
 // ------------------------------------------------------------------ déroulé
 
-func installer(r Reglages, src Sources, o Options, dire func(string, ...any)) error {
+func installer(r Reglages, src Sources, o *Options, dire func(string, ...any)) error {
 	if _, err := os.Stat(o.Minecraft); err != nil {
 		return fmt.Errorf("Minecraft n'est pas installé ici : %s\nInstalle le launcher Minecraft, ouvre-le une fois, puis relance", o.Minecraft)
 	}
@@ -404,8 +406,16 @@ func installer(r Reglages, src Sources, o Options, dire func(string, ...any)) er
 	if r.Serveur.Adresse != "" {
 		chemin := filepath.Join(o.Jeu, "servers.dat")
 		existant, _ := os.ReadFile(chemin)
+		// l'adresse a changé (serveur d'essai, puis le vrai) : l'ancienne entrée posée par l'installateur part
+		if ancienne := etat["serveur"]; ancienne != "" && ancienne != r.Serveur.Adresse {
+			existant = retirerServeur(existant, ancienne)
+		}
 		if err := ecrire(chemin, ajouterServeur(existant, r.Serveur.Nom, r.Serveur.Adresse)); err != nil {
 			return err
+		}
+		etat["serveur"] = r.Serveur.Adresse
+		if d, err := json.MarshalIndent(etat, "", "  "); err == nil {
+			_ = ecrire(cheminEtat, d)
 		}
 		dire("     serveur %s (%s) dans la liste, pack de ressources accepté", r.Serveur.Nom, r.Serveur.Adresse)
 	} else {
@@ -415,8 +425,9 @@ func installer(r Reglages, src Sources, o Options, dire func(string, ...any)) er
 		_ = ecrire(filepath.Join(o.Jeu, "options.txt"), []byte("lang:fr_fr\n"))
 	}
 
+	o.Nom = r.Nom
 	dire("4/4  Profil « %s » dans le launcher...", r.Nom)
-	if err := profil(r, o, vf); err != nil {
+	if err := profil(r, *o, vf); err != nil {
 		return err
 	}
 	return nil
@@ -424,11 +435,16 @@ func installer(r Reglages, src Sources, o Options, dire func(string, ...any)) er
 
 func main() {
 	preparerConsole()
+	nettoyerAncienneVersion()
 	var o Options
 	sansLancer := flag.Bool("sans-lancer", false, "ne pas ouvrir le launcher à la fin")
 	sansPause := flag.Bool("sans-pause", false, "ne pas attendre Entrée à la fin")
+	sansMaj := flag.Bool("sans-maj", false, "ne pas chercher de nouvel installateur")
+	sansRaccourci := flag.Bool("sans-raccourci", false, "ne pas créer le raccourci sur le bureau")
+	flag.BoolVar(&o.Rapide, "rapide", false, "lancé par le raccourci : se ferme tout seul si tout va bien")
 	flag.StringVar(&o.Minecraft, "minecraft", dossierMinecraft(), "dossier .minecraft du launcher")
 	flag.StringVar(&o.Jeu, "dossier", "", "dossier du jeu (par défaut : à côté de .minecraft)")
+	ouEst := flag.Bool("ou-est-le-launcher", false, "dire quel launcher Minecraft est trouvé, puis s'arrêter")
 	flag.Parse()
 	o.Lancer, o.Pause = !*sansLancer, !*sansPause
 
@@ -437,31 +453,81 @@ func main() {
 		fmt.Println("Réglages de l'installateur illisibles :", err)
 		os.Exit(2)
 	}
+	src := sourcesParDefaut()
+	if *ouEst {
+		jeu := o.Jeu
+		if jeu == "" {
+			jeu = dossierJeu(r.Dossier)
+		}
+		if l, ok := trouverLauncher(jeu); ok {
+			fmt.Printf("LAUNCHER %s (%s)\n", l.Nom(), l.Source)
+			return
+		}
+		fmt.Println("LAUNCHER introuvable")
+		os.Exit(3)
+	}
 	dire := func(f string, a ...any) { fmt.Printf(f+"\n", a...) }
 	entree := bufio.NewReader(os.Stdin)
-	attendre := func() {
+	attendre := func(ok bool) {
+		if !o.Pause {
+			return
+		}
+		if ok && o.Rapide {
+			time.Sleep(3 * time.Second)
+			return
+		}
+		fmt.Print("\nAppuie sur Entrée pour fermer.")
+		_, _ = entree.ReadString('\n')
+	}
+	dire("=== %s : installation et mise à jour (installateur %s) ===\n", r.Nom, version)
+
+	// un installateur plus récent est publié : il prend la place de celui-ci et reprend le travail
+	if !*sansMaj && version != "dev" {
+		if code, relance := seMettreAJour(src, dire); relance {
+			os.Exit(code)
+		}
+	}
+
+	jeuPrevu := o.Jeu
+	if jeuPrevu == "" {
+		jeuPrevu = dossierJeu(r.Dossier)
+	}
+	if launcherOuvert() {
+		// on en profite pour retenir où il est : c'est celui que le joueur utilise
+		if l, ok := launcherEnCours(); ok {
+			retenirLauncher(jeuPrevu, l)
+		}
 		if o.Pause {
-			fmt.Print("\nAppuie sur Entrée pour fermer.")
+			dire("Le launcher Minecraft est ouvert : ferme-le (il réécrit ses profils en se fermant), puis appuie sur Entrée.")
 			_, _ = entree.ReadString('\n')
 		}
 	}
-	dire("=== %s : installation et mise à jour (installateur %s) ===\n", r.Nom, version)
-	if o.Pause && launcherOuvert() {
-		dire("Le launcher Minecraft est ouvert : ferme-le (il réécrit ses profils en se fermant), puis appuie sur Entrée.")
-		_, _ = entree.ReadString('\n')
-	}
-	if err := installer(r, sourcesParDefaut(), o, dire); err != nil {
+	if err := installer(r, src, &o, dire); err != nil {
 		dire("\nÇa n'a pas marché : %v.", err)
-		attendre()
+		attendre(false)
 		os.Exit(1)
 	}
-	dire("\nC'est prêt. Dans le launcher, choisis le profil « %s » et clique sur Jouer.", r.Nom)
-	if o.Lancer {
-		if err := ouvrirLauncher(); err != nil {
-			dire("(Le launcher ne s'est pas ouvert tout seul : %v.)", err)
-		} else {
-			dire("Le launcher s'ouvre...")
+	if !*sansRaccourci {
+		if chemin, err := poserRaccourci(o.Jeu, o.Nom, lireLauncherRetenu(o.Jeu)); err != nil {
+			dire("(Raccourci « %s » non créé : %v.)", o.Nom, err)
+		} else if chemin != "" {
+			dire("Raccourci « %s » sur le bureau : il met le jeu à jour puis ouvre le launcher. Utilise-le à chaque fois.", o.Nom)
 		}
 	}
-	attendre()
+	dire("\nC'est prêt. Dans le launcher, choisis le profil « %s » et clique sur Jouer.", o.Nom)
+	if o.Lancer {
+		l, ok := trouverLauncher(o.Jeu)
+		if !ok && o.Pause {
+			l, ok = demanderLauncher(entree, dire)
+		}
+		if !ok {
+			dire("(Je n'ai pas trouvé le launcher Minecraft : ouvre-le toi-même.)")
+		} else if err := ouvrirLauncher(l); err != nil {
+			dire("(Le launcher ne s'est pas ouvert tout seul : %v.)", err)
+		} else {
+			retenirLauncher(o.Jeu, l)
+			dire("Le launcher s'ouvre (%s)...", l.Nom())
+		}
+	}
+	attendre(true)
 }

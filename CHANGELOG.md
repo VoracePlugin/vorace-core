@@ -7,7 +7,7 @@
   repos, la marche, la course, le saut... (pantin permanent), et les compétences par-dessus. Le serveur ne cache rien (ni
   invisibilité ni objets vidés) : le mod ne dessine pas le joueur du jeu tant qu'il dessine son corps. Les coups annoncés
   par un plugin de combat (`annoncerCoups`) partent aussi au clic sur ce corps permanent (il prend le modèle des coups).
-- **À la première personne** (mod client 0.7.0) : la main du jeu reste pendant les mouvements de tous les jours (repos,
+- **À la première personne** (mod client 0.8.0) : la main du jeu reste pendant les mouvements de tous les jours (repos,
   marche, objet tenu, manger, viser...) ; les bras du corps la remplacent seulement pendant une compétence, un combo ou un
   coup parti au clic. **Une carte en main ne disparaît plus pendant une animation** : avec une carte (carte du jeu, ou un
   objet dont le modèle s'appelle « carte » ou « map », comme la Carte d'Orario) dans une main, la main du jeu et la carte
@@ -16,6 +16,14 @@
   pas les enfants du bassin : quand il tournait ou se penchait pendant un coup, la taille s'ouvrait jusqu'à 5 pixels sur
   210 des 279 animations des classes) ; une jointure repliée à plus de 156° (coude, genou) reste fermée au lieu de
   s'ouvrir (3 animations : méditation du souffle, tir à l'arc, coup de coude).
+
+## Mod client 0.6.1 et installateur (7 déc.)
+
+- **Nom et ombre gardés pendant une animation** : quand le mod dessine le corps d'un joueur, le jeu ne saute plus tout le
+  joueur, seulement son corps et ses couches (armure, objets tenus) ; le nom au-dessus de la tête et l'ombre restent.
+- **Installateur** : trouve tout seul le launcher Minecraft du joueur (ouvert, Microsoft Store, registre, XboxGames,
+  autre disque, raccourcis ; sinon on le glisse dans la fenêtre une fois) ; raccourci « Babel » qui met tout à jour, y
+  compris l'installateur lui-même, puis ouvre le launcher ; une adresse de serveur changée remplace l'ancienne dans la liste.
 
 ## 1.21.0
 
