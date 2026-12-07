@@ -1,5 +1,6 @@
 package fr.vorace.client.mixin;
 
+import fr.vorace.client.EtatCache;
 import fr.vorace.client.VoraceClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.EntityRenderer;

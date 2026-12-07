@@ -1,5 +1,6 @@
 package fr.vorace.client.mixin;
 
+import fr.vorace.client.EtatCache;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
