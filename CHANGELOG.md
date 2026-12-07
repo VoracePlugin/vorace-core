@@ -1,5 +1,11 @@
 # Journal des changements
 
+## 1.22.4 / mod client 0.8.5 (7 déc.)
+
+- **Sorts en pixels** (fil des sorts, branche `sorts-pixels`, 22b9cf4) : 11 styles de sorts dessinés en pixels par le mod
+  (arc, arcane, rune, esprit, ombre, eau, feu, glace, sacre, sceau, roche) avec leurs impacts ; `ModClient.STYLES` les
+  liste (utilisés par MatsuriCoeur 0.56.0).
+
 ## 1.22.3 / mod client 0.8.4 (7 déc.)
 
 Retour d'Antoine : « ma tête saute », « mon corps et ma tête sont pas ensemble », coudes bizarres en se déplaçant.
