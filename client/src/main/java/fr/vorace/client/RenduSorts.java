@@ -12,26 +12,40 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 /**
- * Le dessin des sorts projetés (1.21.0) : de la lumière, pas des objets. Chaque sort est fait de rubans tournés vers la
- * caméra (cœur blanc, lueurs de sa couleur, bords qui s'effacent), de halos et d'anneaux, en couleurs ajoutées à l'image ;
- * tout est recalculé à chaque image, à la position exacte du sort sur la ligne du serveur.
+ * Le dessin des sorts projetés (« Minecraft mais pas Minecraft ») : des formes en cubes nettes, comme le jeu, mais
+ * faites de lumière, avec de la lueur, des étincelles carrées qui volent et retombent, et des éclats qui durent.
+ *
+ * <p>Deux passes à chaque image : d'abord le « voile » (couleurs posées par-dessus l'image, pas ajoutées : le sort garde sa
+ * couleur en plein jour, sur le ciel clair), puis la « lueur » (couleurs ajoutées, comme l'éclair du jeu). Tout est recalculé
+ * à chaque image à partir de l'instant et d'une graine propre au sort, à la position exacte du sort sur la ligne du serveur :
+ * rien n'est gardé d'une image à l'autre.
  *
  * <ul>
- *   <li><b>foudre</b> : un vrai éclair, en zigzag qui change 22 fois par seconde, avec des branches, derrière une tête
- *       éblouissante ; à l'impact, un éclat et des arcs qui jaillissent ;</li>
- *   <li><b>faisceau</b> : un rayon de lumière continu du lanceur à sa tête, enroulé de deux fils de lumière ; à l'impact,
- *       un anneau qui s'ouvre et des rais, puis le rayon s'amincit et s'éteint ;</li>
+ *   <li><b>foudre</b> (Javelot de foudre) : une pointe de javelot en lumière, suivie d'un vrai éclair en poutres (comme
+ *       l'éclair de Minecraft, mais vivant : il change 25 fois par seconde, avec des branches), qui sème des étincelles
+ *       carrées ; à l'impact, un flash, l'éclair qui reste et clignote deux fois, des arcs qui jaillissent, une onde de cubes
+ *       au sol et une gerbe d'étincelles qui retombent ;</li>
+ *   <li><b>faisceau</b> (Faisceau du Prêtre) : un rayon doré à cœur carré qui tourne sur lui-même, des cadres de lumière qui
+ *       filent le long du rayon, des grains d'or en hélice, une étoile à quatre branches en tête ; à l'impact, une colonne de
+ *       lumière qui monte, deux cadres au sol qui s'ouvrent en tournant, des rais et des grains d'or qui s'élèvent ;</li>
  *   <li>tout autre style : une boule de lumière qui laisse une traînée.</li>
  * </ul>
  */
 final class RenduSorts {
 
     private static final int BLANC = 0xFFFFFF;
+    /** Grossissement du dessin par rapport à la taille du sort dans config.yml (essai du 7 déc. : tout paraissait trop fin). */
+    private static final float ECHELLE = 1.7f;
+    /** Étincelles semées par l'éclair : une toutes les 28 ms, chacune vit 0,45 s. */
+    private static final long SEME_NS = 28_000_000L;
+    private static final double SEME_VIE = 0.45;
 
     private VertexConsumer c;
     private Matrix4f m;
     private double cx, cy, cz;
     private final Vector3f haut = new Vector3f(), gauche = new Vector3f();
+    /** Passe en cours : true = voile (couleurs posées), false = lueur (couleurs ajoutées). */
+    private boolean voile;
     long quads, dessinesEnTout;
     int dessines;
 
@@ -49,71 +63,160 @@ final class RenduSorts {
         haut.set(camera.getUpVector());
         gauche.set(camera.getLeftVector());
         m = pile.last().pose();
-        c = tampons.getBuffer(RenduVorace.LUEUR);
-        for (Sorts.Vol v : sorts.vols()) {
-            double apres = v.apresFin(ns);
-            if (apres > Sorts.APRES_NS / 1e9) continue;
-            String style = v.sort.style();
-            if (v.eclatSeul) impact(v, ns, apres, style);
-            else if ("foudre".equals(style)) foudre(v, ns, apres);
-            else if ("faisceau".equals(style)) faisceau(v, ns, apres);
-            else orbe(v, ns, apres);
-            dessines++;
+        // le jeu ne garde qu'un lot ouvert à la fois pour ces façons de dessiner : une passe entière par façon
+        for (int passe = 0; passe < 2; passe++) {
+            voile = passe == 0;
+            c = tampons.getBuffer(voile ? RenduVorace.VOILE : RenduVorace.LUEUR);
+            int n = 0;
+            for (Sorts.Vol v : sorts.vols()) {
+                double apres = v.apresFin(ns);
+                if (apres > Sorts.APRES_NS / 1e9) continue;
+                String style = v.sort.style();
+                if (v.eclatSeul) impact(v, ns, apres, style);
+                else if ("foudre".equals(style)) foudre(v, ns, apres);
+                else if ("faisceau".equals(style)) faisceau(v, ns, apres);
+                else orbe(v, ns, apres);
+                n++;
+            }
+            if (!voile) dessines = n;
         }
         dessinesEnTout += dessines;
     }
 
-    // ================================================================== styles
+    // ================================================================== foudre
 
     private void foudre(Sorts.Vol v, long ns, double apres) {
-        float t = v.sort.taille();
+        float t = v.sort.taille() * ECHELLE;
         int coul = v.sort.couleur();
+        int vif = mel(coul, BLANC, 0.55f);
         double d = v.distance(ns);
-        double extinction = apres < 0 ? 1 : Math.max(0, 1 - apres / 0.16);
-        if (extinction > 0 && d > 0.05) {
-            // l'éclair : de 4,5 blocs derrière la tête jusqu'à elle ; son dessin change toutes les 45 ms
-            double queue = Math.max(0, d - 4.5);
+        double age = (ns - v.departNs) / 1e9;
+        depart(v, age, coul, false);
+
+        // l'éclair : de 6 blocs derrière la tête jusqu'à elle ; après l'arrêt il reste, clignote deux fois et s'éteint
+        double eclat = apres < 0 ? 1 : clignote(apres);
+        if (eclat > 0 && d > 0.05) {
+            double queue = Math.max(0, d - 6.0);
             double[] a = v.point(queue), b = v.point(d);
-            long graine = v.graine + ns / 45_000_000L * 0x632BE59BD9B4E019L;
-            int niveaux = (int) Math.max(3, Math.min(6, Math.ceil(Math.log((d - queue) / 0.22) / Math.log(2))));
-            double[][] p = Sorts.eclair(graine, a, b, 0.32 * t + 0.08, niveaux);
+            long graine = v.graine + ns / 40_000_000L * 0x632BE59BD9B4E019L;
+            int niveaux = (int) Math.max(3, Math.min(6, Math.ceil(Math.log((d - queue) / 0.25) / Math.log(2))));
+            double[][] p = Sorts.eclair(graine, a, b, 0.36 * t + 0.1, niveaux);
             float[] alpha = new float[p.length];
-            for (int i = 0; i < p.length; i++) alpha[i] = (float) (Math.pow(i / (double) (p.length - 1), 0.6) * extinction);
-            couches(p, alpha, t, coul, 1f);
+            for (int i = 0; i < p.length; i++) alpha[i] = (float) (Math.pow(i / (double) (p.length - 1), 0.55) * eclat);
+            double ep = apres < 0 ? 1 : 0.6 + 0.4 * eclat;
+            eclairPlein(p, alpha, (float) (t * ep), coul, 1f);
             // des branches qui partent de l'éclair
             long s = graine;
-            for (int k = 0; k < 3; k++) {
+            for (int k = 0; k < 4; k++) {
                 s = s * 6364136223846793005L + 1442695040888963407L;
                 int j = 1 + (int) ((s >>> 33) % Math.max(1, p.length - 2));
-                double[] dep = p[j];
-                double[] dir = hasard(s, v.dx, v.dy, v.dz, 0.9);
-                double l = 0.45 + ((s >>> 20) & 0xFF) / 255.0 * 0.9;
-                double[] fin = {dep[0] + dir[0] * l, dep[1] + dir[1] * l, dep[2] + dir[2] * l};
-                double[][] br = Sorts.eclair(s, dep, fin, 0.18 * t + 0.04, 3);
+                double[] dir = hasard(s, v.dx, v.dy, v.dz, 1.0);
+                double l = 0.5 + ((s >>> 20) & 0xFF) / 255.0 * 1.0;
+                double[] fin = {p[j][0] + dir[0] * l, p[j][1] + dir[1] * l, p[j][2] + dir[2] * l};
+                double[][] br = Sorts.eclair(s, p[j], fin, 0.2 * t + 0.05, 3);
                 float[] ab = new float[br.length];
-                for (int i = 0; i < br.length; i++) ab[i] = alpha[j] * (float) (1 - i / (double) (br.length - 1)) * 0.8f;
-                couches(br, ab, t * 0.55f, coul, 0.8f);
+                for (int i = 0; i < br.length; i++) ab[i] = alpha[j] * (float) (1 - i / (double) (br.length - 1)) * 0.85f;
+                eclairPlein(br, ab, t * 0.5f, coul, 0.8f);
             }
         }
+
+        // les étincelles carrées semées le long du vol (elles vivent encore un peu après l'arrêt)
+        long fin = v.finNs == Long.MAX_VALUE ? ns : Math.min(ns, v.finNs);
+        for (long k = Math.max(0, (ns - v.departNs - (long) (SEME_VIE * 1e9)) / SEME_NS); v.departNs + k * SEME_NS <= fin; k++) {
+            long quand = v.departNs + k * SEME_NS;
+            double vie = (ns - quand) / 1e9;
+            if (vie < 0 || vie > SEME_VIE) continue;
+            double[] o = v.point(v.distance(quand));
+            long s = melange(v.graine ^ (k * 0xD1B54A32D192ED03L));
+            etincelle(o, s, vie, SEME_VIE * (0.6 + 0.4 * hasard01(s, 9)), new double[]{0, 1, 0}, 1.6, 1.6, 5.0, 0.07 * t + 0.03,
+                hasard01(s, 3) < 0.4 ? BLANC : vif, 1f);
+        }
+
         if (apres < 0) {
-            // la tête : éblouissante, elle vacille
             double[] h = v.point(d);
-            float vac = 0.85f + 0.15f * (float) Math.sin(ns / 1e9 * 70 + v.graine);
-            halo(h, 0.62 * t * vac, coul, 0.55f);
-            halo(h, 0.22 * t, BLANC, 0.95f);
+            javelot(v, h, t, coul, ns);
         } else {
             impact(v, ns, apres, "foudre");
         }
     }
 
-    private void faisceau(Sorts.Vol v, long ns, double apres) {
-        float t = v.sort.taille();
-        int coul = v.sort.couleur();
-        double d = v.distance(ns);
-        double reste = apres < 0 ? 1 : Math.max(0, 1 - apres / 0.38);
+    /** La pointe : un fer de javelot en lumière (losange allongé), qui tourne, entouré de petits arcs. */
+    private void javelot(Sorts.Vol v, double[] h, float t, int coul, long ns) {
         double temps = ns / 1e9;
+        double[] dir = {v.dx, v.dy, v.dz};
+        double rot = temps * 9 + (v.graine & 0xFF);
+        double l = 0.85 * t + 0.15, r = 0.16 * t + 0.03;
+        // le fer : deux pyramides dos à dos, la pointe devant
+        losange(h, dir, l * 0.75, l * 0.35, r, rot, coul, 0.55f, BLANC, 0.9f);
+        // la hampe de lumière, derrière
+        double[] q = {h[0] - v.dx * l * 1.6, h[1] - v.dy * l * 1.6, h[2] - v.dz * l * 1.6};
+        poutre(q, h, r * 0.35, rot, coul, 0.5f, true);
+        poutre(q, h, r * 0.15, rot, BLANC, 0.9f, false);
+        // la nuée de pixels qui entoure la pointe et s'étire derrière elle
+        nuee(h, v.dx, v.dy, v.dz, 1.8 * t + 0.5, 0.32 * t + 0.06, 90, v.graine, temps, 0.035 * t + 0.012, mel(coul, BLANC, 0.3f), BLANC, 1f);
+        // deux traînées de pixels en spirale derrière la pointe (des points espacés, comme dans Inferno)
+        double[] u = perpendiculaire(v.dx, v.dy, v.dz), w = croix(v.dx, v.dy, v.dz, u);
+        for (int fil = 0; fil < 2; fil++) {
+            for (int i = 1; i <= 16; i++) {
+                double di = i * 0.16;
+                double ang = di * 3.2 - temps * 12 + fil * Math.PI;
+                double rr = (0.12 + 0.06 * di) * t + 0.04;
+                double[] qq = new double[3];
+                for (int k = 0; k < 3; k++) qq[k] = h[k] - dir[k] * di + (u[k] * Math.cos(ang) + w[k] * Math.sin(ang)) * rr;
+                float a = (float) (1 - i / 17.0);
+                carre(qq, u, w, ang, 0.022 * t + 0.008, i % 4 == 0 ? BLANC : mel(coul, BLANC, 0.5f), 0.9f * a);
+            }
+        }
+        float vac = 0.85f + 0.15f * (float) Math.sin(temps * 70 + v.graine);
+        halo(h, 0.75 * t * vac, coul, 0.5f);
+        halo(h, 0.25 * t, BLANC, 0.9f);
+        // des arcs qui crépitent autour de la pointe
+        long g = v.graine * 13 + ns / 35_000_000L * 0x632BE59BD9B4E019L;
+        for (int i = 0; i < 3; i++) {
+            long s = melange(g + i);
+            double[] dd = hasard(s, -v.dx, -v.dy, -v.dz, 1.6);
+            double ll = 0.3 + 0.45 * hasard01(s, 1);
+            double[] f = {h[0] + dd[0] * ll, h[1] + dd[1] * ll, h[2] + dd[2] * ll};
+            double[][] br = Sorts.eclair(s, h, f, 0.12 * ll, 2);
+            eclairPlein(br, new float[]{0.9f, 0.7f, 0.5f, 0.3f, 0f}, t * 0.4f, coul, 0.7f);
+        }
+    }
+
+    /** L'éclair après son arrêt : il reste 0,1 s, s'éteint, revient deux fois plus faible, puis s'éteint (≈ 0,45 s). */
+    private static double clignote(double apres) {
+        if (apres < 0.1) return 1;
+        if (apres < 0.14) return 0.15;
+        if (apres < 0.24) return 0.85;
+        if (apres < 0.28) return 0.1;
+        if (apres < 0.34) return 0.6;
+        return Math.max(0, 0.6 * (1 - (apres - 0.34) / 0.12));
+    }
+
+    /** Un éclair plein : cœur blanc et gaine de couleur en poutres (des cubes, comme l'éclair du jeu), dans sa lueur. */
+    private void eclairPlein(double[][] p, float[] alpha, float t, int coul, float force) {
+        couches(p, alpha, t, coul, force);
+        for (int i = 0; i + 1 < p.length; i++) {
+            float a = (alpha[i] + alpha[i + 1]) / 2 * force;
+            if (a <= 0.01f) continue;
+            poutre(p[i], p[i + 1], 0.06 * t + 0.012, 0.785, coul, 0.45f * a, true);
+            poutre(p[i], p[i + 1], 0.07 * t + 0.015, 0.785, coul, 0.5f * a, false);
+            poutre(p[i], p[i + 1], 0.025 * t + 0.008, 0.785, BLANC, 0.95f * a, false);
+        }
+    }
+
+    // ================================================================== faisceau
+
+    private void faisceau(Sorts.Vol v, long ns, double apres) {
+        float t = v.sort.taille() * ECHELLE;
+        int coul = v.sort.couleur();
+        int clair = mel(coul, 0xFFF6D8, 0.6f);
+        double d = v.distance(ns);
+        double reste = apres < 0 ? 1 : Math.max(0, 1 - apres / 0.5);
+        double temps = ns / 1e9;
+        double age = (ns - v.departNs) / 1e9;
+        depart(v, age, coul, true);
         if (reste > 0 && d > 0.05) {
-            // le rayon, du départ à la tête, coupé tous les 0,4 bloc (il pulse doucement le long de sa longueur)
+            // le rayon, du départ à la tête, qui pulse doucement le long de sa longueur
             int n = Math.max(2, (int) Math.ceil(d / 0.4));
             double[][] p = new double[n + 1][];
             float[] alpha = new float[n + 1];
@@ -122,37 +225,69 @@ final class RenduSorts {
                 p[i] = v.point(di);
                 double entree = Math.min(1, di / 0.5);
                 double pulse = 0.82 + 0.18 * Math.sin(temps * 18 - di * 2.2);
-                alpha[i] = (float) (entree * pulse * Math.pow(reste, 1.4));
+                alpha[i] = (float) (entree * pulse * Math.pow(reste, 1.2));
             }
             float w = (float) (t * (0.35 + 0.65 * reste));
-            ruban(p, w * 0.6f, alpha, coul, 0.15f);
-            ruban(p, w * 0.24f, alpha, coul, 0.5f);
-            ruban(p, w * 0.07f, alpha, 0xFFF6D8, 0.95f);
-            // deux fils de lumière enroulés autour du rayon, qui avancent
+            ruban(p, w * 0.75f, alpha, coul, 0.16f);
+            ruban(p, w * 0.3f, alpha, coul, 0.45f);
+            // le cœur : une poutre carrée qui tourne sur elle-même (nette, comme un bloc), dans une gaine plus large
+            double a0 = Math.pow(reste, 1.2);
+            double[] dep = v.point(Math.min(d, 0.35)), tete = v.point(d);
+            double rot = temps * 5;
+            poutre(dep, tete, 0.11 * w, rot, coul, (float) (0.35 * a0), true);
+            poutre(dep, tete, 0.13 * w, rot, coul, (float) (0.4 * a0), false);
+            poutre(dep, tete, 0.05 * w, -rot * 0.7, clair, (float) (0.95 * a0), false);
+            // des cadres de lumière qui filent le long du rayon, du lanceur vers la cible
+            double pas = 0.9, avance = (temps * 7.5) % pas;
+            for (double di = avance; di < d - 0.1; di += pas) {
+                double entree = Math.min(1, di / 0.8) * Math.min(1, (d - di) / 0.6);
+                double taille = (0.16 + 0.05 * Math.sin(di * 3 + temps * 6)) * t * (0.6 + 0.4 * reste);
+                cadre(v.point(di), v.dx, v.dy, v.dz, taille, 0.785 + di * 0.9 - temps * 3, 0.018 * t + 0.006, clair,
+                    (float) (0.8 * entree * a0));
+            }
+            // des grains d'or en hélice autour du rayon (de petits cubes)
             double[] u = perpendiculaire(v.dx, v.dy, v.dz), vv = croix(v.dx, v.dy, v.dz, u);
-            double r = 0.17 * t * (0.5 + 0.5 * reste);
+            double r = 0.22 * t * (0.5 + 0.5 * reste);
+            int nm = (int) Math.min(60, d / 0.32);
             for (int fil = 0; fil < 2; fil++) {
-                int nm = (int) Math.min(80, d / 0.3);
                 for (int i = 1; i <= nm; i++) {
                     double di = d * i / (nm + 1);
-                    double ang = di * 2.6 - temps * 11 + fil * Math.PI;
+                    double ang = di * 2.4 - temps * 10 + fil * Math.PI;
                     double[] q = v.point(di);
                     for (int k = 0; k < 3; k++) q[k] += (u[k] * Math.cos(ang) + vv[k] * Math.sin(ang)) * r;
-                    halo(q, 0.07 * t + 0.02, mel(coul, BLANC, 0.5f), (float) (0.55 * Math.min(1, di / 0.6) * reste), 6);
+                    float a = (float) (Math.min(1, di / 0.6) * a0);
+                    cube(q, 0.035 * t + 0.01, melange(v.graine + i * 7L + fil), temps * 4, clair, 0.85f * a, false);
+                    halo(q, 0.08 * t + 0.02, coul, 0.35f * a, 6);
                 }
             }
         }
+        // le cercle de runes devant le lanceur, face au rayon, tant que le rayon vit (il s'ouvre en 0,15 s)
+        if (reste > 0) {
+            double ouvre = Math.min(1, age / 0.15);
+            double R = (0.7 * t + 0.35) * (0.6 + 0.4 * ouvre) * (0.85 + 0.15 * reste);
+            // vu par le lanceur à la première personne, le cercle se pose plus loin et plus petit : il ne cache pas la vue
+            boolean pres = proche(v);
+            if (pres) R *= 0.45;
+            cercleRunes(v.point(pres ? 1.5 : 0.25), v.dx, v.dy, v.dz, R, temps * 1.2, 0.018 * t + 0.008, coul, clair, (float) (0.9 * ouvre * reste));
+        }
         if (apres < 0) {
             double[] h = v.point(d);
-            halo(h, 0.6 * t, coul, 0.55f);
-            halo(h, 0.2 * t, 0xFFF6D8, 0.95f);
+            // une pointe de lance en lumière en tête du rayon
+            losange(h, new double[]{v.dx, v.dy, v.dz}, 0.7 * t + 0.1, 0.5 * t, 0.12 * t + 0.03, temps * 4, coul, 0.5f, 0xFFF6D8, 0.85f);
+            halo(h, 0.7 * t, coul, 0.5f);
+            halo(h, 0.24 * t, 0xFFF6D8, 0.95f);
+            etoile(h, 0.9 * t + 0.2, 0.06 * t + 0.02, temps * 2.0, clair, 0.9f);
+            cube(h, 0.09 * t + 0.02, v.graine, temps * 6, coul, 0.6f, true);
+            cube(h, 0.09 * t + 0.02, v.graine, temps * 6, clair, 0.8f, false);
         } else {
             impact(v, ns, apres, "faisceau");
         }
     }
 
+    // ================================================================== autres
+
     private void orbe(Sorts.Vol v, long ns, double apres) {
-        float t = v.sort.taille();
+        float t = v.sort.taille() * ECHELLE;
         int coul = v.sort.couleur();
         double d = v.distance(ns);
         if (apres < 0) {
@@ -168,77 +303,446 @@ final class RenduSorts {
             double[] h = v.point(d);
             halo(h, 0.55 * t, coul, 0.6f);
             halo(h, 0.2 * t, BLANC, 0.9f);
+            cube(h, 0.08 * t, v.graine, ns / 1e9 * 5, coul, 0.6f, true);
         } else {
             impact(v, ns, apres, "orbe");
         }
     }
 
-    /** L'arrêt d'un sort : éclat de lumière, et selon le style des arcs (foudre) ou un anneau et des rais (faisceau). */
+    /** Le départ : un petit éclat là où le sort naît (devant la main ou le bâton), 0,25 s. */
+    private void depart(Sorts.Vol v, double age, int coul, boolean cadre) {
+        if (age < 0 || age > 0.3) return;
+        float t = v.sort.taille() * ECHELLE;
+        double k = age / 0.3;
+        boolean pres = proche(v);
+        if (pres) t *= 0.5f;
+        double[] p = v.point(pres ? 1.2 : 0.1);
+        halo(p, (0.3 + 0.6 * k) * t, coul, (float) (0.7 * (1 - k)));
+        halo(p, 0.2 * t * (1 - k), BLANC, (float) (0.9 * (1 - k)));
+        if (cadre) {
+            cadre(p, v.dx, v.dy, v.dz, (0.15 + 0.45 * Math.sqrt(k)) * t, 0.785 + age * 6, 0.02 * t + 0.006, mel(coul, BLANC, 0.5f),
+                (float) (0.9 * (1 - k)));
+        } else {
+            for (int i = 0; i < 14; i++) {
+                long s = melange(v.graine + 101 + i);
+                etincelle(p, s, age, 0.3, new double[]{v.dx, v.dy, v.dz}, 1.5, 3.0, 2.0, 0.045 * t + 0.02, i % 3 == 0 ? BLANC : mel(coul, BLANC, 0.5f), 1f);
+            }
+            // des traits courbes en pixels qui jaillissent du départ (en éventail, vers l'avant)
+            double[] u = perpendiculaire(v.dx, v.dy, v.dz), w = croix(v.dx, v.dy, v.dz, u);
+            for (int b = 0; b < 5; b++) {
+                long s = melange(v.graine + 301 + b);
+                double an = hasard01(s, 1) * Math.PI * 2, courbe = (hasard01(s, 2) - 0.5) * 2.5;
+                double longueur = (0.8 + 0.8 * hasard01(s, 3)) * Math.sqrt(k) * 1.6;
+                for (int i = 0; i < 9; i++) {
+                    double f = i / 8.0, l = longueur * f;
+                    double lat = Math.sin(f * 1.6) * 0.5 * longueur;
+                    double an2 = an + courbe * f;
+                    double[] q = new double[3];
+                    for (int c2 = 0; c2 < 3; c2++) {
+                        double d = c2 == 0 ? v.dx : c2 == 1 ? v.dy : v.dz;
+                        q[c2] = p[c2] + d * l * 0.8 + (u[c2] * Math.cos(an2) + w[c2] * Math.sin(an2)) * lat;
+                    }
+                    float a = (float) ((1 - k) * (0.3 + 0.7 * f));
+                    carre(q, u, w, an2, 0.025 * t + 0.01, mel(coul, BLANC, 0.6f), 0.9f * a);
+                }
+            }
+        }
+    }
+
+    /**
+     * L'arrêt d'un sort, en entier (≈ 0,75 s) : flash et lueur, puis selon le style l'orage (arcs, onde de cubes, gerbe
+     * d'étincelles) ou la lumière sacrée (colonne, cadres au sol, rais, grains qui montent).
+     */
     private void impact(Sorts.Vol v, long ns, double apres, String style) {
         if (apres < 0) return;
-        float t = Math.max(0.3f, v.sort.taille());
+        float t = Math.max(0.3f, v.sort.taille()) * ECHELLE;
         int coul = v.sort.couleur();
+        int vif = mel(coul, BLANC, 0.55f);
         double[] p = v.eclatSeul ? new double[]{v.x, v.y, v.z} : v.point(v.fin);
         // recule un peu vers le lanceur : l'éclat ne s'enfonce pas dans le mur ni dans la cible
-        for (int k = 0; k < 3; k++) p[k] -= (k == 0 ? v.dx : k == 1 ? v.dy : v.dz) * 0.08;
+        for (int k = 0; k < 3; k++) p[k] -= (k == 0 ? v.dx : k == 1 ? v.dy : v.dz) * 0.1;
         double force = v.genre == Protocole.FIN_PORTEE ? 0.45 : v.genre == Protocole.FIN_CIBLE ? 1.25 : 1.0;
-        double k = Math.min(1, apres / 0.32);
-        double eteint = Math.pow(1 - k, 2);
-        halo(p, (0.35 + 1.5 * k) * t * force * 1.6, coul, (float) (0.75 * eteint));
-        halo(p, 0.45 * t * force * (1 - k), BLANC, (float) (0.9 * (1 - k)));
-        if (v.genre == Protocole.FIN_PORTEE) return;
-        if ("foudre".equals(style) && apres < 0.3) {
-            // des arcs qui jaillissent du point touché, surtout vers l'arrière, qui changent toutes les 40 ms
-            long graine = v.graine * 31 + ns / 40_000_000L * 0x632BE59BD9B4E019L;
-            float a = (float) (1 - apres / 0.3);
-            for (int i = 0; i < 7; i++) {
-                long s = v.graine * 0x9E3779B97F4A7C15L + i * 0xBF58476D1CE4E5B9L;
-                double[] dir = hasard(s, -v.dx, -v.dy, -v.dz, 1.25);
-                double l = (0.55 + ((s >>> 24) & 0xFF) / 255.0 * 0.95) * (0.55 + 0.6 * k) * force;
-                double[] fin = {p[0] + dir[0] * l, p[1] + dir[1] * l, p[2] + dir[2] * l};
-                double[][] br = Sorts.eclair(graine + i, p, fin, 0.22 * l, 3);
-                float[] ab = new float[br.length];
-                for (int j = 0; j < br.length; j++) ab[j] = a * (float) (1 - 0.8 * j / (br.length - 1.0));
-                couches(br, ab, t * 0.6f, coul, 0.9f);
-            }
-        } else if ("faisceau".equals(style) && apres < 0.38) {
-            // un anneau qui s'ouvre face au rayon, et huit rais de lumière
-            double ka = apres / 0.38;
-            float a = (float) Math.pow(1 - ka, 1.3);
-            double r = (0.2 + 1.25 * Math.sqrt(ka)) * t * force * 1.8;
-            anneau(p, v.dx, v.dy, v.dz, r * 0.78, r, r * 1.12, coul, 0.6f * a);
-            anneau(p, v.dx, v.dy, v.dz, r * 0.9, r * 0.97, r * 1.03, BLANC, 0.5f * a);
-            double[] u = perpendiculaire(v.dx, v.dy, v.dz), vv = croix(v.dx, v.dy, v.dz, u);
+        double temps = ns / 1e9;
+        // flash blanc (0,12 s) puis lueur de couleur qui s'ouvre et s'éteint (0,6 s)
+        double kf = Math.min(1, apres / 0.12);
+        halo(p, (0.6 + 0.6 * kf) * t * force * 1.6, BLANC, (float) (0.95 * (1 - kf)));
+        double k = Math.min(1, apres / 0.6);
+        halo(p, (0.4 + 1.6 * Math.sqrt(k)) * t * force * 1.6, coul, (float) (0.7 * Math.pow(1 - k, 1.6)));
+        if (v.genre == Protocole.FIN_PORTEE) {
             for (int i = 0; i < 8; i++) {
-                double ang = i * Math.PI / 4 + v.graine % 7 * 0.3;
-                double l0 = 0.12 * t, l1 = (0.35 + 1.0 * Math.sqrt(ka)) * t * force * 1.5;
-                double[][] rai = new double[3][];
-                for (int j = 0; j < 3; j++) {
-                    double l = l0 + (l1 - l0) * j / 2;
-                    rai[j] = new double[]{p[0] + (u[0] * Math.cos(ang) + vv[0] * Math.sin(ang)) * l,
-                        p[1] + (u[1] * Math.cos(ang) + vv[1] * Math.sin(ang)) * l, p[2] + (u[2] * Math.cos(ang) + vv[2] * Math.sin(ang)) * l};
+                long s = melange(v.graine * 7 + i);
+                etincelle(p, s, apres, 0.5, new double[]{v.dx, v.dy, v.dz}, 1.4, 1.5, 3.0, 0.05 * t + 0.02, vif, 1f);
+            }
+            return;
+        }
+        if ("foudre".equals(style)) {
+            // des arcs qui jaillissent du point touché, surtout vers l'arrière, renouvelés toutes les 40 ms, de plus en plus courts
+            if (apres < 0.55) {
+                long graine = v.graine * 31 + ns / 40_000_000L * 0x632BE59BD9B4E019L;
+                double ka = apres / 0.55;
+                float a = (float) (1 - ka);
+                int n = apres < 0.2 ? 8 : 4;
+                for (int i = 0; i < n; i++) {
+                    long s = melange(graine + i);
+                    double[] dir = hasard(s, -v.dx, -v.dy, -v.dz, 1.4);
+                    double l = (0.6 + hasard01(s, 2) * 1.1) * (1.1 - 0.6 * ka) * force;
+                    double[] fin = {p[0] + dir[0] * l, p[1] + dir[1] * l, p[2] + dir[2] * l};
+                    double[][] br = Sorts.eclair(graine + i, p, fin, 0.22 * l, 3);
+                    float[] ab = new float[br.length];
+                    for (int j = 0; j < br.length; j++) ab[j] = a * (float) (1 - 0.8 * j / (br.length - 1.0));
+                    eclairPlein(br, ab, t * 0.55f, coul, 0.9f);
                 }
-                ruban(rai, 0.07f * t, new float[]{a, a * 0.7f, 0}, mel(coul, BLANC, 0.4f), 0.8f);
+            }
+            // une onde de cubes qui court au sol (à plat), puis s'éteint
+            if (apres < 0.5) {
+                double ko = apres / 0.5;
+                double r = (0.3 + 2.0 * Math.sqrt(ko)) * t * force * 1.4;
+                int n = 18;
+                for (int i = 0; i < n; i++) {
+                    double ang = i * Math.PI * 2 / n + (v.graine & 0xF) * 0.1;
+                    double[] q = {p[0] + Math.cos(ang) * r, p[1] - 0.05 + 0.15 * Math.sin(ko * Math.PI), p[2] + Math.sin(ang) * r};
+                    double ta = (0.09 * t + 0.03) * (1 - ko);
+                    cube(q, ta, melange(v.graine + i), apres * 9, coul, (float) (0.6 * (1 - ko)), true);
+                    cube(q, ta, melange(v.graine + i), apres * 9, vif, (float) (0.9 * (1 - ko)), false);
+                }
+                anneauPlat(p, r * 0.85, r, r * 1.08, coul, (float) (0.45 * (1 - ko)));
+            }
+            // la gerbe : des étincelles carrées qui jaillissent et retombent
+            for (int i = 0; i < 40; i++) {
+                long s = melange(v.graine * 3 + i);
+                double[] dir = {-v.dx * 0.6, 0.8, -v.dz * 0.6};
+                etincelle(p, s, apres - 0.02 * hasard01(s, 7), 0.45 + 0.3 * hasard01(s, 8), dir, 1.3, 3.2 * force, 9.0,
+                    0.06 * t + 0.025, hasard01(s, 4) < 0.35 ? BLANC : vif, 1f);
+            }
+            // l'électricité qui reste sur la cible : deux petits arcs qui sautent, jusqu'à la fin
+            if (v.genre == Protocole.FIN_CIBLE && apres > 0.2 && (ns / 60_000_000L) % 3 != 0) {
+                long g = v.graine * 5 + ns / 60_000_000L * 0x9E3779B97F4A7C15L;
+                float a = (float) (1 - apres / (Sorts.APRES_NS / 1e9));
+                for (int i = 0; i < 2; i++) {
+                    long s = melange(g + i);
+                    double[] o = {p[0] + (hasard01(s, 1) - 0.5) * 0.7, p[1] + (hasard01(s, 2) - 0.2) * 1.2, p[2] + (hasard01(s, 3) - 0.5) * 0.7};
+                    double[] f = {o[0] + (hasard01(s, 4) - 0.5) * 0.8, o[1] + (hasard01(s, 5) - 0.5) * 0.8, o[2] + (hasard01(s, 6) - 0.5) * 0.8};
+                    eclairPlein(Sorts.eclair(s, o, f, 0.15, 2), new float[]{a, a, a, a * 0.6f, 0}, t * 0.4f, coul, 0.8f);
+                }
+            }
+        } else if ("faisceau".equals(style)) {
+            int clair = mel(coul, 0xFFF6D8, 0.6f);
+            // la colonne de lumière qui monte du point touché, puis s'amincit
+            double kc = Math.min(1, apres / 0.7);
+            double hauteur = (0.5 + 3.0 * Math.min(1, apres / 0.18)) * t * force * 1.3;
+            float ac = (float) Math.pow(1 - kc, 1.3);
+            double[] bas = {p[0], p[1] - 0.3, p[2]}, hautC = {p[0], p[1] + hauteur, p[2]};
+            double lc = (0.35 + 0.25 * (1 - kc)) * t * force;
+            ruban(ligne(bas, hautC, 6), (float) lc, degrade(7, ac), coul, 0.3f);
+            ruban(ligne(bas, hautC, 6), (float) (lc * 0.35), degrade(7, ac), clair, 0.8f);
+            poutre(bas, hautC, 0.12 * t * force * (1 - 0.6 * kc), temps * 4, coul, 0.45f * ac, true);
+            poutre(bas, hautC, 0.12 * t * force * (1 - 0.6 * kc), temps * 4, clair, 0.7f * ac, false);
+            // deux cadres au sol qui s'ouvrent en tournant en sens contraires
+            if (apres < 0.6) {
+                double kk = apres / 0.6;
+                double r = (0.25 + 1.6 * Math.sqrt(kk)) * t * force * 1.3;
+                float a = (float) Math.pow(1 - kk, 1.2);
+                double[] sol = {p[0], p[1] - 0.25, p[2]};
+                cadre(sol, 0, 1, 0, r, apres * 2.5, 0.03 * t + 0.01, clair, 0.9f * a);
+                cadre(sol, 0, 1, 0, r * 0.7, 0.785 - apres * 3.5, 0.025 * t + 0.008, coul, 0.8f * a);
+                cadre(sol, 0, 1, 0, r * 0.7, 0.785 - apres * 3.5, 0.03 * t + 0.01, coul, 0.35f * a, true);
+            }
+            // huit rais de lumière face au rayon
+            if (apres < 0.4) {
+                double ka = apres / 0.4;
+                float a = (float) Math.pow(1 - ka, 1.3);
+                double[] u = perpendiculaire(v.dx, v.dy, v.dz), vv = croix(v.dx, v.dy, v.dz, u);
+                for (int i = 0; i < 8; i++) {
+                    double ang = i * Math.PI / 4 + v.graine % 7 * 0.3;
+                    double l0 = 0.12 * t, l1 = (0.4 + 1.1 * Math.sqrt(ka)) * t * force * 1.5;
+                    double[][] rai = new double[3][];
+                    for (int j = 0; j < 3; j++) {
+                        double l = l0 + (l1 - l0) * j / 2;
+                        rai[j] = new double[]{p[0] + (u[0] * Math.cos(ang) + vv[0] * Math.sin(ang)) * l,
+                            p[1] + (u[1] * Math.cos(ang) + vv[1] * Math.sin(ang)) * l, p[2] + (u[2] * Math.cos(ang) + vv[2] * Math.sin(ang)) * l};
+                    }
+                    ruban(rai, 0.07f * t, new float[]{a, a * 0.7f, 0}, clair, 0.8f);
+                }
+            }
+            // des grains d'or qui s'élèvent lentement en se balançant
+            for (int i = 0; i < 28; i++) {
+                long s = melange(v.graine * 11 + i);
+                double vie = 0.5 + 0.25 * hasard01(s, 1), age = apres - 0.03 * i % 0.15;
+                if (age < 0 || age > vie) continue;
+                double kk = age / vie;
+                double ang = hasard01(s, 2) * Math.PI * 2, r = (0.2 + 0.9 * hasard01(s, 3)) * t * force * (0.6 + 0.6 * kk);
+                double[] q = {p[0] + Math.cos(ang + kk * 2) * r, p[1] - 0.2 + (0.4 + 1.6 * hasard01(s, 4)) * kk * force,
+                    p[2] + Math.sin(ang + kk * 2) * r};
+                float a = (float) (Math.min(1, age / 0.08) * (1 - kk));
+                double ta = (0.045 * t + 0.015) * (1 - 0.5 * kk);
+                cube(q, ta, s, age * 5, coul, 0.5f * a, true);
+                cube(q, ta, s, age * 5, clair, 0.9f * a, false);
+                halo(q, ta * 3, coul, 0.35f * a, 6);
+            }
+        } else {
+            for (int i = 0; i < 12; i++) {
+                long s = melange(v.graine * 7 + i);
+                etincelle(p, s, apres, 0.55, new double[]{-v.dx, 0.5, -v.dz}, 1.4, 2.2, 6.0, 0.05 * t + 0.02, vif, 1f);
             }
         }
     }
 
     // ================================================================== formes
 
+    /**
+     * Une étincelle carrée : un petit cube de lumière qui jaillit dans une direction (écart en radians), ralentit, retombe
+     * ({@code gravite} blocs/s²), tourne et rapetisse jusqu'à disparaître au bout de {@code vie} secondes.
+     */
+    private void etincelle(double[] o, long s, double age, double vie, double[] dir, double ecart, double vitesse, double gravite,
+                           double taille, int coul, float force) {
+        if (age < 0 || age > vie) return;
+        double k = age / vie;
+        double[] d = hasard(s, dir[0], dir[1], dir[2], ecart);
+        double vit = vitesse * (0.45 + 0.75 * hasard01(s, 11));
+        double parcours = vit * (1 - Math.exp(-3 * age)) / 3;
+        double[] q = {o[0] + d[0] * parcours, o[1] + d[1] * parcours - gravite * age * age / 2, o[2] + d[2] * parcours};
+        double ta = taille * (0.6 + 0.8 * hasard01(s, 12)) * Math.pow(1 - k, 0.6);
+        float a = (float) ((1 - k * k) * force);
+        double rot = age * (6 + 10 * hasard01(s, 13));
+        plaque(q, ta, s, rot, coul, 0.65f * a, true);
+        plaque(q, ta, s, rot, coul, 0.95f * a, false);
+        halo(q, ta * 3.2, coul, 0.3f * a, 6);
+    }
+
+    /** Un carré plat de lumière (un « pixel », demi-côté r), tourné dans l'espace selon sa graine et l'angle ang. */
+    private void plaque(double[] p, double r, long graine, double ang, int coul, float a, boolean pourVoile) {
+        if (pourVoile != voile || a <= 0.004f || r <= 0) return;
+        double[] axe = hasard(graine, 0, 1, 0, Math.PI);
+        double an = ang + (graine & 0xFF) * 0.1;
+        double[] x = tourner(new double[]{r, 0, 0}, axe, an), y = tourner(new double[]{0, r, 0}, axe, an);
+        v(p[0] - x[0] - y[0], p[1] - x[1] - y[1], p[2] - x[2] - y[2], coul, a);
+        v(p[0] + x[0] - y[0], p[1] + x[1] - y[1], p[2] + x[2] - y[2], coul, a);
+        v(p[0] + x[0] + y[0], p[1] + x[1] + y[1], p[2] + x[2] + y[2], coul, a);
+        v(p[0] - x[0] + y[0], p[1] - x[1] + y[1], p[2] - x[2] + y[2], coul, a);
+        quads++;
+    }
+
+    /**
+     * Une nuée de pixels autour d'un point qui file (comme le Mana Bolt d'Inferno) : dense et serrée à la tête, plus
+     * large et plus rare derrière, sur {@code longueur} blocs ; chaque pixel tourne autour de l'axe et scintille.
+     */
+    private void nuee(double[] h, double dx, double dy, double dz, double longueur, double rayon, int n, long graine, double temps,
+                      double taille, int coul, int coeur, float force) {
+        double[] u = perpendiculaire(dx, dy, dz), w = croix(dx, dy, dz, u);
+        for (int i = 0; i < n; i++) {
+            long s = melange(graine + i * 0x9E3779B97F4A7C15L);
+            double f = Math.pow(hasard01(s, 1), 1.6);
+            double ang = hasard01(s, 2) * Math.PI * 2 + temps * (3 + 4 * hasard01(s, 3)) * (i % 2 == 0 ? 1 : -1);
+            double r = rayon * (0.15 + 0.85 * hasard01(s, 4)) * (0.5 + 1.2 * f);
+            double l = longueur * f;
+            double[] q = new double[3];
+            for (int k = 0; k < 3; k++) {
+                double d = k == 0 ? dx : k == 1 ? dy : dz;
+                q[k] = h[k] - d * l + (u[k] * Math.cos(ang) + w[k] * Math.sin(ang)) * r;
+            }
+            double sc = 0.55 + 0.45 * Math.sin(temps * (14 + 9 * hasard01(s, 5)) + i);
+            float a = (float) ((1 - f) * sc * force);
+            double ta = taille * (0.5 + hasard01(s, 6)) * (1 - 0.5 * f);
+            int c = hasard01(s, 7) < 0.4 ? coeur : coul;
+            plaque(q, ta, s, temps * 5, c, 0.55f * a, true);
+            plaque(q, ta, s, temps * 5, c, 0.9f * a, false);
+        }
+    }
+
+    /**
+     * Un cercle de runes en pixels, face à la direction (dx, dy, dz) : un anneau de points, des signes en petits carrés
+     * entre deux anneaux, et un anneau intérieur qui tourne dans l'autre sens (comme les cercles d'Inferno).
+     */
+    private void cercleRunes(double[] p, double dx, double dy, double dz, double R, double rot, double px, int coul, int clair, float a) {
+        if (a <= 0.004f || R <= 0) return;
+        double[] u = perpendiculaire(dx, dy, dz), w = croix(dx, dy, dz, u);
+        // anneau de points extérieur
+        int n = 40;
+        for (int i = 0; i < n; i++) {
+            double an = rot + i * Math.PI * 2 / n;
+            double[] q = sur(p, u, w, an, R);
+            carre(q, u, w, an, px, clair, a);
+        }
+        // signes : 10 runes de 2 à 4 pixels entre R*0.7 et R*0.88
+        for (int g = 0; g < 10; g++) {
+            long s = melange(0xBADC0DEL + g);
+            double an0 = rot * 1.0 + g * Math.PI * 2 / 10;
+            int nb = 2 + (int) (hasard01(s, 1) * 3);
+            for (int j = 0; j < nb; j++) {
+                double an = an0 + (hasard01(s, 10 + j) - 0.5) * 0.18;
+                double rr = R * (0.7 + 0.18 * hasard01(s, 20 + j));
+                carre(sur(p, u, w, an, rr), u, w, an, px * 1.1, coul, a * 0.95f);
+            }
+        }
+        // anneau intérieur, sens contraire, en tirets
+        int m = 24;
+        for (int i = 0; i < m; i++) {
+            if (i % 3 == 2) continue;
+            double an = -rot * 1.6 + i * Math.PI * 2 / m;
+            carre(sur(p, u, w, an, R * 0.55), u, w, an, px * 0.9, clair, a * 0.85f);
+        }
+        if (!voile) {
+            anneauFace(p, dx, dy, dz, R * 0.92, R, R * 1.08, coul, 0.35f * a);
+            anneauFace(p, dx, dy, dz, R * 0.5, R * 0.55, R * 0.6, coul, 0.25f * a);
+        }
+    }
+
+    private static double[] sur(double[] p, double[] u, double[] w, double an, double r) {
+        double c0 = Math.cos(an), s0 = Math.sin(an);
+        return new double[]{p[0] + (u[0] * c0 + w[0] * s0) * r, p[1] + (u[1] * c0 + w[1] * s0) * r, p[2] + (u[2] * c0 + w[2] * s0) * r};
+    }
+
+    /** Un pixel carré posé dans le plan (u, w), tourné de an : voile puis lueur selon la passe. */
+    private void carre(double[] q, double[] u, double[] w, double an, double r, int coul, float a) {
+        double c0 = Math.cos(an), s0 = Math.sin(an);
+        double[] x = {(u[0] * c0 + w[0] * s0) * r, (u[1] * c0 + w[1] * s0) * r, (u[2] * c0 + w[2] * s0) * r};
+        double[] y = {(-u[0] * s0 + w[0] * c0) * r, (-u[1] * s0 + w[1] * c0) * r, (-u[2] * s0 + w[2] * c0) * r};
+        float al = voile ? a * 0.5f : a;
+        v(q[0] - x[0] - y[0], q[1] - x[1] - y[1], q[2] - x[2] - y[2], coul, al);
+        v(q[0] + x[0] - y[0], q[1] + x[1] - y[1], q[2] + x[2] - y[2], coul, al);
+        v(q[0] + x[0] + y[0], q[1] + x[1] + y[1], q[2] + x[2] + y[2], coul, al);
+        v(q[0] - x[0] + y[0], q[1] - x[1] + y[1], q[2] - x[2] + y[2], coul, al);
+        quads++;
+        if (!voile) halo(q, r * 3, coul, a * 0.25f, 6);
+    }
+
+    /** Un anneau plat face à la direction (dx, dy, dz) : transparent en r0 et r2, plein en r1. Lueur seulement. */
+    private void anneauFace(double[] p, double dx, double dy, double dz, double r0, double r1, double r2, int coul, float a) {
+        if (voile || a <= 0.003f) return;
+        double[] u = perpendiculaire(dx, dy, dz), w = croix(dx, dy, dz, u);
+        int n = 32;
+        for (int i = 0; i < n; i++) {
+            double a0 = i * Math.PI * 2 / n, a1 = (i + 1) * Math.PI * 2 / n;
+            double[][] rs = {{r0, 0}, {r1, a}, {r2, 0}};
+            for (int b = 0; b < 2; b++) {
+                double[] p0 = sur(p, u, w, a0, rs[b][0]), p1 = sur(p, u, w, a0, rs[b + 1][0]);
+                double[] p2 = sur(p, u, w, a1, rs[b + 1][0]), p3 = sur(p, u, w, a1, rs[b][0]);
+                v(p0[0], p0[1], p0[2], coul, (float) rs[b][1]);
+                v(p1[0], p1[1], p1[2], coul, (float) rs[b + 1][1]);
+                v(p2[0], p2[1], p2[2], coul, (float) rs[b + 1][1]);
+                v(p3[0], p3[1], p3[2], coul, (float) rs[b][1]);
+                quads++;
+            }
+        }
+    }
+
+    /** Un cube de lumière (demi-côté {@code r}), tourné selon sa graine et l'angle {@code ang} ; {@code pourVoile} : passe voile. */
+    private void cube(double[] p, double r, long graine, double ang, int coul, float a, boolean pourVoile) {
+        if (pourVoile != voile || a <= 0.004f || r <= 0) return;
+        double[] axe = hasard(graine, 0, 1, 0, Math.PI);
+        double[] x = tourner(new double[]{r, 0, 0}, axe, ang + (graine & 0xFF) * 0.1);
+        double[] y = tourner(new double[]{0, r, 0}, axe, ang + (graine & 0xFF) * 0.1);
+        double[] z = tourner(new double[]{0, 0, r}, axe, ang + (graine & 0xFF) * 0.1);
+        boite(p, x, y, z, coul, a);
+    }
+
+    /** Une poutre de section carrée (demi-côté {@code r}) de a à b, tournée de {@code rot} autour de son axe. */
+    private void poutre(double[] a, double[] b, double r, double rot, int coul, float al, boolean pourVoile) {
+        if (pourVoile != voile || al <= 0.004f || r <= 0) return;
+        double dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+        double l = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (l < 1e-6) return;
+        double[] u = perpendiculaire(dx, dy, dz), w = croix(dx / l, dy / l, dz / l, u);
+        double cs = Math.cos(rot), sn = Math.sin(rot);
+        double[] x = new double[3], y = new double[3], z = {dx / 2, dy / 2, dz / 2};
+        for (int k = 0; k < 3; k++) {
+            x[k] = (u[k] * cs + w[k] * sn) * r;
+            y[k] = (-u[k] * sn + w[k] * cs) * r;
+        }
+        boite(new double[]{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2}, x, y, z, coul, al);
+    }
+
+    /** Une boîte : centre et trois demi-axes ; ses six faces, de la même couleur. */
+    private void boite(double[] p, double[] x, double[] y, double[] z, int coul, float a) {
+        double[][] ax = {x, y, z};
+        for (int f = 0; f < 3; f++) {
+            double[] n = ax[f], e1 = ax[(f + 1) % 3], e2 = ax[(f + 2) % 3];
+            for (int sg = -1; sg <= 1; sg += 2) {
+                double ox = p[0] + n[0] * sg, oy = p[1] + n[1] * sg, oz = p[2] + n[2] * sg;
+                v(ox - e1[0] - e2[0], oy - e1[1] - e2[1], oz - e1[2] - e2[2], coul, a);
+                v(ox + e1[0] - e2[0], oy + e1[1] - e2[1], oz + e1[2] - e2[2], coul, a);
+                v(ox + e1[0] + e2[0], oy + e1[1] + e2[1], oz + e1[2] + e2[2], coul, a);
+                v(ox - e1[0] + e2[0], oy - e1[1] + e2[1], oz - e1[2] + e2[2], coul, a);
+                quads++;
+            }
+        }
+    }
+
+    /** Un losange allongé (fer de lance) : pointe à {@code avant} devant p, talon à {@code arriere} derrière, demi-largeur r. */
+    private void losange(double[] p, double[] dir, double avant, double arriere, double r, double rot, int coul, float aVoile,
+                         int coeur, float aLueur) {
+        double[] u = perpendiculaire(dir[0], dir[1], dir[2]), w = croix(dir[0], dir[1], dir[2], u);
+        double cs = Math.cos(rot), sn = Math.sin(rot);
+        double[][] bord = new double[4][];
+        for (int i = 0; i < 4; i++) {
+            double c0 = i == 0 ? cs : i == 1 ? -sn : i == 2 ? -cs : sn;
+            double s0 = i == 0 ? sn : i == 1 ? cs : i == 2 ? -sn : -cs;
+            bord[i] = new double[]{p[0] + (u[0] * c0 + w[0] * s0) * r, p[1] + (u[1] * c0 + w[1] * s0) * r, p[2] + (u[2] * c0 + w[2] * s0) * r};
+        }
+        double[] pointe = {p[0] + dir[0] * avant, p[1] + dir[1] * avant, p[2] + dir[2] * avant};
+        double[] talon = {p[0] - dir[0] * arriere, p[1] - dir[1] * arriere, p[2] - dir[2] * arriere};
+        float a = voile ? aVoile : aLueur;
+        int coulFace = voile ? coul : coeur;
+        for (int i = 0; i < 4; i++) {
+            double[] b0 = bord[i], b1 = bord[(i + 1) % 4];
+            // deux triangles en quads dégénérés (le quatrième sommet répète le premier)
+            v(pointe[0], pointe[1], pointe[2], coulFace, a);
+            v(b0[0], b0[1], b0[2], coulFace, a * 0.7f);
+            v(b1[0], b1[1], b1[2], coulFace, a * 0.7f);
+            v(pointe[0], pointe[1], pointe[2], coulFace, a);
+            v(talon[0], talon[1], talon[2], coulFace, a * 0.5f);
+            v(b1[0], b1[1], b1[2], coulFace, a * 0.7f);
+            v(b0[0], b0[1], b0[2], coulFace, a * 0.7f);
+            v(talon[0], talon[1], talon[2], coulFace, a * 0.5f);
+            quads += 2;
+        }
+    }
+
+    /** Un cadre carré de lumière (quatre poutres), face à la normale (nx, ny, nz), de demi-côté s, tourné de rot. */
+    private void cadre(double[] p, double nx, double ny, double nz, double s, double rot, double ep, int coul, float a) {
+        cadre(p, nx, ny, nz, s, rot, ep, coul, a, false);
+    }
+
+    private void cadre(double[] p, double nx, double ny, double nz, double s, double rot, double ep, int coul, float a, boolean pourVoile) {
+        if (a <= 0.004f) return;
+        double[] u = perpendiculaire(nx, ny, nz), w = croix(nx, ny, nz, u);
+        double[][] coin = new double[4][];
+        for (int i = 0; i < 4; i++) {
+            double ang = rot + i * Math.PI / 2;
+            double c0 = Math.cos(ang), s0 = Math.sin(ang);
+            coin[i] = new double[]{p[0] + (u[0] * c0 + w[0] * s0) * s, p[1] + (u[1] * c0 + w[1] * s0) * s, p[2] + (u[2] * c0 + w[2] * s0) * s};
+        }
+        for (int i = 0; i < 4; i++) {
+            poutre(coin[i], coin[(i + 1) % 4], ep, 0.785, coul, a, pourVoile);
+            if (!pourVoile) halo(coin[i], ep * 5, coul, a * 0.4f, 6);
+        }
+    }
+
+    /** Une étoile à quatre branches tournée vers la caméra (deux traits croisés qui s'effilent), tournée de rot. */
+    private void etoile(double[] p, double l, double ep, double rot, int coul, float a) {
+        if (voile) return;
+        double cs = Math.cos(rot), sn = Math.sin(rot);
+        for (int b = 0; b < 2; b++) {
+            double c0 = b == 0 ? cs : -sn, s0 = b == 0 ? sn : cs;
+            double ex = gauche.x * c0 + haut.x * s0, ey = gauche.y * c0 + haut.y * s0, ez = gauche.z * c0 + haut.z * s0;
+            double[][] trait = {{p[0] - ex * l, p[1] - ey * l, p[2] - ez * l}, p, {p[0] + ex * l, p[1] + ey * l, p[2] + ez * l}};
+            ruban(trait, (float) ep, new float[]{0, a, 0}, coul, 1f);
+        }
+    }
+
     /** Un trait de lumière en trois couches : grande lueur pâle, lueur, cœur blanc. */
     private void couches(double[][] p, float[] alpha, float t, int coul, float force) {
-        ruban(p, 0.42f * t, alpha, coul, 0.16f * force);
-        ruban(p, 0.15f * t, alpha, coul, 0.5f * force);
-        ruban(p, 0.035f * t + 0.012f, alpha, BLANC, 0.95f * force);
+        ruban(p, 0.5f * t, alpha, coul, 0.16f * force);
+        ruban(p, 0.17f * t, alpha, coul, 0.45f * force);
     }
 
     /**
      * Un ruban tourné vers la caméra le long d'une ligne brisée : opaque au milieu, transparent sur les bords
-     * ({@code largeur} de chaque côté).
+     * ({@code largeur} de chaque côté). Lueur seulement.
      */
     private void ruban(double[][] p, float largeur, float[] alpha, int coul, float force) {
         int n = p.length;
-        if (n < 2) return;
+        if (voile || n < 2) return;
         double[][] cote = new double[n][];
         for (int i = 0; i < n; i++) {
             double[] a = p[Math.max(0, i - 1)], b = p[Math.min(n - 1, i + 1)];
@@ -272,19 +776,17 @@ final class RenduSorts {
         halo(p, r, coul, a, 12);
     }
 
-    /** Un halo tourné vers la caméra : plein au centre, qui s'efface jusqu'au bord (rayon r). */
+    /** Un halo tourné vers la caméra : plein au centre, qui s'efface jusqu'au bord (rayon r). Lueur seulement. */
     private void halo(double[] p, double r, int coul, float a, int n) {
-        if (a <= 0.003f || r <= 0) return;
+        if (voile || a <= 0.003f || r <= 0) return;
         double ri = r * 0.38;
         for (int i = 0; i < n; i++) {
             double a0 = i * Math.PI * 2 / n, a1 = (i + 1) * Math.PI * 2 / n;
             double c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-            // centre -> anneau intérieur
             v(p[0], p[1], p[2], coul, a);
             v(p[0] + (gauche.x * c0 + haut.x * s0) * ri, p[1] + (gauche.y * c0 + haut.y * s0) * ri, p[2] + (gauche.z * c0 + haut.z * s0) * ri, coul, a * 0.55f);
             v(p[0] + (gauche.x * c1 + haut.x * s1) * ri, p[1] + (gauche.y * c1 + haut.y * s1) * ri, p[2] + (gauche.z * c1 + haut.z * s1) * ri, coul, a * 0.55f);
             v(p[0], p[1], p[2], coul, a);
-            // anneau intérieur -> bord
             v(p[0] + (gauche.x * c0 + haut.x * s0) * ri, p[1] + (gauche.y * c0 + haut.y * s0) * ri, p[2] + (gauche.z * c0 + haut.z * s0) * ri, coul, a * 0.55f);
             v(p[0] + (gauche.x * c0 + haut.x * s0) * r, p[1] + (gauche.y * c0 + haut.y * s0) * r, p[2] + (gauche.z * c0 + haut.z * s0) * r, coul, 0);
             v(p[0] + (gauche.x * c1 + haut.x * s1) * r, p[1] + (gauche.y * c1 + haut.y * s1) * r, p[2] + (gauche.z * c1 + haut.z * s1) * r, coul, 0);
@@ -293,23 +795,20 @@ final class RenduSorts {
         }
     }
 
-    /** Un anneau plat face à la direction (dx, dy, dz) : transparent en r0 et r2, plein en r1. */
-    private void anneau(double[] p, double dx, double dy, double dz, double r0, double r1, double r2, int coul, float a) {
-        if (a <= 0.003f) return;
-        double[] u = perpendiculaire(dx, dy, dz), w = croix(dx, dy, dz, u);
-        int n = 28;
+    /** Un anneau à plat (horizontal) : transparent en r0 et r2, plein en r1. Lueur seulement. */
+    private void anneauPlat(double[] p, double r0, double r1, double r2, int coul, float a) {
+        if (voile || a <= 0.003f) return;
+        int n = 32;
         for (int i = 0; i < n; i++) {
             double a0 = i * Math.PI * 2 / n, a1 = (i + 1) * Math.PI * 2 / n;
-            double[] e0 = {u[0] * Math.cos(a0) + w[0] * Math.sin(a0), u[1] * Math.cos(a0) + w[1] * Math.sin(a0), u[2] * Math.cos(a0) + w[2] * Math.sin(a0)};
-            double[] e1 = {u[0] * Math.cos(a1) + w[0] * Math.sin(a1), u[1] * Math.cos(a1) + w[1] * Math.sin(a1), u[2] * Math.cos(a1) + w[2] * Math.sin(a1)};
             double[][] rs = {{r0, 0}, {r1, a}, {r2, 0}};
             for (int b = 0; b < 2; b++) {
                 double ra = rs[b][0], rb = rs[b + 1][0];
                 float aa = (float) rs[b][1], ab = (float) rs[b + 1][1];
-                v(p[0] + e0[0] * ra, p[1] + e0[1] * ra, p[2] + e0[2] * ra, coul, aa);
-                v(p[0] + e0[0] * rb, p[1] + e0[1] * rb, p[2] + e0[2] * rb, coul, ab);
-                v(p[0] + e1[0] * rb, p[1] + e1[1] * rb, p[2] + e1[2] * rb, coul, ab);
-                v(p[0] + e1[0] * ra, p[1] + e1[1] * ra, p[2] + e1[2] * ra, coul, aa);
+                v(p[0] + Math.cos(a0) * ra, p[1], p[2] + Math.sin(a0) * ra, coul, aa);
+                v(p[0] + Math.cos(a0) * rb, p[1], p[2] + Math.sin(a0) * rb, coul, ab);
+                v(p[0] + Math.cos(a1) * rb, p[1], p[2] + Math.sin(a1) * rb, coul, ab);
+                v(p[0] + Math.cos(a1) * ra, p[1], p[2] + Math.sin(a1) * ra, coul, aa);
                 quads++;
             }
         }
@@ -327,8 +826,69 @@ final class RenduSorts {
 
     // ================================================================== petits calculs
 
+    /** Le départ du sort est tout près de la caméra : c'est le lanceur qui regarde à la première personne. */
+    private boolean proche(Sorts.Vol v) {
+        double dx = v.x - cx, dy = v.y - cy, dz = v.z - cz;
+        return dx * dx + dy * dy + dz * dz < 1.6 * 1.6;
+    }
+
+    private static double[][] ligne(double[] a, double[] b, int n) {
+        double[][] p = new double[n + 1][];
+        for (int i = 0; i <= n; i++) {
+            double f = i / (double) n;
+            p[i] = new double[]{a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f};
+        }
+        return p;
+    }
+
+    /** n opacités qui partent de a et s'effacent vers le haut (le bas un peu adouci). */
+    private static float[] degrade(int n, float a) {
+        float[] r = new float[n];
+        for (int i = 0; i < n; i++) {
+            double f = i / (double) (n - 1);
+            r[i] = (float) (a * Math.min(1, f * 4 + 0.3) * (1 - f));
+        }
+        return r;
+    }
+
+    /** Rotation de p autour de l'axe unitaire k, d'un angle a (Rodrigues). */
+    private static double[] tourner(double[] p, double[] k, double a) {
+        double cs = Math.cos(a), sn = Math.sin(a);
+        double dot = k[0] * p[0] + k[1] * p[1] + k[2] * p[2];
+        double[] kp = croixBrut(k, p);
+        return new double[]{p[0] * cs + kp[0] * sn + k[0] * dot * (1 - cs), p[1] * cs + kp[1] * sn + k[1] * dot * (1 - cs),
+            p[2] * cs + kp[2] * sn + k[2] * dot * (1 - cs)};
+    }
+
+    private static double[] croixBrut(double[] a, double[] b) {
+        return new double[]{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    }
+
+    /** Mélange de bits (splitmix64) : une graine bien dispersée. */
+    private static long melange(long z) {
+        z += 0x9E3779B97F4A7C15L;
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
+    }
+
+    /** Un nombre entre 0 et 1, fixe pour (graine, k). */
+    private static double hasard01(long s, int k) {
+        return (melange(s + k * 0x632BE59BD9B4E019L) >>> 11) * 0x1.0p-53;
+    }
+
     /** Une direction au hasard autour de (dx, dy, dz), écartée de l'ordre de {@code ecart} (radians). */
     private static double[] hasard(long s, double dx, double dy, double dz, double ecart) {
+        double n0 = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (n0 < 1e-9) {
+            dx = 0;
+            dy = 1;
+            dz = 0;
+        } else {
+            dx /= n0;
+            dy /= n0;
+            dz /= n0;
+        }
         double[] u = perpendiculaire(dx, dy, dz), w = croix(dx, dy, dz, u);
         double a = ((s >>> 8) & 0xFFFF) / 65535.0 * Math.PI * 2;
         double e = ((s >>> 24) & 0xFFFF) / 65535.0 * ecart;

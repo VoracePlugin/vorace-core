@@ -48,6 +48,7 @@ jobs:
           path: client/build/libs/vorace-client-*.jar
       # le jar est rangé sur la branche mod-client-dist : c'est là que l'installateur va le chercher
       - name: Ranger le jar (branche mod-client-dist)
+        if: github.ref_name == 'mod-client'
         run: |
           V=$(grep '^version=' client/gradle.properties | cut -d= -f2)
           JAR=client/build/libs/vorace-client-$V.jar
@@ -123,7 +124,7 @@ jobs:
             essai-client/jeu.txt
             essai-client/journal.txt
       - name: Ranger les captures (branche mod-client-dist)
-        if: always()
+        if: always() && github.ref_name == 'mod-client'
         run: |
           ls client/run/screenshots/*.png > /dev/null 2>&1 || { echo "pas de capture"; exit 0; }
           git config user.name "AntoineJarnoux"
@@ -141,6 +142,28 @@ jobs:
             # le plugin qui va avec le mod, à poser sur le serveur
             mkdir -p /tmp/dist/plugin && rm -f /tmp/dist/plugin/Vorace-*.jar && cp build/libs/Vorace-*.jar /tmp/dist/plugin/
             (cd /tmp/dist && git add -A && git commit -q -m "Essai du mod dans le jeu, ${{ matrix.nom }} (${GITHUB_SHA::7})" -m "Co-authored-by: ORA-KUN <155745418+ORA-KUN@users.noreply.github.com>" && git push origin mod-client-dist) && break
+            sleep 5
+          done
+
+      # sur une autre branche que mod-client : les captures vont sur la branche essais/<branche>, rien sur mod-client-dist
+      - name: Ranger les captures (branche essais/<branche>)
+        if: always() && github.ref_name != 'mod-client'
+        run: |
+          ls client/run/screenshots/*.png > /dev/null 2>&1 || { echo "pas de capture"; exit 0; }
+          git config user.name "AntoineJarnoux"
+          git config user.email "121873232+AntoineJarnoux@users.noreply.github.com"
+          B="essais/${{ github.ref_name }}"
+          for essai in 1 2 3; do
+            rm -rf /tmp/ess && git worktree prune
+            if git fetch origin "$B" 2>/dev/null; then
+              git worktree add /tmp/ess FETCH_HEAD && (cd /tmp/ess && git checkout -B "$B")
+            else
+              git worktree add --orphan -b "$B" /tmp/ess
+            fi
+            rm -rf /tmp/ess/${{ matrix.nom }} && mkdir -p /tmp/ess/${{ matrix.nom }}
+            cp client/run/screenshots/*sort*.png /tmp/ess/${{ matrix.nom }}/ 2>/dev/null || cp client/run/screenshots/*.png /tmp/ess/${{ matrix.nom }}/
+            grep -a -E "Vorace Client|ESSAI" essai-client/jeu.txt > /tmp/ess/${{ matrix.nom }}/jeu.txt || true
+            (cd /tmp/ess && git add -A && git commit -q -m "Captures ${{ matrix.nom }} (${GITHUB_SHA::7})" && git push origin "$B") && break
             sleep 5
           done
 
@@ -170,6 +193,7 @@ jobs:
           name: installateur
           path: Babel-Installateur.exe
       - name: Ranger l'installateur et ses réglages (branche mod-client-dist)
+        if: github.ref_name == 'mod-client'
         run: |
           git config user.name "AntoineJarnoux"
           git config user.email "121873232+AntoineJarnoux@users.noreply.github.com"

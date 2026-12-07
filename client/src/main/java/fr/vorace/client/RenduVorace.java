@@ -25,4 +25,16 @@ public abstract class RenduVorace extends RenderType {
             .setWriteMaskState(COLOR_WRITE)
             .setCullState(NO_CULL)
             .createCompositeState(false));
+
+    /**
+     * Voile : couleurs posées par-dessus l'image (mélange ordinaire), sans texture, sans écrire la profondeur, visibles des
+     * deux côtés, cachées derrière les blocs. Sous la lueur, il donne au sort sa couleur même sur un fond clair (ciel, neige).
+     */
+    public static final RenderType VOILE = create("vorace_voile", DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS, 1 << 16, false, true,
+        RenderType.CompositeState.builder()
+            .setShaderState(POSITION_COLOR_SHADER)
+            .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+            .setWriteMaskState(COLOR_WRITE)
+            .setCullState(NO_CULL)
+            .createCompositeState(false));
 }
