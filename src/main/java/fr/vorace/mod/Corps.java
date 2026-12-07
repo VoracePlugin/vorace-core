@@ -250,6 +250,58 @@ public final class Corps {
         return cousue;
     }
 
+    /**
+     * (mod 0.8.2) La cape du joueur (celle de son compte), dessinée par le mod sur son corps animé : le jeu ne dessine plus le
+     * joueur, donc plus sa cape. Une plaque de 10 × 16 × 1 pixels accrochée en haut du dos (os « peau_corps_haut »), qui
+     * suit le buste et se soulève comme celle du jeu. Zones d'une texture de cape du jeu (64 × 32).
+     *
+     * @param leve  angle vers l'arrière (degrés, comme le jeu : 6 au repos, plus en marchant ou en courant)
+     * @param biais balancement de côté (degrés)
+     * @return le nombre de faces (6), ou 0 sans buste dans le squelette
+     */
+    public static int cape(ModeleBB squelette, Pose[] poses, float leve, float biais, Sortie sortie) {
+        int k = indexOs(squelette, "peau_corps_haut");
+        if (k < 0 || k >= poses.length || poses[k] == null) return 0;
+        ModeleBB.Partie p = squelette.parties().get(k);
+        Pose pose = poses[k];
+        float e = (float) Math.max(1e-6, p.echelle());
+        // accroche : haut du dos (sommet du torse, au ras de sa face arrière), dans le repère de l'os
+        double haut = 24, dos = 2.1;
+        if (!p.cubes().isEmpty()) {
+            haut = p.cubes().get(0).a()[1];
+            dos = p.cubes().get(0).a()[2] + 0.05;
+        }
+        Vector3f accroche = new Vector3f((float) (0 - p.pivot()[0]), (float) (haut - p.pivot()[1]), (float) (dos - p.pivot()[2]));
+        Quaternionf r = new Quaternionf().rotateZ((float) Math.toRadians(biais)).rotateX((float) -Math.toRadians(leve));
+        // les six faces : coins (x, y, z de la plaque, accroche à l'origine) haut-gauche, haut-droit, bas-droit, bas-gauche ; zone u0 v0 u1 v1
+        float[][][] faces = {
+            {{-5, 0, 1}, {5, 0, 1}, {5, -16, 1}, {-5, -16, 1}},     // dehors (vu de dos)
+            {{5, 0, 0}, {-5, 0, 0}, {-5, -16, 0}, {5, -16, 0}},     // dedans (contre le dos)
+            {{-5, 0, 0}, {5, 0, 0}, {5, 0, 1}, {-5, 0, 1}},         // dessus
+            {{-5, -16, 1}, {5, -16, 1}, {5, -16, 0}, {-5, -16, 0}}, // dessous
+            {{-5, 0, 0}, {-5, 0, 1}, {-5, -16, 1}, {-5, -16, 0}},   // côté gauche
+            {{5, 0, 1}, {5, 0, 0}, {5, -16, 0}, {5, -16, 1}},       // côté droit
+        };
+        float[][] zones = {{1, 1, 11, 17}, {12, 1, 22, 17}, {1, 0, 11, 1}, {11, 0, 21, 1}, {0, 1, 1, 17}, {11, 1, 12, 17}};
+        float[] xyz = new float[12];
+        Vector3f[] c = new Vector3f[4];
+        for (int f = 0; f < 6; f++) {
+            for (int s = 0; s < 4; s++) {
+                Vector3f v = r.transform(new Vector3f(faces[f][s][0], faces[f][s][1], faces[f][s][2])).add(accroche);
+                v.div(16f).mul(pose.echelle()).div(e);
+                pose.rotation().transform(v);
+                c[s] = v.add(pose.translation());
+                xyz[s * 3] = c[s].x;
+                xyz[s * 3 + 1] = c[s].y;
+                xyz[s * 3 + 2] = c[s].z;
+            }
+            Vector3f n = new Vector3f(c[3]).sub(c[0]).cross(new Vector3f(c[1]).sub(c[0]));
+            if (n.lengthSquared() > 1e-12f) n.normalize();
+            sortie.quad(xyz, zones[f][0] / 64f, zones[f][1] / 32f, zones[f][2] / 64f, zones[f][3] / 32f, n, false);
+        }
+        return 6;
+    }
+
     private static final int[][] FACES = {
         // coins (indices) dans l'ordre haut-gauche, haut-droit, bas-droit, bas-gauche de la zone du skin (voir PeauUV.carre)
         {3, 2, 0, 1},   // north (z bas) : lu depuis +x

@@ -111,6 +111,13 @@ final class Essai {
                     }
                 }
             }
+            // (0.8.2) le joueur dans son inventaire : le jeu le dessine, même avec le corps animé en permanence
+            if (t == 1190) jeu.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(jeu.player));
+            if (t == 1196 && jeu.screen != null) {
+                Screenshot.grab(jeu.gameDirectory, "vorace_inventaire.png", jeu.getMainRenderTarget(),
+                    message -> JOURNAL.info("ESSAI CAPTURE vorace_inventaire.png {}", mod.etat()));
+            }
+            if (t == 1200) jeu.setScreen(null);
             if (t == secondes * 20) {
                 JOURNAL.info("ESSAI FIN {}", mod.etat());
                 jeu.stop();

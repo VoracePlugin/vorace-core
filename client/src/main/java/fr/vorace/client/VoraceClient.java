@@ -112,7 +112,7 @@ public final class VoraceClient implements ClientModInitializer {
     private boolean brasDuCorps;
     /** Joueurs dont le mod dessine le corps à cette image : le jeu ne dessine pas leur corps à lui (ni leur main). */
     private final java.util.Set<Integer> corpsDessines = new java.util.HashSet<>();
-    private long corpsEnTout, quadsEnTout;
+    private long corpsEnTout, quadsEnTout, capesEnTout;
     /** Objets des morceaux, lus une fois (par numéro d'objet du serveur). */
     private final java.util.Map<Integer, ItemStack> objetsLus = new java.util.HashMap<>();
     /** Morceaux dessinés par le mod à la dernière image, et en tout depuis la connexion. */
@@ -124,7 +124,7 @@ public final class VoraceClient implements ClientModInitializer {
     String etat() {
         return "serveur=" + (serveur == null ? "aucun" : serveur) + " modeles=" + lecteur.modeles() + " pilotes=" + lecteur.pilotes()
             + " animations=" + lecteur.animations() + " affichages=" + posees + " poses=" + poseesEnTout + " dessines=" + dessines
-            + " morceaux=" + dessinesEnTout + " corps=" + corpsDessines.size() + " corpsEnTout=" + corpsEnTout + " quads=" + quadsEnTout + " images=" + images
+            + " morceaux=" + dessinesEnTout + " corps=" + corpsDessines.size() + " corpsEnTout=" + corpsEnTout + " capes=" + capesEnTout + " quads=" + quadsEnTout + " images=" + images
             + " bras=" + (brasDuCorps ? "corps" : "jeu") + " carte=" + (carteEnMain(Minecraft.getInstance().player) ? "oui" : "non")
             + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions() + " " + sorts();
     }
@@ -166,6 +166,7 @@ public final class VoraceClient implements ClientModInitializer {
     public static boolean cacheJoueur() {
         VoraceClient m = ici;
         if (m == null || !m.actif) return false;
+        if (dansInventaire) return false;
         Minecraft jeu = Minecraft.getInstance();
         return m.lecteur.cacheJoueur(System.nanoTime()) || (jeu.player != null && m.corpsDessines.contains(jeu.player.getId()));
     }
@@ -196,8 +197,14 @@ public final class VoraceClient implements ClientModInitializer {
     /** Vrai si le mod dessine lui-même le corps de cette entité (un joueur en pleine animation) : le jeu ne la dessine pas. */
     public static boolean corpsDessine(Entity entite) {
         VoraceClient m = ici;
-        return m != null && m.actif && !m.corpsDessines.isEmpty() && m.corpsDessines.contains(entite.getId());
+        return m != null && m.actif && !dansInventaire && !m.corpsDessines.isEmpty() && m.corpsDessines.contains(entite.getId());
     }
+
+    /**
+     * (0.8.2) Vrai pendant que le jeu dessine le joueur dans une fenêtre (inventaire) : là, c'est toujours le jeu qui le
+     * dessine. Avant, avec le corps animé en permanence, le joueur ne se voyait plus dans son inventaire.
+     */
+    public static volatile boolean dansInventaire;
 
     @Override
     public void onInitializeClient() {
@@ -350,12 +357,45 @@ public final class VoraceClient implements ClientModInitializer {
                                 .setUv(s == 0 || s == 3 ? u0 : u1, s < 2 ? v0 : v1).setOverlay(voile).setLight(lumiere).setNormal(repere, n.x, n.y, n.z);
                         }
                     });
+                // (0.8.2) sa cape, sur le dos du corps animé (le jeu ne dessine plus le joueur, donc plus sa cape)
+                if (!soi && skin.capeTexture() != null && joueur.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE)
+                    && !joueur.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).has(net.minecraft.core.component.DataComponents.GLIDER)
+                    && !joueur.isInvisible()) {
+                    float[] angles = angleCape(joueur, partiel);
+                    VertexConsumer cape = tampons.getBuffer(RenderType.entitySolid(skin.capeTexture()));
+                    quadsEnTout += fr.vorace.mod.Corps.cape(squelette, c.poses(), angles[0], angles[1], (xyz, u0, v0, u1, v1, n, couche) -> {
+                        for (int s = 0; s < 4; s++) {
+                            cape.addVertex(repere, xyz[s * 3], xyz[s * 3 + 1], xyz[s * 3 + 2]).setColor(-1)
+                                .setUv(s == 0 || s == 3 ? u0 : u1, s < 2 ? v0 : v1).setOverlay(voile).setLight(lumiere).setNormal(repere, n.x, n.y, n.z);
+                        }
+                    });
+                    capesEnTout++;
+                }
                 pile.popPose();
                 corpsEnTout++;
             }
         } catch (RuntimeException e) {
             if (erreurs++ < 5) JOURNAL.warn("Dessin du corps d'un joueur impossible", e);
         }
+    }
+
+    /**
+     * Angles de la cape comme le jeu les calcule (PlayerRenderer) : elle se soulève vers l'arrière quand le joueur avance,
+     * remonte quand il tombe, se balance avec le pas, et s'écarte quand il s'accroupit. {vers l'arrière, de côté} en degrés.
+     */
+    private static float[] angleCape(AbstractClientPlayer j, float partiel) {
+        double dx = net.minecraft.util.Mth.lerp(partiel, j.xCloakO, j.xCloak) - net.minecraft.util.Mth.lerp(partiel, j.xo, j.getX());
+        double dy = net.minecraft.util.Mth.lerp(partiel, j.yCloakO, j.yCloak) - net.minecraft.util.Mth.lerp(partiel, j.yo, j.getY());
+        double dz = net.minecraft.util.Mth.lerp(partiel, j.zCloakO, j.zCloak) - net.minecraft.util.Mth.lerp(partiel, j.zo, j.getZ());
+        float corps = net.minecraft.util.Mth.rotLerp(partiel, j.yBodyRotO, j.yBodyRot);
+        double sin = net.minecraft.util.Mth.sin(corps * ((float) Math.PI / 180f)), cos = -net.minecraft.util.Mth.cos(corps * ((float) Math.PI / 180f));
+        float chute = net.minecraft.util.Mth.clamp((float) dy * 10f, -6f, 32f);
+        float avant = net.minecraft.util.Mth.clamp((float) (dx * sin + dz * cos) * 100f, 0f, 150f);
+        float cote = net.minecraft.util.Mth.clamp((float) (dx * cos - dz * sin) * 100f, -20f, 20f);
+        float pas = net.minecraft.util.Mth.lerp(partiel, j.oBob, j.bob);
+        chute += net.minecraft.util.Mth.sin(net.minecraft.util.Mth.lerp(partiel, j.walkDistO, j.walkDist) * 6f) * 32f * pas;
+        if (j.isCrouching()) chute += 25f;
+        return new float[]{6f + avant / 2f + chute, cote / 2f};
     }
 
     /**

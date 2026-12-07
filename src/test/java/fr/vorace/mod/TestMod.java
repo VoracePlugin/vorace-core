@@ -640,6 +640,20 @@ public final class TestMod {
         }
         verifier(nCousues == 2 && ecartHanche < 1e-5 && bassinB != null,
             "corps : bassin tourné de 40°, le haut des deux cuisses reste cousu sous le bassin (écart " + ecartHanche + ")");
+        // (mod 0.8.2) la cape : 6 faces, accrochée en haut du dos, qui pend derrière le torse et s'en écarte quand elle se soulève
+        float[] capeBornes = {9, -9, 9, -9};   // y min, y max, z min, z max (blocs)
+        int faces = Corps.cape(m, droit, 6f, 0f, (xyz, u0, v0, u1, v1, nn, couche) -> {
+            for (int s2 = 0; s2 < 4; s2++) {
+                capeBornes[0] = Math.min(capeBornes[0], xyz[s2 * 3 + 1]); capeBornes[1] = Math.max(capeBornes[1], xyz[s2 * 3 + 1]);
+                capeBornes[2] = Math.min(capeBornes[2], xyz[s2 * 3 + 2]); capeBornes[3] = Math.max(capeBornes[3], xyz[s2 * 3 + 2]);
+            }
+        });
+        float[] leveeZ = {-9};
+        Corps.cape(m, droit, 60f, 0f, (xyz, u0, v0, u1, v1, nn, couche) -> { for (int s2 = 0; s2 < 4; s2++) leveeZ[0] = Math.max(leveeZ[0], xyz[s2 * 3 + 2]); });
+        verifier(faces == 6 && Math.abs(capeBornes[1] - 1.5f) < 0.02f && capeBornes[0] > 0.45f && capeBornes[0] < 0.55f && capeBornes[2] > 0.12f
+                && capeBornes[3] < 0.32f && leveeZ[0] > 0.8f,
+            "cape : 6 faces, accrochée en haut du dos (1,5 bloc), elle pend jusqu'aux genoux derrière le torse et se soulève vers l'arrière "
+                + java.util.Arrays.toString(capeBornes) + " " + leveeZ[0]);
         // (1.22.0) à la première personne, les bras du corps seulement pendant une compétence : pas pendant les mouvements de tous les jours
         verifier(Lecteur.mouvement("repos") && Lecteur.mouvement("marche_combat") && Lecteur.mouvement("tenir_arme_gauche") && Lecteur.mouvement("manger_gauche")
                 && Lecteur.mouvement("pas_gauche") && !Lecteur.mouvement("taille_horizontale") && !Lecteur.mouvement("essai") && !Lecteur.mouvement("salut"),

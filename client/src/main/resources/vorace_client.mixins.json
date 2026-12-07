@@ -7,6 +7,7 @@
 		"EntityRenderStateMixin",
 		"EntityRendererInvoker",
 		"EntityRendererMixin",
+		"InventoryScreenMixin",
 		"ItemInHandRendererMixin",
 		"LivingEntityRendererMixin",
 		"LocalPlayerMixin"

@@ -1,5 +1,12 @@
 # Journal des changements
 
+## Mod client 0.8.2 (7 déc.)
+
+- **Le joueur se revoit dans son inventaire** : avec le corps animé en permanence, le jeu ne le dessinait plus nulle part,
+  fenêtres comprises. Dans une fenêtre, c'est de nouveau le jeu qui le dessine.
+- **La cape revient** : la cape du compte du joueur est dessinée par le mod sur le dos de son corps animé (elle suit le buste,
+  se soulève en marchant et en courant comme celle du jeu) ; pas avec des élytres, ni si le joueur a caché sa cape.
+
 ## Mod client 0.8.1 (7 déc.)
 
 - Sorts redessinés (branche sorts-beaux) : Javelot de foudre et Faisceau en cubes de lumière, étincelles carrées, voile, impacts plus longs (`Sorts.APRES_NS` 0,8 s).
