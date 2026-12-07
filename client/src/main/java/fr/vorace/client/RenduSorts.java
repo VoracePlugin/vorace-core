@@ -102,7 +102,7 @@ final class RenduSorts {
             float[] alpha = new float[p.length];
             for (int i = 0; i < p.length; i++) alpha[i] = (float) (Math.pow(i / (double) (p.length - 1), 0.55) * eclat);
             double ep = apres < 0 ? 1 : 0.6 + 0.4 * eclat;
-            eclairPlein(p, alpha, t * ep, coul, 1f);
+            eclairPlein(p, alpha, (float) (t * ep), coul, 1f);
             // des branches qui partent de l'éclair
             long s = graine;
             for (int k = 0; k < 4; k++) {
