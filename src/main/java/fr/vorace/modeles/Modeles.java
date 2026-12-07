@@ -441,7 +441,8 @@ public final class Modeles {
         ModeleBB m = modele(id);
         if (m == null) return null;
         Instance actif = instances.get(joueur.getUniqueId());
-        if (actif != null) return actif.pantin && !actif.permanent && actif.modele == m ? actif : null;
+        // (1.22.0) le corps permanent aussi : le coup annoncé part sur lui
+        if (actif != null) return actif.pantin && actif.modele == m ? actif : null;
         Instance v = veilles.get(joueur.getUniqueId());
         if (v != null && v.modele == m && v.base.equals(joueur) && v.base.isValid() && v.memeArmure(armure)) return v;
         if (v != null) oublierVeille(joueur.getUniqueId());
@@ -1648,7 +1649,8 @@ public final class Modeles {
 
         /** Le mod cache lui-même le vrai joueur de ce pantin (le serveur n'a pas à le rendre invisible). */
         boolean corpsParLeMod() {
-            return corpsMod && !permanent;
+            // (1.22.0) pantin permanent compris : le corps animé reste dessiné par le mod tout le temps
+            return corpsMod;
         }
 
         private void teinterMod(int teinte) {

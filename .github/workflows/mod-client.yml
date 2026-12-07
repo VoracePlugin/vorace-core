@@ -83,8 +83,11 @@ jobs:
         include:
           - nom: dev
             tache: runClient
+            permanent: "false"
+          # le jar final, avec le corps animé en permanence (mod.corps-permanent, 1.22.0)
           - nom: prod
             tache: essaiProduction
+            permanent: "true"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -108,6 +111,7 @@ jobs:
       - name: Essai dans le jeu
         env:
           VORACE_TACHE: ${{ matrix.tache }}
+          VORACE_PERMANENT: ${{ matrix.permanent }}
         run: outils/essai-client.sh build/libs/Vorace-*.jar "$JAVA_HOME_21_X64/bin/java" 80
       - name: Garder les captures
         if: always()

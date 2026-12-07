@@ -1,5 +1,22 @@
 # Journal des changements
 
+## 1.22.0
+
+- **Le corps animé en permanence** (`mod.corps-permanent`, vrai par défaut ; avec `mod.dessin-pantins: corps`) : chez les
+  joueurs qui ont le mod, le corps dessiné par le mod ne repasse plus au joueur du jeu entre deux compétences : il joue le
+  repos, la marche, la course, le saut... (pantin permanent), et les compétences par-dessus. Le serveur ne cache rien (ni
+  invisibilité ni objets vidés) : le mod ne dessine pas le joueur du jeu tant qu'il dessine son corps. Les coups annoncés
+  par un plugin de combat (`annoncerCoups`) partent aussi au clic sur ce corps permanent (il prend le modèle des coups).
+- **À la première personne** (mod client 0.7.0) : la main du jeu reste pendant les mouvements de tous les jours (repos,
+  marche, objet tenu, manger, viser...) ; les bras du corps la remplacent seulement pendant une compétence, un combo ou un
+  coup parti au clic. **Une carte en main ne disparaît plus pendant une animation** : avec une carte (carte du jeu, ou un
+  objet dont le modèle s'appelle « carte » ou « map », comme la Carte d'Orario) dans une main, la main du jeu et la carte
+  restent dessinées.
+- **Plus de coupure dans le corps** (mode corps) : le haut des cuisses est cousu au dessous du bassin (les jambes ne sont
+  pas les enfants du bassin : quand il tournait ou se penchait pendant un coup, la taille s'ouvrait jusqu'à 5 pixels sur
+  210 des 279 animations des classes) ; une jointure repliée à plus de 156° (coude, genou) reste fermée au lieu de
+  s'ouvrir (3 animations : méditation du souffle, tir à l'arc, coup de coude).
+
 ## 1.21.0
 
 - **Sorts projetés dessinés par le mod** (`mod.dessin-sorts`, faux par défaut ; mod client 0.6.0, protocole 5) : un plugin

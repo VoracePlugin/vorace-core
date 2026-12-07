@@ -15,7 +15,10 @@ cp "$JAR" plugins/
 mkdir -p plugins/Vorace
 # (aussi sur un bloc : à la première personne l'essai baisse le regard vers le sol pour avoir les bras du pantin dans l'image)
 # mod obligatoire et pantins dessinés par le mod : aucun morceau de pantin n'est envoyé au jeu comme entité
-printf 'pantin:\n  coups-temporaires: true\n  coups-temporaires-blocs: true\nmod:\n  obligatoire: true\n  dessin-pantins: %s\n  dessin-modeles: %s\n  dessin-sorts: true\n' "${VORACE_DESSIN:-corps}" "${VORACE_MODELES:-true}" > plugins/Vorace/config.yml
+# (1.22.0) VORACE_PERMANENT=true : le corps animé reste en permanence (repos, marche...) au lieu de redevenir le joueur du jeu
+PERMANENT=${VORACE_PERMANENT:-false}
+printf 'pantin:\n  coups-temporaires: true\n  coups-temporaires-blocs: true\nmod:\n  obligatoire: true\n  dessin-pantins: %s\n  dessin-modeles: %s\n  dessin-sorts: true\n  corps-permanent: %s\n' "${VORACE_DESSIN:-corps}" "${VORACE_MODELES:-true}" "$PERMANENT" > plugins/Vorace/config.yml
+echo "Corps permanent : $PERMANENT"
 URL=$(curl -fsSL "https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["downloads"]["server:default"]["url"])')
 echo "Paper : $URL"
 curl -fsSL -o paper.jar "$URL"
@@ -77,6 +80,8 @@ PY
   cmd "vorace modele poser golem_rubis"
   sleep 1
   cmd "vorace modele anim marche boucle"
+  # une carte dans la main gauche pendant les animations : elle doit rester dessinée à la première personne
+  cmd "item replace entity Essai weapon.offhand with filled_map"
   for k in $(seq 1 16); do
     # « croix » (bras en croix) et « salut » : des poses qu'on reconnaît sur une capture
     if [ $((k % 2)) -eq 0 ]; then cmd "vorace pantin jouer Essai croix"; else cmd "vorace pantin jouer Essai salut"; fi
@@ -86,6 +91,7 @@ PY
   done
   # ensuite le jeu d'essai lève le bras tout seul (coups au clic) : d'abord au poing, puis à l'épée
   sleep 16
+  cmd "item replace entity Essai weapon.offhand with air"
   cmd "give Essai iron_sword"
   for k in $(seq 1 6); do sleep 4; cmd "vorace mod"; done
 ) &
@@ -128,8 +134,22 @@ PREDITS=$(echo "$FIN" | grep -o 'predits=[0-9]*' | cut -d= -f2)
 CONFIRMES=$(echo "$FIN" | grep -o 'confirmes=[0-9]*' | cut -d= -f2)
 CORRIGES=$(echo "$FIN" | grep -o 'corriges=[0-9]*' | cut -d= -f2)
 echo "Coups au clic : $PREDITS partis, $CONFIRMES confirmés par le serveur, $CORRIGES corrigés"
-[ "${PREDITS:-0}" -ge 10 ] || { echo "ECHEC : presque aucun coup n'est parti au clic (predits=${PREDITS:-0})"; exit 1; }
-[ "${CONFIRMES:-0}" -ge $((PREDITS * 8 / 10)) ] || { echo "ECHEC : le serveur n'a confirmé que $CONFIRMES coups sur $PREDITS"; exit 1; }
+if [ "$PERMANENT" = "true" ]; then
+  # corps permanent : les coups du jeu se jouent par-dessus ses mouvements (pas d'annonce de Vorace : ce sont les combos de
+  # MatsuriCoeur qui annoncent les leurs) ; on vérifie qu'il est dessiné tout le temps, entre les animations aussi
+  LIGNES=$(grep -a "ESSAI t=" jeu.txt | awk -F't=' '{split($2,a," "); if (a[1]+0 >= 200) print}' | wc -l)
+  AVEC=$(grep -a "ESSAI t=" jeu.txt | awk -F't=' '{split($2,a," "); if (a[1]+0 >= 200) print}' | grep -c ' corps=[1-9]')
+  echo "Corps permanent : dessiné sur $AVEC relevés sur $LIGNES (après 10 s)"
+  [ "${LIGNES:-0}" -gt 20 ] && [ "${AVEC:-0}" -ge $((LIGNES * 9 / 10)) ] || { echo "ECHEC : le corps n'est pas resté dessiné en permanence ($AVEC sur $LIGNES)"; exit 1; }
+else
+  [ "${PREDITS:-0}" -ge 10 ] || { echo "ECHEC : presque aucun coup n'est parti au clic (predits=${PREDITS:-0})"; exit 1; }
+  [ "${CONFIRMES:-0}" -ge $((PREDITS * 8 / 10)) ] || { echo "ECHEC : le serveur n'a confirmé que $CONFIRMES coups sur $PREDITS"; exit 1; }
+fi
+# carte en main pendant une animation : la main du jeu (et la carte) reste dessinée à la première personne
+if grep -a "ESSAI t=" jeu.txt | grep -q "carte=oui"; then
+  grep -a "ESSAI t=" jeu.txt | grep "carte=oui" | grep -q "bras=corps" && { echo "ECHEC : avec une carte en main, la main du jeu a été cachée"; exit 1; }
+  echo "Carte en main : la main du jeu est restée dessinée"
+fi
 # pantins dessinés par le mod : il a bien dessiné des morceaux lui-même
 MORCEAUX=$(echo "$FIN" | grep -o 'morceaux=[0-9]*' | cut -d= -f2)
 CORPS=$(echo "$FIN" | grep -o 'corpsEnTout=[0-9]*' | cut -d= -f2)

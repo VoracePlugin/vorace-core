@@ -272,6 +272,55 @@ public final class Lecteur {
         return aConfirmer != null || (p != null && ns >= p.departNs && ns - p.departNs <= PREDICTION_NS) || ns < cacheJusquA;
     }
 
+    /**
+     * Mouvements de tous les jours du pantin permanent (modèle des mouvements : repos, marche, course, saut, nage, objet tenu,
+     * manger, viser, coup de bras du jeu...). Pendant ces mouvements-là, à la première personne, le joueur garde la main du
+     * jeu (objets, carte, blocs comme d'habitude) ; seule une autre animation (compétence, combo, emote) montre les bras du corps.
+     */
+    static final java.util.Set<String> MOUVEMENTS = java.util.Set.of("repos", "marche", "course", "recul", "pas_droite", "pas_gauche",
+        "accroupi", "accroupi_marche", "saut", "chute", "planer", "planer_avance", "nage", "ramper", "echelle", "assis", "dormir", "vol",
+        "vrille", "tenir", "tenir_deux", "tenir_arme", "tenir_arme_deux", "tenir_deux_arme", "tenir_armes", "geste_main", "coup_arme",
+        "coup_hache", "coup_poing", "manger", "boire", "viser_arc", "viser_arc_tenu", "tir_arc", "charger_arbalete", "viser_arbalete",
+        "garde_bouclier", "viser_trident", "longue_vue", "cor", "brosse", "degat", "idle", "walk", "run");
+
+    /** Mouvements du corps entier du pantin permanent (toujours sous ses autres gestes). */
+    static final java.util.Set<String> DEPLACEMENTS = java.util.Set.of("repos", "marche", "course", "recul", "pas_droite", "pas_gauche",
+        "accroupi", "accroupi_marche", "saut", "chute", "planer", "planer_avance", "nage", "ramper", "echelle", "assis", "dormir", "vol",
+        "vrille", "idle", "walk", "run");
+
+    /** Vrai si cette animation est un mouvement de tous les jours (voir {@link #MOUVEMENTS}) ; « _gauche » et postures compris. */
+    static boolean mouvement(String nom) {
+        if (nom == null) return true;
+        String n = nom.toLowerCase(java.util.Locale.ROOT);
+        if (n.endsWith("_gauche") && !n.equals("pas_gauche")) n = n.substring(0, n.length() - 7);
+        if (MOUVEMENTS.contains(n)) return true;
+        // variante de posture : « marche_combat », « repos_blesse »...
+        int u = n.lastIndexOf('_');
+        return u > 0 && MOUVEMENTS.contains(n.substring(0, u));
+    }
+
+    /**
+     * Vrai si le pantin du joueur {@code base} joue en ce moment autre chose que ses mouvements de tous les jours : une
+     * compétence, un combo, une emote (ou un coup parti au clic, pour soi). C'est seulement alors que le joueur voit, à la
+     * première personne, les bras de son corps animé à la place de la main du jeu.
+     */
+    public boolean geste(int base, long ns) {
+        for (Instance i : instances.values()) {
+            if (i.pantin == null || i.pantin.entiteBase() != base || i.veille) continue;
+            boolean deplacement = false;
+            for (Couche c : i.couches) {
+                if (c.anim < 0 || Math.max(c.poids, c.poidsCible) < 0.05f) continue;
+                Animation a = animations.get(c.anim);
+                if (a == null) continue;
+                if (!mouvement(a.nom())) return true;
+                deplacement |= DEPLACEMENTS.contains(a.nom().toLowerCase(java.util.Locale.ROOT).replaceAll("_(combat|blesse)$", ""));
+            }
+            // un pantin qui n'est pas permanent (sans repos ni marche dessous) n'est là que pour un geste : coup du jeu compris
+            return !deplacement;
+        }
+        return false;
+    }
+
     /** Coups prédits : {partis, confirmés par le serveur, abandonnés (le serveur n'a rien joué), corrigés (il a joué autre chose)}. */
     public int[] predictions() { return new int[]{predites, confirmees, abandonnees, corrigees}; }
     /** Avance (secondes) gagnée sur le serveur au dernier coup confirmé. */

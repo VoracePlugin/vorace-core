@@ -176,15 +176,26 @@ public final class Corps {
         // sens du membre : du bout du parent vers la jointure, puis de la jointure vers le bout de l'enfant
         Vector3f dp = new Vector3f(centreP).sub(boutP), de = new Vector3f(boutE).sub(centreE);
         float lp = dp.length(), le = de.length();
-        if (lp < 1e-5f || le < 1e-5f) return;
-        dp.div(lp);
-        de.div(le);
+        boolean court = lp < 1e-5f || le < 1e-5f;
+        if (!court) {
+            dp.div(lp);
+            de.div(le);
+        }
         Vector3f n = new Vector3f(dp).add(de);
-        if (n.length() < 0.05f) return;   // membre replié à fond sur lui-même : pas de plan, les deux moitiés restent telles quelles
+        float denom = court || n.length() < 0.05f ? 0f : dp.dot(new Vector3f(n).normalize());
+        if (denom < 0.2f) {
+            // membre replié presque à fond sur lui-même (plus de 156°) : pas de plan d'onglet utilisable. Les coins communs
+            // vont à mi-chemin des deux moitiés : la peau reste fermée (avant, la jointure restait ouverte : un trou)
+            for (int i = 0; i < 4; i++) {
+                int xz = (i & 1) | ((i & 2) << 1);
+                Vector3f w = new Vector3f(parent[xz | pj]).add(enfant[xz | ej]).mul(0.5f);
+                parent[xz | pj] = w;
+                enfant[xz | ej] = new Vector3f(w);
+            }
+            return;
+        }
         n.normalize();
         Vector3f c = new Vector3f(centreP).add(centreE).mul(0.5f);
-        float denom = dp.dot(n);
-        if (denom < 0.2f) return;
         float max = 0.75f * Math.min(lp, le);
         for (int i = 0; i < 4; i++) {
             int xz = (i & 1) | ((i & 2) << 1);
@@ -195,6 +206,48 @@ public final class Corps {
             parent[xz | pj] = w;
             enfant[xz | ej] = new Vector3f(w);
         }
+    }
+
+    /**
+     * Hanches : le haut de chaque cuisse est cousu au dessous du bassin. Les jambes ne sont pas les enfants du bassin dans le
+     * squelette (elles partent de la racine) : quand le bassin tourne ou se penche pendant un coup (jusqu'à 45° dans les
+     * combos), le dessous du bassin et le haut des cuisses s'écartaient (jusqu'à 5 pixels, mesuré sur toutes les animations
+     * des classes) et le corps paraissait coupé à la taille. Les quatre coins du haut de la cuisse suivent maintenant le
+     * bassin (là où ils sont au repos sous lui) ; le genou suit toujours la jambe, la cuisse s'étire entre les deux comme une
+     * peau. Le dessus de la cuisse, collé au dessous du bassin, n'est plus dessiné.
+     *
+     * @param couche seconde couche du skin (boîtes gonflées)
+     * @return pour chaque boîte, vrai si son dessus est cousu au bassin
+     */
+    static boolean[] hanches(List<Boite> boites, ModeleBB squelette, Pose[] poses, Vector3f[][] coins, boolean couche, Vector3f avant) {
+        boolean[] cousue = new boolean[boites.size()];
+        int bassin = indexOs(squelette, "peau_corps_bas");
+        if (bassin < 0 || bassin >= poses.length || poses[bassin] == null) return cousue;
+        ModeleBB.Partie pb = squelette.parties().get(bassin);
+        float eb = (float) Math.max(1e-6, pb.echelle());
+        Pose posB = poses[bassin];
+        for (int i = 0; i < boites.size(); i++) {
+            Boite b = boites.get(i);
+            if (coins[i] == null || b.os() < 0 || b.os() >= squelette.parties().size()) continue;
+            ModeleBB.Partie p = squelette.parties().get(b.os());
+            String nom = p.nom() == null ? "" : p.nom().toLowerCase(Locale.ROOT);
+            if (!nom.startsWith("peau_jambe") || !nom.endsWith("_haut")) continue;
+            float g = couche ? b.gonfle() : 0f;
+            // les quatre coins du dessus (y haut), au repos, dans le repère du bassin
+            for (int k = 0; k < 8; k++) {
+                if ((k & 2) == 0) continue;
+                boolean hx = (k & 1) != 0, hz = (k & 4) != 0;
+                double x = (hx ? b.a()[0] + g : b.de()[0] - g) + p.pivot()[0];
+                double y = b.a()[1] + g + p.pivot()[1];
+                double z = (hz ? b.a()[2] + g : b.de()[2] - g) + p.pivot()[2];
+                Vector3f v = new Vector3f((float) (x - pb.pivot()[0]), (float) (y - pb.pivot()[1]), (float) (z - pb.pivot()[2]));
+                v.div(16f).mul(posB.echelle()).div(eb);
+                posB.rotation().transform(v);
+                coins[i][k] = v.add(posB.translation()).add(avant);
+            }
+            cousue[i] = true;
+        }
+        return cousue;
     }
 
     private static final int[][] FACES = {
@@ -228,6 +281,7 @@ public final class Corps {
                 float e = (float) Math.max(1e-6, squelette.parties().get(b.os()).echelle());
                 coins[i] = coins(b, couche == 0 ? 0f : b.gonfle(), poses[b.os()], e, dec);
             }
+            boolean[] cousue = hanches(boites, squelette, poses, coins, couche == 1, dec);
             for (int i = 0; i < boites.size(); i++) {
                 Boite b = boites.get(i);
                 int p = b.partenaire();
@@ -249,7 +303,7 @@ public final class Corps {
                 int l = b.base()[2], pr = b.base()[3];
                 boolean soudee = b.partenaire() >= 0;
                 for (int f = 0; f < 6; f++) {
-                    if (f == 4 && (!b.dessus() || (soudee && b.jointEnHaut()))) continue;
+                    if (f == 4 && (!b.dessus() || (soudee && b.jointEnHaut()) || cousue[i])) continue;
                     if (f == 5 && (!b.dessous() || (soudee && !b.jointEnHaut()))) continue;
                     float u0, v0, u1, v1;
                     switch (f) {

@@ -567,8 +567,9 @@ public final class TestMod {
         // faces avant attendues dans un skin de Minecraft : tête 8,8 ; torse 20,20 ; bras droit 44,20 ; bras gauche 36,52 ; jambe droite 4,20 ; jambe gauche 20,52
         java.util.Set<String> attendues = new java.util.TreeSet<>(List.of("8,8-16,16", "20,20-28,26", "20,26-28,32", "44,20-48,26", "44,26-48,32",
             "36,52-40,58", "36,58-40,64", "4,20-8,26", "4,26-8,32", "20,52-24,58", "20,58-24,64"));
-        verifier(totalQuads == 112 && nq[0] == 56 && nq[1] == 56 && avant.equals(attendues) && dessusSkin.equals(new java.util.TreeSet<>(List.of("8,0-16,8", "20,16-28,20", "44,16-48,20", "36,48-40,52", "4,16-8,20", "20,48-24,52"))),
-            "corps : 56 faces par couche ; les faces avant et les dessus lisent les bonnes zones du skin " + (avant.equals(attendues) ? "" : avant));
+        // (1.22.0) le dessus des cuisses, cousu au dessous du bassin, n'est plus dessiné : 54 faces par couche
+        verifier(totalQuads == 108 && nq[0] == 54 && nq[1] == 54 && avant.equals(attendues) && dessusSkin.equals(new java.util.TreeSet<>(List.of("8,0-16,8", "20,16-28,20", "44,16-48,20", "36,48-40,52"))),
+            "corps : 54 faces par couche (dessus des cuisses cousu au bassin) ; les faces avant et les dessus lisent les bonnes zones du skin " + (avant.equals(attendues) ? "" : avant));
         verifier(Math.abs(bornes[0] + 0.5f) < 1e-5 && Math.abs(bornes[1] - 0.5f) < 1e-5 && Math.abs(bornes[2]) < 1e-5 && Math.abs(bornes[3] - 2f) < 1e-5
             && Math.abs(bornes[4] + 0.25f) < 1e-5 && Math.abs(bornes[5] - 0.25f) < 1e-5,
             "corps : au repos, il tient dans la boîte du joueur (1 bloc de large bras compris, 2 de haut, 0,5 de profondeur)");
@@ -603,6 +604,46 @@ public final class TestMod {
         verifier(ecartRing < 1e-6 && horsPlan < 1e-5 && horsBas < 1e-5,
             "corps : coude plié à 90°, les deux moitiés du bras partagent leurs coins, sur le plan bissecteur et sur les arêtes des deux moitiés (écarts "
                 + ecartRing + ", " + horsPlan + ", " + horsBas + ")");
+        // (1.22.0) coude replié presque à fond (170°) : plus de plan d'onglet, mais la jointure reste fermée (avant : un trou)
+        Pose pReplie = new Pose(droit[basB.os()].translation(), new Quaternionf().rotateX((float) Math.toRadians(170)), droit[basB.os()].echelle());
+        Vector3f[] ch2 = Corps.coins(hautB, 0f, pHaut, (float) m.parties().get(hautB.os()).echelle(), new Vector3f());
+        Vector3f[] cb2 = Corps.coins(basB, 0f, pReplie, (float) m.parties().get(basB.os()).echelle(), new Vector3f());
+        Corps.souder(ch2, hautB.jointEnHaut(), cb2, basB.jointEnHaut());
+        double ouvert = 0;
+        for (int k = 0; k < 4; k++) { int xz = (k & 1) | ((k & 2) << 1); ouvert = Math.max(ouvert, ch2[xz].distance(cb2[xz | 2])); }
+        verifier(ouvert < 1e-6, "corps : coude replié à 170°, la jointure reste fermée (écart " + ouvert + ")");
+        // (1.22.0) bassin tourné de 40° et penché de 20°, jambes droites : le haut des cuisses suit le dessous du bassin, sans écart
+        int osBassin = -1;
+        for (int k = 0; k < m.parties().size(); k++) if ("peau_corps_bas".equalsIgnoreCase(m.parties().get(k).nom())) osBassin = k;
+        Pose[] tourne = droit.clone();
+        tourne[osBassin] = new Pose(droit[osBassin].translation(), new Quaternionf().rotateY((float) Math.toRadians(40)).rotateX((float) Math.toRadians(20)), droit[osBassin].echelle());
+        Vector3f[][] cc = new Vector3f[large.size()][];
+        for (int k = 0; k < large.size(); k++) cc[k] = Corps.coins(large.get(k), 0f, tourne[large.get(k).os()], (float) m.parties().get(large.get(k).os()).echelle(), new Vector3f());
+        boolean[] cousues = Corps.hanches(large, m, tourne, cc, false, new Vector3f());
+        int nCousues = 0;
+        double ecartHanche = 0;
+        Corps.Boite bassinB = null;
+        for (Corps.Boite bo : large) if (bo.os() == osBassin) bassinB = bo;
+        for (int k = 0; k < large.size(); k++) {
+            if (!cousues[k]) continue;
+            nCousues++;
+            Corps.Boite bo = large.get(k);
+            double[] pv = m.parties().get(bo.os()).pivot(), pb = m.parties().get(osBassin).pivot();
+            for (int coin = 0; coin < 8; coin++) {
+                if ((coin & 2) == 0) continue;
+                // le même coin, au repos, dans le repère du bassin tourné
+                Vector3f v = new Vector3f((float) (((coin & 1) != 0 ? bo.a()[0] : bo.de()[0]) + pv[0] - pb[0]), (float) (bo.a()[1] + pv[1] - pb[1]),
+                    (float) (((coin & 4) != 0 ? bo.a()[2] : bo.de()[2]) + pv[2] - pb[2])).div(16f);
+                tourne[osBassin].rotation().transform(v).add(tourne[osBassin].translation());
+                ecartHanche = Math.max(ecartHanche, v.distance(cc[k][coin]));
+            }
+        }
+        verifier(nCousues == 2 && ecartHanche < 1e-5 && bassinB != null,
+            "corps : bassin tourné de 40°, le haut des deux cuisses reste cousu sous le bassin (écart " + ecartHanche + ")");
+        // (1.22.0) à la première personne, les bras du corps seulement pendant une compétence : pas pendant les mouvements de tous les jours
+        verifier(Lecteur.mouvement("repos") && Lecteur.mouvement("marche_combat") && Lecteur.mouvement("tenir_arme_gauche") && Lecteur.mouvement("manger_gauche")
+                && Lecteur.mouvement("pas_gauche") && !Lecteur.mouvement("taille_horizontale") && !Lecteur.mouvement("essai") && !Lecteur.mouvement("salut"),
+            "corps : les mouvements de tous les jours (repos, marche, objet tenu, manger...) sont reconnus ; les compétences non");
         // le lecteur donne la pose du corps au mod quand le serveur le demande
         Lecteur lc = new Lecteur();
         lc.exact(true);

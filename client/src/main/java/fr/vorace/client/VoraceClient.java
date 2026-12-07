@@ -108,6 +108,8 @@ public final class VoraceClient implements ClientModInitializer {
     private final java.util.List<CorpsADessiner> corpsADessiner = new java.util.ArrayList<>();
     /** Les sorts projetés (0.6.0). */
     private final RenduSorts renduSorts = new RenduSorts();
+    /** À cette image, à la première personne : les bras du corps animé remplacent la main du jeu (voir {@link #cacheMain}). */
+    private boolean brasDuCorps;
     /** Joueurs dont le mod dessine le corps à cette image : le jeu ne dessine pas leur corps à lui (ni leur main). */
     private final java.util.Set<Integer> corpsDessines = new java.util.HashSet<>();
     private long corpsEnTout, quadsEnTout;
@@ -123,6 +125,7 @@ public final class VoraceClient implements ClientModInitializer {
         return "serveur=" + (serveur == null ? "aucun" : serveur) + " modeles=" + lecteur.modeles() + " pilotes=" + lecteur.pilotes()
             + " animations=" + lecteur.animations() + " affichages=" + posees + " poses=" + poseesEnTout + " dessines=" + dessines
             + " morceaux=" + dessinesEnTout + " corps=" + corpsDessines.size() + " corpsEnTout=" + corpsEnTout + " quads=" + quadsEnTout + " images=" + images
+            + " bras=" + (brasDuCorps ? "corps" : "jeu") + " carte=" + (carteEnMain(Minecraft.getInstance().player) ? "oui" : "non")
             + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions() + " " + sorts();
     }
 
@@ -159,12 +162,35 @@ public final class VoraceClient implements ClientModInitializer {
         }
     }
 
-    /** Vrai tant que la main et le corps du jeu doivent rester cachés chez le joueur (coup parti au clic). */
+    /** Vrai tant que le corps du jeu doit rester caché chez le joueur, vu de dos (coup parti au clic, corps dessiné par le mod). */
     public static boolean cacheJoueur() {
         VoraceClient m = ici;
         if (m == null || !m.actif) return false;
         Minecraft jeu = Minecraft.getInstance();
         return m.lecteur.cacheJoueur(System.nanoTime()) || (jeu.player != null && m.corpsDessines.contains(jeu.player.getId()));
+    }
+
+    /**
+     * À la première personne, vrai si la main du jeu est cachée et remplacée par les bras du corps animé : seulement pendant
+     * une compétence, un combo ou un coup parti au clic. Pendant les mouvements de tous les jours (repos, marche, course...),
+     * le joueur garde la main du jeu, comme d'habitude. Jamais avec une carte en main : la carte reste dessinée par le jeu.
+     */
+    public static boolean cacheMain() {
+        VoraceClient m = ici;
+        return m != null && m.actif && m.brasDuCorps;
+    }
+
+    /** Une carte (carte du jeu, ou un objet de carte d'un plugin, comme la Carte d'Orario) dans l'une des mains. */
+    static boolean carteEnMain(Player joueur) {
+        return joueur != null && (carte(joueur.getMainHandItem()) || carte(joueur.getOffhandItem()));
+    }
+
+    static boolean carte(ItemStack o) {
+        if (o == null || o.isEmpty()) return false;
+        if (o.has(net.minecraft.core.component.DataComponents.MAP_ID) || o.is(net.minecraft.world.item.Items.FILLED_MAP)
+            || o.is(net.minecraft.world.item.Items.MAP)) return true;
+        ResourceLocation modele = o.get(net.minecraft.core.component.DataComponents.ITEM_MODEL);
+        return modele != null && (modele.getPath().contains("carte") || modele.getPath().contains("map"));
     }
 
     /** Vrai si le mod dessine lui-même le corps de cette entité (un joueur en pleine animation) : le jeu ne la dessine pas. */
@@ -307,6 +333,8 @@ public final class VoraceClient implements ClientModInitializer {
                 if (peau == null || squelette == null) continue;
                 PlayerSkin skin = joueur.getSkin();
                 boolean soi = c.base() == moi && premierePersonne;
+                // à la première personne, hors compétence : la main du jeu, rien du corps animé
+                if (soi && !brasDuCorps) continue;
                 Vec3 pieds = c.place() == null ? joueur.getPosition(partiel) : new Vec3(c.place()[0], c.place()[1], c.place()[2]);
                 int lumiere = LevelRenderer.getLightColor(monde, BlockPos.containing(pieds.x, pieds.y + joueur.getEyeHeight(), pieds.z));
                 int voile = c.teinte() == 2 ? OverlayTexture.pack(OverlayTexture.u(0f), OverlayTexture.v(true))
@@ -364,6 +392,7 @@ public final class VoraceClient implements ClientModInitializer {
         corpsADessiner.clear();
         corpsDessines.clear();
         dessines = 0;
+        brasDuCorps = false;
         if (!actif || monde == null) return;
         float partiel = contexte.tickCounter().getGameTimeDeltaPartialTick(false);
         int[] n = {0};
@@ -371,6 +400,11 @@ public final class VoraceClient implements ClientModInitializer {
         // tenus, reculés) ; de dos, ou quand il suit une caméra, il le voit comme les autres
         boolean premierePersonne = jeu.options.getCameraType().isFirstPerson() && jeu.getCameraEntity() == jeu.player;
         int moi = jeu.player == null ? -1 : jeu.player.getId();
+        // les bras du corps à la première personne : seulement pendant une compétence ou un coup parti au clic, jamais avec
+        // une carte en main (le jeu la dessine, elle ne disparaît plus pendant l'animation)
+        long maintenant = System.nanoTime();
+        brasDuCorps = premierePersonne && moi >= 0 && !carteEnMain(jeu.player)
+            && (lecteur.cacheJoueur(maintenant) || lecteur.geste(moi, maintenant));
         try {
             lecteur.dessiner(System.nanoTime(), new Lecteur.Monde() {
                 @Override
@@ -435,7 +469,7 @@ public final class VoraceClient implements ClientModInitializer {
                 @Override
                 public void dessiner(Lecteur.Trace m, Vector3f translation, Quaternionf gauche, Vector3f echelle, Quaternionf droite) {
                     boolean soi = (m.drapeaux & Protocole.SOI) != 0;
-                    if (m.base == moi && premierePersonne ? !(soi && (m.drapeaux & Protocole.PREMIERE) != 0) : soi) return;
+                    if (m.base == moi && premierePersonne ? !(soi && (m.drapeaux & Protocole.PREMIERE) != 0 && brasDuCorps) : soi) return;
                     ItemStack objet = objet(m.objet, monde);
                     if (objet.isEmpty()) return;
                     double x = m.x, y = m.y, z = m.z;

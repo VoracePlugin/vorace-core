@@ -444,7 +444,23 @@ public final class Pantins implements Listener {
 
     /** Le pantin permanent est-il activé sur le serveur ? */
     public boolean permanentActif() {
-        return actif() && (permanentForce != null ? permanentForce : plugin.getConfig().getBoolean("pantin.permanent.actif", false));
+        return actif() && (permanentForce != null ? permanentForce : plugin.getConfig().getBoolean("pantin.permanent.actif", false) || corpsPermanent());
+    }
+
+    /**
+     * (1.22.0) Corps dessiné par le mod (mod.dessin-pantins: corps) et mod.corps-permanent : le corps animé reste en
+     * permanence (repos, marche, course...) chez les joueurs qui ont le mod, au lieu de redevenir le joueur du jeu entre deux
+     * compétences. Le serveur ne cache rien : c'est le mod qui ne dessine plus le joueur du jeu.
+     */
+    boolean corpsPermanent() {
+        ModClient mc = plugin.modClient();
+        return mc != null && mc.dessineCorps() && plugin.getConfig().getBoolean("mod.corps-permanent", true);
+    }
+
+    /** Le corps animé de ce joueur est dessiné par le mod : le serveur n'a ni à le rendre invisible ni à vider ses mains. */
+    boolean corpsParLeMod(Player p) {
+        ModClient mc = plugin.modClient();
+        return mc != null && mc.dessineCorps() && mc.aLeMod(p);
     }
 
     /** Vues à la première personne d'un pantin permanent (pantin.permanent.premiere-personne). */
@@ -519,6 +535,8 @@ public final class Pantins implements Listener {
     private boolean peutPorter(Player p) {
         if (!permanentActif() || sansPermanent.contains(p.getUniqueId()) || !p.isOnline() || p.isDead()) return false;
         if (p.getGameMode() == org.bukkit.GameMode.SPECTATOR) return false;
+        // permanent seulement par le corps du mod : pas pour un joueur sans le mod (dispensé), qui reste le joueur du jeu
+        if (permanentForce == null && !plugin.getConfig().getBoolean("pantin.permanent.actif", false) && !corpsParLeMod(p)) return false;
         if (p.hasPotionEffect(org.bukkit.potion.PotionEffectType.INVISIBILITY)) return false;
         // caméra de cinéma d'un ultime en cours : le pantin de l'ultime reste jusqu'à la fin
         return !p.getPersistentDataContainer().has(new org.bukkit.NamespacedKey(plugin, Modeles.CLE_CAMERA));
@@ -536,7 +554,10 @@ public final class Pantins implements Listener {
         String modele = modelesPermanents.getOrDefault(p.getUniqueId(), SQUELETTE);
         boolean deja = m.permanent(p);
         if (m.porterJoueur(p, modele, new LinkedHashMap<>(pretes), tenue(p)) == null) return false;
-        if (!deja) {
+        if (!deja && corpsParLeMod(p)) {
+            // corps dessiné par le mod : il ne dessine plus le joueur du jeu ; ses mains et son équipement ne changent pas
+            permanents.add(p.getUniqueId());
+        } else if (!deja) {
             permanents.add(p.getUniqueId());
             cacherCorps(p);
             // ses mains selon la vue (une animation non permanente a pu être remplacée : ce qu'il voit sur lui revient)
@@ -780,7 +801,17 @@ public final class Pantins implements Listener {
      */
     Modeles.Instance pret(Player p, String modele) {
         Modeles m = plugin.modeles();
-        if (m == null || !actif() || permanent(p) || p.isDead() || p.getGameMode() == org.bukkit.GameMode.SPECTATOR) return null;
+        if (m == null || !actif() || p.isDead() || p.getGameMode() == org.bukkit.GameMode.SPECTATOR) return null;
+        if (permanent(p)) {
+            // (1.22.0) corps permanent : ses coups partent aussi au clic. Il prend le modèle des coups annoncés (sa classe),
+            // comme il le prend à la première compétence, puis c'est lui qui les joue.
+            String voulu = modele == null || modele.isBlank() ? SQUELETTE : modele;
+            if (!voulu.equals(modelesPermanents.getOrDefault(p.getUniqueId(), SQUELETTE))) {
+                modelesPermanents.put(p.getUniqueId(), voulu);
+                porter(p);
+            }
+            return m.instance(p);
+        }
         Map<String, ItemStack> pretes = peaux.get(p.getUniqueId());
         if (pretes == null) {
             preparer(p);

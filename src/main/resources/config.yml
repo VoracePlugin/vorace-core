@@ -110,6 +110,12 @@ mod:
   #   corps    : (1.19.0) le mod dessine le corps du joueur avec son vrai skin, membres soudés aux jointures ; armure et
   #              objets tenus en morceaux ; le serveur ne cache plus le vrai joueur, le mod s'en charge
   dessin-pantins: entites
+  # (1.22.0) Avec dessin-pantins: corps, le corps animé reste en permanence chez les joueurs qui ont le mod (repos, marche,
+  # course, saut... de pantin.permanent.mouvements), au lieu de redevenir le joueur du jeu entre deux compétences ; les
+  # compétences se jouent dessus puis il revient à ses mouvements. Rien n'est caché par le serveur (le mod ne dessine plus
+  # le joueur du jeu) ; à la première personne, la main du jeu reste, sauf pendant une compétence (les bras du corps). Un
+  # joueur sans le mod reste le joueur du jeu. false : le corps n'apparaît que pendant les compétences, comme en 1.21.0.
+  corps-permanent: true
   # (1.20.0) Les autres modèles (mobs, effets des coups, modèles posés) dessinés par le mod, de la même façon : plus aucun
   # paquet d'entité pour eux. Mêmes réserves (mod obligatoire). Aussi : /vorace mod modeles mod|entites.
   dessin-modeles: false
