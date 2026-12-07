@@ -2864,7 +2864,10 @@ public final class Modeles {
                     fond = null;
                     finFond = -1;
                 } else if (partFond > 0f) {
-                    couches.add(new Animateur.Couche(fa, tempsPiste(fa, debutFond, true), w * partFond * POIDS_FOND, true));
+                    // (1.22.5) arme tenue à deux mains : la prise entière (sans le balancement des bras de la marche, qui
+                    // séparait les mains)
+                    float poidsFond = fond.startsWith("tenir_deux_mains") ? 1f : POIDS_FOND;
+                    couches.add(new Animateur.Couche(fa, tempsPiste(fa, debutFond, true), w * partFond * poidsFond, true));
                 }
             }
 

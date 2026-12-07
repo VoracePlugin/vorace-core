@@ -292,6 +292,8 @@ public final class Objets {
             if (style != null) meta.setTooltipStyle(style);
         }
         if (d.durabilite() != null && meta instanceof Damageable dmg) dmg.setMaxDamage(Math.max(1, d.durabilite()));
+        if (d.deuxMains() > 0) meta.getPersistentDataContainer().set(fr.vorace.modeles.Pantins.CLE_DEUX_MAINS,
+            org.bukkit.persistence.PersistentDataType.INTEGER, d.deuxMains());
         objet.setItemMeta(meta);
         return objet;
     }

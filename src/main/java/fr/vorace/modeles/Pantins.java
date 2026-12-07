@@ -656,11 +656,29 @@ public final class Pantins implements Listener {
     private static String fond(Player p, Modeles m, ItemStack droite, ItemStack gauche) {
         boolean d = droite != null && !droite.getType().isAir(), g = gauche != null && !gauche.getType().isAir();
         if (!d && !g) return null;
+        // (1.22.5) arme à deux mains (clé vorace:deux_mains, pixels entre les poings) : les deux mains sur la poignée
+        if (d && !g) {
+            int ecart = deuxMains(droite);
+            if (ecart > 0) {
+                String dm = "tenir_deux_mains_" + Math.max(2, Math.min(4, ecart));
+                if (m.aGeste(p, dm)) return dm;
+            }
+        }
         boolean ad = d && armeLongue(droite), ag = g && armeLongue(gauche);
         String simple = d && g ? "tenir_deux" : d ? "tenir" : "tenir_gauche";
         String voulu = d && g ? (ad && ag ? "tenir_armes" : ad ? "tenir_arme_deux" : ag ? "tenir_deux_arme" : simple)
             : d ? (ad ? "tenir_arme" : simple) : (ag ? "tenir_arme_gauche" : simple);
         return voulu.equals(simple) || m.aGeste(p, voulu) ? voulu : simple;
+    }
+
+    /** Clé posée sur une arme tenue à deux mains (objets Vorace : « deux-mains: <pixels> »). */
+    public static final org.bukkit.NamespacedKey CLE_DEUX_MAINS = new org.bukkit.NamespacedKey("vorace", "deux_mains");
+
+    /** Écart des poings sur la poignée d'une arme à deux mains (pixels), 0 si l'objet n'en est pas une. */
+    static int deuxMains(ItemStack o) {
+        if (o == null || !o.hasItemMeta()) return 0;
+        Integer v = o.getItemMeta().getPersistentDataContainer().get(CLE_DEUX_MAINS, org.bukkit.persistence.PersistentDataType.INTEGER);
+        return v == null ? 0 : Math.max(0, v);
     }
 
     /** Arme ou outil à long manche : épée, hache, pioche, pelle, houe, lance, trident, masse. */

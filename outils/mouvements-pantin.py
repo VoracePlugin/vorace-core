@@ -710,6 +710,66 @@ for nom_, droite_, gauche_ in (("tenir_arme_deux", TENIR_ARME, miroir(TENIR)), (
     A.append(animation(nom_, T, "loop", p))
 
 
+# tenir_deux_mains_<d> (7 déc., demande d'Antoine : les armes à deux mains tenues à deux mains) : objet marqué
+# vorace:deux_mains = d (pixels entre le poing droit et le poing gauche le long de la poignée). La lame en garde vers l'avant
+# et le haut, la main gauche plus bas sur la poignée, vers le pommeau. La poignée suit l'axe de l'objet tenu dans le poing
+# du jeu (lame à 45° de l'avant-bras, vers l'avant) : on cherche où mettre le poing droit et comment tourner le poignet pour
+# que le poing gauche, posé sur cette ligne à d pixels, soit à portée de son épaule (les bras ne font que 10 pixels), hors
+# du buste, et la lame au plus près de la garde voulue.
+LAME_POING = unite((0.24, -0.21, -0.95))  # lame dans le repère du poing droit (accordé sur les poses « tenir » et « tenir_arme »)
+COUDE_2M_D, COUDE_2M_G = (1.5, -0.6, 0.2), (-1.5, -0.6, -0.5)
+GARDE_2M = unite((0.1, 0.75, -0.65))        # lame vers l'avant et le haut, un peu vers la droite
+PORTEE = BRAS_HAUT + BRAS_BAS - 0.3
+
+
+def dans_buste(p_):
+    return abs(p_[0]) < 5.2 and p_[2] > -3.8 and 11 < p_[1] < 24.5
+
+
+def pose_deux_mains(d):
+    mieux = None
+    for x in [i_ * 1.0 for i_ in range(-1, 6)]:
+        for y in [12 + i_ * 1.0 for i_ in range(0, 11)]:
+            for z in [-3 - i_ * 1.0 for i_ in range(0, 7)]:
+                md = (x, y, z)
+                if norme(sub(md, EPAULE["droit"])) > PORTEE or dans_buste(md):
+                    continue
+                hd, bd = bras("droit", md, COUDE_2M_D)
+                rf = mm(mat(hd), mat(bd))
+                for a, b_ in [(a_, b2) for a_ in range(-60, 61, 10) for b2 in range(-60, 61, 10)]:
+                    lame = mv(mm(rf, mat((a, b_, 0))), LAME_POING)
+                    if lame[2] > -0.15 or lame[1] < 0.1:
+                        continue    # la lame doit partir vers l'avant et le haut
+                    mg = sub(md, mul(lame, d))
+                    if mg[0] > md[0] - 0.5:
+                        continue    # la main gauche à gauche de la droite : bras jamais croisés
+                    if norme(sub(mg, EPAULE["gauche"])) > PORTEE or dans_buste(mg):
+                        continue
+                    # garde voulue, mains devant le ventre plutôt que sous le menton
+                    cout = -dot(lame, GARDE_2M) + 0.02 * abs((md[1] + mg[1]) / 2 - 15) + 0.01 * abs((md[0] + mg[0]) / 2)
+                    if mieux is None or cout < mieux[0]:
+                        mieux = (cout, md, (a, b_, 0), mg)
+    if mieux is None:
+        raise SystemExit("tenir_deux_mains_%d : aucune prise possible" % d)
+    return mieux[1:]
+
+
+def deux_mains(d):
+    md, a, mg = pose_deux_mains(d)
+    souffle = lambda t: 0.2 * math.sin(PHI(t, T))
+    pistes = geste(T, lambda t: {"droit": ((md[0], md[1] + souffle(t), md[2]), COUDE_2M_D),
+                                 "gauche": ((mg[0], mg[1] + souffle(t), mg[2]), COUDE_2M_G)}, "loop")
+    pistes["poing_droit"] = {"rotation": a}
+    return pistes
+
+
+# Les bras du jeu ne font que 10 pixels : les poings ne peuvent pas être loin l'un de l'autre sur la poignée avec la lame
+# devant (la main du pommeau rentrerait dans le buste). Comme Better Combat, la main gauche se pose donc juste sous la
+# droite, au plus à 4 pixels : elle reste sur la poignée (sur la même ligne), quelle que soit sa longueur. Vorace prend la
+# variante la plus proche de la valeur de l'objet (au-delà de 4 : 4).
+for d_ in (2, 3, 4):
+    A.append(animation("tenir_deux_mains_%d" % d_, T, "loop", deux_mains(d_)))
+
 # coup de bras (9 tics ; 6 dans le jeu) : un coup DROIT, de haut en bas devant l'épaule, comme le jeu et comme le coup d'outil
 # de Mo' Bends (le bras ne tourne que d'avant en arrière, le buste accompagne). Le bras reste dans le plan de l'épaule : la
 # lame de l'épée tenue descend sur son tranchant, sans partir de côté. La main monte à côté du front, jamais dans la tête
