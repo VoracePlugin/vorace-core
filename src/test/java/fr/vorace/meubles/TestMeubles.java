@@ -74,6 +74,23 @@ public final class TestMeubles {
         List<int[]> bl = Geometrie.lireBlocs(Geometrie.ecrireBlocs(List.of(new int[]{1, -64, 3}, new int[]{-2, 70, 0})));
         verifier(bl.size() == 2 && Arrays.equals(bl.get(0), new int[]{1, -64, 3}) && Arrays.equals(bl.get(1), new int[]{-2, 70, 0}), "blocs enregistrés relus");
 
+        // (7 déc.) apparence propre d'un décor : relue telle quelle, et la place revient au même après un tour
+        Apparence ap = new Apparence(new float[]{1.6f, 1.6f, 1.6f}, new float[]{0, 0.25f, 0}, new float[]{0, 0.3826834f, 0, 0.9238795f},
+            new float[]{0, 0, 0, 1}, "FIXED", new Point(0.25, -0.5, 0.125));
+        Apparence relue = Apparence.lire(ap.ecrire());
+        verifier(relue != null && relue.ecrire().equals(ap.ecrire()) && relue.echelle()[1] == 1.6f && relue.affichage().equals("FIXED")
+            && relue.decalage().equals(new Point(0.25, -0.5, 0.125)), "apparence d'un décor relue telle quelle");
+        verifier(!ap.commeDefinition(1f, Point.ZERO), "décor à la taille 1,6 : apparence gardée");
+        Apparence simple = new Apparence(new float[]{1, 1, 1}, new float[]{0, 0, 0}, new float[]{0, 0, 0, 1}, new float[]{0, 0, 0, -1}, "NONE", Point.ZERO);
+        verifier(simple.commeDefinition(1f, Point.ZERO) && !simple.commeDefinition(0.5f, Point.ZERO), "apparence de la définition : rien à garder");
+        verifier(Apparence.lire("n'importe quoi") == null && Apparence.lire("1,1;0,0,0;0,0,0,1;0,0,0,1;NONE;0,0,0") == null, "apparence illisible ignorée");
+        for (float y : new float[]{0, 90, -90, 180, 37}) {
+            Point pm = new Point(0.3, 0.2, -0.7);
+            Point retour = Geometrie.detourner(Geometrie.tourner(pm, y), y);
+            if (!(Math.abs(retour.x() - pm.x()) < 1e-5 && Math.abs(retour.z() - pm.z()) < 1e-5)) verifier(false, "detourner(tourner) pour yaw " + y);
+        }
+        verifier(true, "detourner() défait tourner()");
+
         // les modèles d'exemple passent dans le générateur de pack
         Path r = Files.createTempDirectory("vorace-meubles");
         for (String m : List.of("chaise", "lampe", "caisse", "table")) copier("exemples/meubles/" + m + ".json", r.resolve("modeles/exemple/" + m + ".json"));

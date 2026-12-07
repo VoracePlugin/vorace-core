@@ -74,7 +74,11 @@ public final class Meubles {
         cleSiege = new NamespacedKey(plugin, "siege");
         cleOrigine = new NamespacedKey(plugin, "meuble-origine");
         cleYaw = new NamespacedKey(plugin, "meuble-yaw");
+        cleApparence = new NamespacedKey(plugin, "meuble-apparence");
     }
+
+    /** (7 déc.) Apparence propre d'un meuble (taille, rotation, décalage d'un décor de la map), sur le meuble et sur l'objet. */
+    final NamespacedKey cleApparence;
 
     // ------------------------------------------------------------------ recherche
 
@@ -204,29 +208,35 @@ public final class Meubles {
             }
             if (ev.isCancelled() || !ev.canBuild()) return false;
         }
-        Location pos = position(origine, m, yaw);
+        Apparence apparence = apparence(objet);
+        Location pos = position(origine, m, yaw, apparence);
         VoraceMeublePoseEvent api = new VoraceMeublePoseEvent(p, d.id(), pos);
         Bukkit.getPluginManager().callEvent(api);
         if (api.isCancelled()) return false;
 
-        creer(d, origine, yaw);
+        creer(d, origine, yaw, apparence);
         if (objet != null && p.getGameMode() != GameMode.CREATIVE) objet.setAmount(objet.getAmount() - 1);
         if (main == EquipmentSlot.OFF_HAND) p.swingOffHand(); else p.swingMainHand();
         son(pos, m.sonPose());
         return true;
     }
 
-    private Location position(Block origine, DefinitionMeuble m, float yaw) {
-        Point dec = Geometrie.tourner(m.decalage(), yaw);
+    private Location position(Block origine, DefinitionMeuble m, float yaw, Apparence apparence) {
+        Point dec = Geometrie.tourner(apparence != null ? apparence.decalage() : m.decalage(), yaw);
         return new Location(origine.getWorld(), origine.getX() + 0.5 + dec.x(), origine.getY() + 0.5 + dec.y(),
             origine.getZ() + 0.5 + dec.z(), yaw, 0f);
     }
 
     /** Crée le meuble sans aucune vérification (sert aussi à l'API). Le yaw est celui du modèle, rotation-modele comprise. */
     public ItemDisplay creer(DefinitionObjet d, Block origine, float yaw) {
+        return creer(d, origine, yaw, null);
+    }
+
+    /** Pareil, avec l'apparence propre que l'objet portait (null : celle de la définition). */
+    public ItemDisplay creer(DefinitionObjet d, Block origine, float yaw, Apparence apparence) {
         DefinitionMeuble m = d.meuble();
         World w = origine.getWorld();
-        Location pos = position(origine, m, yaw);
+        Location pos = position(origine, m, yaw, apparence);
         int q = Geometrie.quarts(yaw);
         List<int[]> coords = new ArrayList<>();
         for (int[] b : m.blocs()) {
@@ -234,7 +244,7 @@ public final class Meubles {
             coords.add(new int[]{origine.getX() + r[0], origine.getY() + r[1], origine.getZ() + r[2]});
         }
         ItemDisplay disp = w.spawn(pos, ItemDisplay.class, e -> {
-            appliquerVisuel(e, d);
+            appliquerVisuel(e, d, apparence);
             e.setPersistent(true);
             PersistentDataContainer pdc = e.getPersistentDataContainer();
             pdc.set(cleMeuble, PersistentDataType.STRING, d.id());
@@ -269,12 +279,27 @@ public final class Meubles {
         return disp;
     }
 
-    private void appliquerVisuel(ItemDisplay e, DefinitionObjet d) {
+    private void appliquerVisuel(ItemDisplay e, DefinitionObjet d, Apparence a) {
         DefinitionMeuble m = d.meuble();
         e.setItemStack(plugin.objets().fabriquer(d, 1));
-        e.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
-        float t = m.taille();
-        e.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(t, t, t), new AxisAngle4f()));
+        if (a != null) {
+            ItemDisplay.ItemDisplayTransform aff;
+            try {
+                aff = ItemDisplay.ItemDisplayTransform.valueOf(a.affichage());
+            } catch (IllegalArgumentException ex) {
+                aff = ItemDisplay.ItemDisplayTransform.NONE;
+            }
+            e.setItemDisplayTransform(aff);
+            float[] t = a.translation(), sc = a.echelle(), g = a.gauche(), dr = a.droite();
+            e.setTransformation(new Transformation(new Vector3f(t[0], t[1], t[2]), new org.joml.Quaternionf(g[0], g[1], g[2], g[3]),
+                new Vector3f(sc[0], sc[1], sc[2]), new org.joml.Quaternionf(dr[0], dr[1], dr[2], dr[3])));
+            e.getPersistentDataContainer().set(cleApparence, PersistentDataType.STRING, a.ecrire());
+        } else {
+            e.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+            float t = m.taille();
+            e.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(t, t, t), new AxisAngle4f()));
+            e.getPersistentDataContainer().remove(cleApparence);
+        }
         e.setBrightness(m.luminosite() >= 0 ? new Display.Brightness(m.luminosite(), m.luminosite()) : null);
         e.getPersistentDataContainer().set(cleVersion, PersistentDataType.STRING, Integer.toHexString(d.hashCode()));
     }
@@ -286,7 +311,7 @@ public final class Meubles {
         if (d.meuble().visee()) return false;   // (1.8.7) décor : il garde son apparence (taille, décalage d'origine)
         String v = e.getPersistentDataContainer().get(cleVersion, PersistentDataType.STRING);
         if (Integer.toHexString(d.hashCode()).equals(v)) return false;
-        appliquerVisuel(e, d);
+        appliquerVisuel(e, d, Apparence.lire(e.getPersistentDataContainer().get(cleApparence, PersistentDataType.STRING)));
         return true;
     }
 
@@ -328,6 +353,7 @@ public final class Meubles {
 
         Location centre = origine == null ? disp.getLocation() : new Location(disp.getWorld(), origine.getX() + 0.5, origine.getY() + 0.5, origine.getZ() + 0.5);
         ItemStack butin = d != null ? plugin.objets().fabriquer(d, 1) : disp.getItemStack();
+        if (d != null && d.meuble() != null) marquer(butin, apparence(disp, d.meuble()));
         boolean donner = rendre && (p == null || p.getGameMode() != GameMode.CREATIVE) && (d == null || d.meuble() == null || d.meuble().butin());
         String son = d != null && d.meuble() != null ? d.meuble().sonCasse() : "block.wood.break";
         supprimer(disp, centre);
@@ -739,11 +765,14 @@ public final class Meubles {
         if (m == null) return false;
         DefinitionObjet d = definition(m);
         if (d == null) return false;
+        // (7 déc.) un décor de la map garde sa taille : l'objet porte son apparence, et on cherche l'objet de la même apparence
+        Apparence ap = d.meuble() == null ? null : apparence(m, d.meuble());
+        String voulue = ap == null ? null : ap.ecrire();
         var inv = p.getInventory();
         int ici = -1;
         for (int i = 0; i < 36; i++) {
             ItemStack it = inv.getItem(i);
-            if (it != null && d.id().equals(plugin.objets().id(it))) { ici = i; break; }
+            if (it != null && d.id().equals(plugin.objets().id(it)) && java.util.Objects.equals(voulue, texteApparence(it))) { ici = i; break; }
         }
         int main = inv.getHeldItemSlot();
         if (ici >= 0 && ici < 9) {
@@ -756,9 +785,50 @@ public final class Meubles {
             int vide = -1;
             for (int i = 0; i < 9; i++) { ItemStack it = inv.getItem(i); if (it == null || it.getType().isAir()) { vide = i; break; } }
             if (vide < 0) vide = main;
-            inv.setItem(vide, plugin.objets().fabriquer(d, 1));
+            ItemStack neuf = plugin.objets().fabriquer(d, 1);
+            marquer(neuf, ap);
+            inv.setItem(vide, neuf);
             inv.setHeldItemSlot(vide);
         }
         return true;
+    }
+
+    // ------------------------------------------------------------------ (7 déc.) apparence propre d'un meuble
+
+    /**
+     * L'apparence de ce meuble posé si ce n'est pas celle de sa définition (décor de la map posé à une autre taille, tourné
+     * ou décalé ; ou meuble reposé depuis un tel décor), sinon null.
+     */
+    Apparence apparence(ItemDisplay disp, DefinitionMeuble m) {
+        Apparence deja = Apparence.lire(disp.getPersistentDataContainer().get(cleApparence, PersistentDataType.STRING));
+        if (deja != null) return deja;
+        Transformation t = disp.getTransformation();
+        Point dec = m.decalage();
+        Block o = origine(disp);
+        if (o != null) {
+            Location l = disp.getLocation();
+            dec = Geometrie.detourner(new Point(l.getX() - o.getX() - 0.5, l.getY() - o.getY() - 0.5, l.getZ() - o.getZ() - 0.5), yaw(disp));
+        }
+        Vector3f sc = t.getScale(), tr = t.getTranslation();
+        org.joml.Quaternionf g = t.getLeftRotation(), dr = t.getRightRotation();
+        Apparence a = new Apparence(new float[]{sc.x(), sc.y(), sc.z()}, new float[]{tr.x(), tr.y(), tr.z()},
+            new float[]{g.x(), g.y(), g.z(), g.w()}, new float[]{dr.x(), dr.y(), dr.z(), dr.w()}, disp.getItemDisplayTransform().name(), dec);
+        return a.commeDefinition(m.taille(), m.decalage()) ? null : a;
+    }
+
+    /** L'apparence portée par un objet de meuble, ou null. */
+    Apparence apparence(ItemStack objet) {
+        return Apparence.lire(texteApparence(objet));
+    }
+
+    private String texteApparence(ItemStack objet) {
+        if (objet == null || !objet.hasItemMeta()) return null;
+        return objet.getItemMeta().getPersistentDataContainer().get(cleApparence, PersistentDataType.STRING);
+    }
+
+    /** Pose l'apparence sur l'objet (rien si null). */
+    private void marquer(ItemStack objet, Apparence a) {
+        if (a == null || objet == null || objet.getType().isAir()) return;
+        objet.editMeta(meta -> meta.getPersistentDataContainer().set(cleApparence, PersistentDataType.STRING, a.ecrire()));
     }
 }
