@@ -19,7 +19,7 @@ public record DefinitionObjet(
     Integer couleur, List<Attribut> attributs, Integer taillePile, Integer durabilite, Integer cmdFixe,
     List<String> commandesDroit, List<String> commandesGauche, boolean consommer, int delaiTicks, String messageDelai,
     Recette recette, DefinitionMeuble meuble, DefinitionBloc bloc, String styleInfobulle,
-    String modelePack, int deuxMains
+    String modelePack, int deuxMains, String prise
 ) {
 
     public static final Pattern ID_VALIDE = Pattern.compile("[a-z0-9_.\\-/]+");
@@ -96,7 +96,9 @@ public record DefinitionObjet(
             // (1.8.7) « modele-pack: orario:orario_tonneau » : un modèle d'objet déjà dans un pack (sources du pack), pris tel quel
             s.getString("modele-pack") == null || s.getString("modele-pack").isBlank() ? null : s.getString("modele-pack").trim().toLowerCase(java.util.Locale.ROOT),
             // (1.22.5) « deux-mains: <pixels> » : arme tenue à deux mains par le corps animé (écart des poings sur la poignée)
-            Math.max(0, s.getInt("deux-mains", 0)));
+            Math.max(0, s.getInt("deux-mains", 0)),
+            // (1.23.0) « prise: lance » : famille de l'arme, qui choisit les mouvements et les coups du corps animé
+            s.getString("prise") == null || s.getString("prise").isBlank() ? null : s.getString("prise").trim().toLowerCase(java.util.Locale.ROOT));
     }
 
     private static String nettoyer(String chemin) {

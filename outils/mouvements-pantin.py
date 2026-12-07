@@ -208,8 +208,12 @@ def cle(canal, t, v, interp):
             "interpolation": interp}
 
 
+BASE = {}      # nom → (durée, boucle, pistes) : les mouvements de base, repris par les variantes d'arme (mouvements_armes.py)
+
+
 def animation(nom, duree, boucle, pistes):
     """pistes : {os: {"rotation": ..., "position": ...}} ; une valeur seule = constante ; Lin = linéaire ; liste = courbe."""
+    BASE[nom] = (duree, boucle, pistes)
     anim = {}
     for o, canaux in pistes.items():
         n = os_(o)
@@ -1002,6 +1006,10 @@ A.append(animation("degat", T, "once", {
     "corps_haut": {"rotation": ech(T, lambda t: (-5 * recul_(max(0.0, t - 0.025) * T / (T - 0.025)), 0, 0), False)},
     "tete": {"rotation": ech(T, lambda t: (-10 * recul_(max(0.0, t - 0.05) * T / (T - 0.05)), 0, 0), False)},
 }))
+
+# (7 déc.) mouvements et coups selon l'arme tenue (famille de l'objet, clé vorace:prise) : voir mouvements_armes.py
+import runpy
+runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mouvements_armes.py"), init_globals=globals())
 
 projet = copy.deepcopy(SOURCE)
 projet["name"] = "pantin_mouvements"

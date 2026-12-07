@@ -659,6 +659,24 @@ public final class Modeles {
         if (i != null && i.pantin) i.posture = posture == null || posture.isBlank() ? null : posture.toLowerCase(Locale.ROOT);
     }
 
+    /** (1.23.0) Pantin permanent : familles de l'arme tenue (voir Instance.prises) ; vide : mains vides ou objet sans famille. */
+    public void priseJoueur(Player joueur, String... prises) {
+        Instance i = instances.get(joueur.getUniqueId());
+        if (i != null && i.pantin) i.prises = prises == null ? new String[0] : prises;
+    }
+
+    /**
+     * (1.23.0) Pantin permanent d'un joueur qui vient de mourir : au lieu de disparaître, son corps joue « mort » (la variante
+     * de son arme) pendant {@code tics}, puis le pantin s'en va comme avant. Faux s'il n'a pas de pantin permanent.
+     */
+    public boolean mourirJoueur(Player joueur, int tics) {
+        Instance i = instances.get(joueur.getUniqueId());
+        if (i == null || !i.pantin || !i.permanent) return false;
+        i.finMort = tic + tics;
+        if (i.forcee != null) i.arreterAnimation();
+        return true;
+    }
+
     /** Arrête l'animation du pantin du joueur (animation en boucle : Reprise de souffle) ; il disparaît. */
     public void arreterJoueur(Player joueur) {
         Instance i = instances.get(joueur.getUniqueId());
@@ -1232,6 +1250,15 @@ public final class Modeles {
         Runnable apresAnimation;
         /** Pantin permanent : posture qui choisit les variantes des mouvements (« marche_combat »...). */
         String posture;
+        /**
+         * (1.23.0) Pantin permanent : familles de l'arme tenue, de la plus précise à la moins précise (« epee_ecu », « epee ») :
+         * chaque mouvement prend sa variante « marche_epee_ecu », sinon « marche_epee », sinon « marche ».
+         */
+        String[] prises = new String[0];
+        /** Le mouvement en cours est-il une variante d'arme (elle pose elle-même les bras : pas de geste de fond) ? */
+        boolean autoPrise;
+        /** (1.23.0) Joueur mort : son corps joue « mort » jusqu'à ce tic, puis le pantin est lâché. -1 : vivant. */
+        long finMort = -1;
         /**
          * Pantin permanent : tics entre deux images de ses morceaux vus par les autres (1 : quelqu'un tout près ; plus loin,
          * moins souvent, le jeu adoucit entre deux images). Sa copie pour lui-même reste à chaque tic.
@@ -2566,6 +2593,8 @@ public final class Modeles {
          */
         private Animation locomotion(Player p, Location l, double dx, double dy, double dz) {
             List<String> c = new ArrayList<>(6);
+            // (1.23.0) mort : il s'effondre (variante de son arme), le reste ne compte plus
+            if (p.isDead()) c.add("mort");
             double v = Math.sqrt(dx * dx + dz * dz);
             @SuppressWarnings("deprecation")
             boolean sol = p.isOnGround();
@@ -2609,8 +2638,16 @@ public final class Modeles {
                 c.add("marche");
             }
             c.add("repos");
+            autoPrise = false;
             for (String n : c) {
                 Animation a = posture == null ? null : trouver(n + "_" + posture);
+                // (1.23.0) variante de l'arme tenue : « marche_epee_ecu », puis « marche_epee »
+                if (a == null) {
+                    for (String pr : prises) {
+                        a = trouver(n + "_" + pr);
+                        if (a != null) { autoPrise = true; break; }
+                    }
+                }
                 if (a == null) a = trouver(n);
                 if (a != null) return a;
             }
@@ -2626,7 +2663,9 @@ public final class Modeles {
         /** Faux quand le modèle doit disparaître. */
         boolean mettreAJour(int intervalle) {
             boolean mort = fixe != null;
-            if (!mort && (!base.isValid() || base.isDead())) return false;
+            // (1.23.0) joueur mort au pantin permanent : il reste le temps de s'effondrer (mourirJoueur)
+            boolean mourant = pantin && permanent && base instanceof Player pm && pm.isOnline() && pm.isDead() && finMort >= tic;
+            if (!mort && !mourant && (!base.isValid() || base.isDead())) return false;
             Location l = position();
 
             float teteYaw = 0, tetePitch = 0;
@@ -2858,7 +2897,7 @@ public final class Modeles {
             // geste de fond du pantin permanent (la main qui tient un objet) : sous les autres gestes, pas pendant une
             // compétence (elle anime elle-même les bras)
             // À la nage, en rampant, en vol, sur une échelle ou au lit, les deux bras font le mouvement : le fond s'efface.
-            boolean fondPermis = !animationDemandee() && posture == null && !aPlat() && !auto("echelle") && !auto("dormir");
+            boolean fondPermis = !animationDemandee() && posture == null && !aPlat() && !auto("echelle") && !auto("dormir") && !autoPrise;
             float pasFond = fonduTics > 0 ? Math.max(1, intervalle) / (float) fonduTics : 1f;
             partFond = fondPermis ? Math.min(1f, partFond + pasFond) : Math.max(0f, partFond - pasFond);
             if (animationDemandee() || posture != null) partFond = 0f;

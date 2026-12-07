@@ -294,12 +294,12 @@ public final class Lecteur {
         "accroupi", "accroupi_marche", "saut", "chute", "planer", "planer_avance", "nage", "ramper", "echelle", "assis", "dormir", "vol",
         "vrille", "tenir", "tenir_deux", "tenir_arme", "tenir_arme_deux", "tenir_deux_arme", "tenir_armes", "geste_main", "coup_arme",
         "coup_hache", "coup_poing", "manger", "boire", "viser_arc", "viser_arc_tenu", "tir_arc", "charger_arbalete", "viser_arbalete",
-        "garde_bouclier", "viser_trident", "longue_vue", "cor", "brosse", "degat", "idle", "walk", "run");
+        "garde_bouclier", "viser_trident", "longue_vue", "cor", "brosse", "degat", "idle", "walk", "run", "mort");
 
     /** Mouvements du corps entier du pantin permanent (toujours sous ses autres gestes). */
     static final java.util.Set<String> DEPLACEMENTS = java.util.Set.of("repos", "marche", "course", "recul", "pas_droite", "pas_gauche",
         "accroupi", "accroupi_marche", "saut", "chute", "planer", "planer_avance", "nage", "ramper", "echelle", "assis", "dormir", "vol",
-        "vrille", "idle", "walk", "run");
+        "vrille", "idle", "walk", "run", "mort");
 
     /**
      * Mouvements debout où le corps et la tête d'un joueur se comportent comme dans le jeu (le jeu les calcule de son côté :
@@ -313,7 +313,26 @@ public final class Lecteur {
         if (nom == null) return true;
         String n = nom.toLowerCase(java.util.Locale.ROOT).replaceAll("_(combat|blesse)$", "");
         if (n.endsWith("_gauche") && !n.equals("pas_gauche")) n = n.substring(0, n.length() - 7);
-        return DEBOUT.contains(n) || n.startsWith("tenir_deux_mains");
+        return DEBOUT.contains(n) || n.startsWith("tenir_deux_mains") || DEBOUT.contains(racine(n));
+    }
+
+    /**
+     * (1.23.0) Mouvement de base d'une variante selon l'arme tenue ou la posture : « marche_lance_ecu » → « marche »,
+     * « accroupi_marche_epee » → « accroupi_marche » (le plus long début connu, coupé à un « _ »). Null si aucun.
+     */
+    static String racine(String n) {
+        String mieux = null;
+        for (int u = n.indexOf('_'); u > 0; u = n.indexOf('_', u + 1)) {
+            String debut = n.substring(0, u);
+            // la suite est un seul mot (posture, famille d'arme), avec « _ecu » au plus : « chute_du_titan » n'en est pas une
+            if (MOUVEMENTS.contains(debut) && n.substring(u + 1).matches("[a-z0-9]+(_ecu)?")) mieux = debut;
+        }
+        return mieux;
+    }
+
+    /** (1.23.0) Coup du combo d'une arme (« coup_epee_2 », « coup_lance_ecu_1 ») : un coup du jeu, comme « coup_arme ». */
+    static boolean coupArme(String n) {
+        return n.startsWith("coup_") && n.matches("coup_[a-z]+(_ecu)?_[0-9]+");
     }
 
     /** Vrai si cette animation est un mouvement de tous les jours (voir {@link #MOUVEMENTS}) ; « _gauche » et postures compris. */
@@ -321,10 +340,17 @@ public final class Lecteur {
         if (nom == null) return true;
         String n = nom.toLowerCase(java.util.Locale.ROOT);
         if (n.endsWith("_gauche") && !n.equals("pas_gauche")) n = n.substring(0, n.length() - 7);
-        if (MOUVEMENTS.contains(n) || n.startsWith("tenir_deux_mains")) return true;
-        // variante de posture : « marche_combat », « repos_blesse »...
-        int u = n.lastIndexOf('_');
-        return u > 0 && MOUVEMENTS.contains(n.substring(0, u));
+        if (MOUVEMENTS.contains(n) || n.startsWith("tenir_deux_mains") || coupArme(n)) return true;
+        // variante de posture ou d'arme : « marche_combat », « repos_blesse », « marche_lance_ecu », « mort_espadon »...
+        return racine(n) != null;
+    }
+
+    /** Vrai si c'est un déplacement du corps entier (repos, marche...), variantes de posture et d'arme comprises. */
+    static boolean deplacement(String nom) {
+        String n = nom.toLowerCase(java.util.Locale.ROOT);
+        if (DEPLACEMENTS.contains(n)) return true;
+        String r = racine(n);
+        return r != null && DEPLACEMENTS.contains(r);
     }
 
     /**
@@ -341,7 +367,7 @@ public final class Lecteur {
                 Animation a = animations.get(c.anim);
                 if (a == null) continue;
                 if (!mouvement(a.nom())) return true;
-                deplacement |= DEPLACEMENTS.contains(a.nom().toLowerCase(java.util.Locale.ROOT).replaceAll("_(combat|blesse)$", ""));
+                deplacement |= deplacement(a.nom());
             }
             // un pantin qui n'est pas permanent (sans repos ni marche dessous) n'est là que pour un geste : coup du jeu compris
             return !deplacement;

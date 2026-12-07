@@ -294,6 +294,8 @@ public final class Objets {
         if (d.durabilite() != null && meta instanceof Damageable dmg) dmg.setMaxDamage(Math.max(1, d.durabilite()));
         if (d.deuxMains() > 0) meta.getPersistentDataContainer().set(fr.vorace.modeles.Pantins.CLE_DEUX_MAINS,
             org.bukkit.persistence.PersistentDataType.INTEGER, d.deuxMains());
+        if (d.prise() != null) meta.getPersistentDataContainer().set(fr.vorace.modeles.Pantins.CLE_PRISE,
+            org.bukkit.persistence.PersistentDataType.STRING, d.prise());
         objet.setItemMeta(meta);
         return objet;
     }

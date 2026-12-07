@@ -1,5 +1,21 @@
 # Journal des changements
 
+## 1.23.0 / mod client 0.9.0 (7 déc.)
+
+- **Animations par arme** (demande d'Antoine : « si t'as un arc, une épée à deux mains, une lance, ça doit changer ») : le
+  corps animé change selon l'arme tenue, à la manière d'Epic Fight (mouvements par type d'arme) et de Better Combat (combos
+  de 3 coups, rythme armé / frappe / fin tenue / retour ; mesures seulement). 22 familles (epee, rapiere, espadon, katana,
+  lance, hast, hache, grandehache, masse, maillet, fleau, dague, katar, poings, baton, focus, orbe, livre, arc, arbalete,
+  fronde, ecu) : repos, marche, course, recul, accroupi, saut, chute, planer, vol (`<mouvement>_<famille>`, et
+  `_<famille>_ecu` avec un écu à gauche pour épée, lance, hache, masse, fléau, dague), coups `coup_<famille>_1..3` (le
+  gourdin écrase, le fléau fait tourner sa chaîne au-dessus de la tête puis fouette) et morts (en avant, sur le dos, ou à
+  genoux sur l'arme lourde). Généré par `outils/mouvements_armes.py` (appelé par `mouvements-pantin.py`).
+- La famille d'une arme : `prise: <famille>` dans un objet Vorace (clé vorace:prise), sinon la définition retrouvée par
+  l'identifiant (objets déjà donnés), sinon devinée du nom (`forge_hallebarde_acier` : hast), gants VoraceItem portés par
+  paire : poings, objets du jeu (épée, hache, trident, masse, arc, arbalète, bouclier).
+- **Mort animée** : avec le corps permanent dessiné par le mod, le joueur qui meurt joue `mort` (ou `mort_<famille>`)
+  pendant 1,5 s au lieu de disparaître (`pantin.permanent.mort-animee: false` pour l'ancien comportement).
+
 ## 1.22.7 / mod client 0.8.7 (7 déc.)
 
 - **Cercles de sorts** (fil des sorts, branche `sorts-cercles`, 6fe7855) : cercle magique au torse du lanceur (plus petit et

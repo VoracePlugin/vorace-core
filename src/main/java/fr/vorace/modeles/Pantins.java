@@ -64,6 +64,11 @@ public final class Pantins implements Listener {
     private final Map<UUID, String> etats = new ConcurrentHashMap<>();
 
     public Pantins(Vorace plugin) {
+        PRISE_PAR_ID = id -> {
+            fr.vorace.objets.Objets o = plugin.objets();
+            fr.vorace.objets.DefinitionObjet d = o == null ? null : o.definition(id);
+            return d == null ? null : d.prise();
+        };
         this.plugin = plugin;
     }
 
@@ -533,7 +538,9 @@ public final class Pantins implements Listener {
 
     /** Le joueur peut-il avoir son pantin en ce moment (vivant, pas spectateur, pas sous une vraie potion d'invisibilité) ? */
     private boolean peutPorter(Player p) {
-        if (!permanentActif() || sansPermanent.contains(p.getUniqueId()) || !p.isOnline() || p.isDead()) return false;
+        if (!permanentActif() || sansPermanent.contains(p.getUniqueId()) || !p.isOnline()) return false;
+        // (1.23.0) mort : son corps reste le temps de s'effondrer (voir mort())
+        if (p.isDead()) return mourants.contains(p.getUniqueId());
         if (p.getGameMode() == org.bukkit.GameMode.SPECTATOR) return false;
         // permanent seulement par le corps du mod : pas pour un joueur sans le mod (dispensé), qui reste le joueur du jeu
         if (permanentForce == null && !plugin.getConfig().getBoolean("pantin.permanent.actif", false) && !corpsParLeMod(p)) return false;
@@ -611,6 +618,9 @@ public final class Pantins implements Listener {
         String voulu = null;
         boolean gauche = false;
         ItemStack droite = p.getInventory().getItemInMainHand(), autre = p.getInventory().getItemInOffHand();
+        // (1.23.0) mouvements selon l'arme tenue (repos_epee, marche_lance, course_espadon...)
+        m.priseJoueur(p, prises(droite, autre));
+        if (p.isDead()) return;
         if (p.isHandRaised()) {
             ItemStack o = p.getActiveItem();
             Material t = o == null ? Material.AIR : o.getType();
@@ -669,6 +679,117 @@ public final class Pantins implements Listener {
         String voulu = d && g ? (ad && ag ? "tenir_armes" : ad ? "tenir_arme_deux" : ag ? "tenir_deux_arme" : simple)
             : d ? (ad ? "tenir_arme" : simple) : (ag ? "tenir_arme_gauche" : simple);
         return voulu.equals(simple) || m.aGeste(p, voulu) ? voulu : simple;
+    }
+
+    /** (1.23.0) Clé posée sur une arme : sa famille (« epee », « lance »...), qui choisit ses mouvements et ses coups. */
+    public static final org.bukkit.NamespacedKey CLE_PRISE = new org.bukkit.NamespacedKey("vorace", "prise");
+    /** Objets de VoraceItem portés par paire (gants, bandes de combat) : les poings. */
+    static final org.bukkit.NamespacedKey CLE_PAIRE = new org.bukkit.NamespacedKey("voraceitem", "paire");
+    /** Familles connues (celles de outils/mouvements_armes.py) : un nom inconnu dans un objet est ignoré. */
+    static final java.util.Set<String> FAMILLES = java.util.Set.of("epee", "rapiere", "espadon", "katana", "lance", "hast", "hache",
+        "grandehache", "masse", "maillet", "fleau", "dague", "katar", "poings", "baton", "focus", "orbe", "livre", "arc", "arbalete",
+        "fronde", "ecu");
+    /** Familles qui ont leurs mouvements avec un écu dans l'autre main (« marche_epee_ecu »). */
+    static final java.util.Set<String> AVEC_ECU = java.util.Set.of("epee", "lance", "hache", "masse", "fleau", "dague");
+
+    /**
+     * (1.23.0) Famille d'un objet : la clé vorace:prise (objets Vorace : « prise: lance »), les objets portés par paire de
+     * VoraceItem (poings), sinon d'après l'objet du jeu (épée, hache, trident, masse, arc, arbalète, bouclier). Null : aucune.
+     */
+    public static String prise(ItemStack o) {
+        if (o == null || o.getType().isAir()) return null;
+        if (o.hasItemMeta()) {
+            org.bukkit.persistence.PersistentDataContainer pdc = o.getItemMeta().getPersistentDataContainer();
+            String v = pdc.get(CLE_PRISE, org.bukkit.persistence.PersistentDataType.STRING);
+            if (v != null && FAMILLES.contains(v)) return v;
+            if (pdc.has(CLE_PAIRE)) return "poings";
+            String id = pdc.get(CLE_ID, org.bukkit.persistence.PersistentDataType.STRING);
+            if (id != null) {
+                java.util.function.Function<String, String> r = PRISE_PAR_ID;
+                String d = r == null ? null : r.apply(id);
+                if (d == null) d = priseDuNom(id);
+                if (d != null && FAMILLES.contains(d)) return d;
+            }
+        }
+        String n = o.getType().name();
+        if (n.endsWith("_SWORD")) return "epee";
+        if (n.endsWith("_AXE") && !n.endsWith("_PICKAXE")) return "hache";
+        if (n.equals("TRIDENT") || n.endsWith("_SPEAR")) return "lance";
+        if (n.equals("MACE")) return "masse";
+        if (n.equals("BOW")) return "arc";
+        if (n.equals("CROSSBOW")) return "arbalete";
+        if (n.equals("SHIELD")) return "ecu";
+        return null;
+    }
+
+    /** Identifiant d'un objet Vorace (Objets.cleId). */
+    static final org.bukkit.NamespacedKey CLE_ID = new org.bukkit.NamespacedKey("vorace", "id");
+    /** Famille déclarée par la définition d'un objet Vorace (« prise: ») : sert aux objets donnés avant la clé vorace:prise. */
+    static volatile java.util.function.Function<String, String> PRISE_PAR_ID;
+
+    /** Famille devinée d'après l'identifiant d'un objet (« forge_hallebarde_acier » : hast). Null : rien de reconnu. */
+    static String priseDuNom(String id) {
+        String n = "_" + id.toLowerCase(java.util.Locale.ROOT) + "_";
+        String[][] t = {
+            {"ecu", "_ecu_", "_targe_", "_rondache_", "_pavois_", "_bouclier"},
+            {"arbalete", "_arbalete"}, {"arc", "_arc_", "_arcs_"}, {"fronde", "_fronde_", "_lance_pierre"},
+            {"fleau", "_fleau", "_dague_a_chaine", "_gourdin_a_chaine"},
+            {"espadon", "_epee_a_deux_mains", "_flamberge", "_epee_de_bourreau", "_epee_longue", "_espadon", "_claymore"},
+            {"rapiere", "_rapiere", "_fleuret", "_estoc", "_colichemarde"},
+            {"katana", "_katana", "_tachi", "_odachi", "_bokken"},
+            {"hast", "_lance_lourde", "_partisane", "_hallebarde", "_naginata", "_faux", "_bardiche", "_glaive_d_hast"},
+            {"lance", "_lance", "_dory", "_trident", "_pique"},
+            {"grandehache", "_grande_hache", "_hache_d_executeur", "_labrys"}, {"hache", "_hache"},
+            {"maillet", "_maillet", "_marteau", "_morgenstern"}, {"masse", "_masse", "_gourdin", "_massue"},
+            {"katar", "_katar"}, {"dague", "_dague", "_tanto", "_kriss", "_sai_", "_couteau"},
+            {"baton", "_baton", "_caducee"}, {"focus", "_sceptre", "_baguette", "_eventail"}, {"orbe", "_orbe"},
+            {"livre", "_grimoire", "_codex", "_necrocodex", "_livre"},
+            {"poings", "_gant", "_poing", "_bandes"},
+            {"epee", "_epee", "_sabre", "_fauchon", "_ninjato", "_glaive"},
+        };
+        for (String[] f : t) for (int i = 1; i < f.length; i++) if (n.contains(f[i])) return f[0];
+        return null;
+    }
+
+    /** Familles à essayer pour ce que tient le joueur, de la plus précise à la moins précise (voir Modeles.priseJoueur). */
+    static String[] prises(ItemStack droite, ItemStack gauche) {
+        String d = prise(droite), g = prise(gauche);
+        boolean ecu = "ecu".equals(g);
+        if (d == null || d.equals("ecu")) return ecu || "ecu".equals(d) ? new String[]{"ecu"} : new String[0];
+        if (ecu && AVEC_ECU.contains(d)) return new String[]{d + "_ecu", d};
+        return new String[]{d};
+    }
+
+    /** Durée de la montée d'un coup jusqu'à l'impact (tics), par famille : léger 4, moyen 6, lourd 8 (mouvements_armes.py). */
+    static int impactPrise(String famille) {
+        return switch (famille) {
+            case "espadon", "hast", "grandehache", "maillet" -> 8;
+            case "rapiere", "dague", "katar", "poings", "focus", "orbe", "livre", "arc", "fronde" -> 4;
+            default -> 6;
+        };
+    }
+
+    /** Combo en cours par joueur : {famille, numéro du dernier coup, heure du dernier coup (ms)}. */
+    private final Map<UUID, Object[]> combos = new ConcurrentHashMap<>();
+    /** Au-delà de ce délai sans frapper, le combo repart du premier coup. */
+    static final long COMBO_MS = 1200;
+
+    /**
+     * (1.23.0) Coup que donnera le prochain clic avec cette arme : « coup_epee_1 », « coup_epee_2 »... (le combo tourne, et
+     * repart du début après COMBO_MS sans frapper). Null si sa famille n'a pas de coups dans le modèle.
+     */
+    private String prochainCoup(Player p, Modeles m, boolean avancer) {
+        String f = prise(p.getInventory().getItemInMainHand());
+        if (f == null || f.equals("ecu") || !m.aGeste(p, "coup_" + f + "_1")) return null;
+        Object[] c = combos.get(p.getUniqueId());
+        long maintenant = System.currentTimeMillis();
+        int k = 1;
+        if (c != null && f.equals(c[0]) && maintenant - (long) c[2] <= COMBO_MS) {
+            k = (int) c[1] + 1;
+            if (!m.aGeste(p, "coup_" + f + "_" + k)) k = 1;
+        }
+        if (avancer) combos.put(p.getUniqueId(), new Object[]{f, k, maintenant});
+        return "coup_" + f + "_" + k;
     }
 
     /** Clé posée sur une arme tenue à deux mains (objets Vorace : « deux-mains: <pixels> »). */
@@ -768,6 +889,9 @@ public final class Pantins implements Listener {
             return aCoup(coup) ? IMPACTS.getOrDefault(coup, 0) : 0;
         }
         if (p == null || m == null || !permanent(p) || gestes.containsKey(p.getUniqueId())) return 0;
+        // (1.23.0) combo de l'arme tenue
+        String combo = prochainCoup(p, m, false);
+        if (combo != null) return m.ticsAvantImpact(p, combo, impactPrise(prise(p.getInventory().getItemInMainHand())));
         String coup = coup(p.getInventory().getItemInMainHand());
         if (!m.aGeste(p, coup)) coup = "geste_main";
         if (!m.aGeste(p, coup)) return 0;
@@ -786,6 +910,11 @@ public final class Pantins implements Listener {
         // pas pendant un geste d'utilisation (manger, viser...)
         if (plugin.modeles() == null || gestes.containsKey(p.getUniqueId())) return;
         Modeles m = plugin.modeles();
+        // (1.23.0) une arme qui a sa famille : son combo (coup 1, 2, 3, puis il reprend), pas pendant qu'on mine un bloc
+        if (!gauche && !(p.getTargetBlockExact(5) != null && p.getTargetEntity(5) == null)) {
+            String combo = prochainCoup(p, m, true);
+            if (combo != null && m.gesteJoueur(p, combo, false)) return;
+        }
         // un coup par sorte d'objet (poing, épée, hache...) ; un modèle qui ne l'a pas garde le coup court
         String coup = coup(gauche ? p.getInventory().getItemInOffHand() : p.getInventory().getItemInMainHand());
         if (!coup.equals("geste_main") && m.gesteJoueur(p, gauche ? coup + "_gauche" : coup, false)) return;
@@ -1347,11 +1476,31 @@ public final class Pantins implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) preparer(p); }, 40);
     }
 
-    /** Mort : le pantin s'arrête (ses morceaux sont des passagers du joueur). */
+    /** Joueurs morts dont le corps animé s'effondre encore (1.23.0). */
+    private final java.util.Set<UUID> mourants = ConcurrentHashMap.newKeySet();
+    /** Durée de la chute du corps à la mort (tics) : l'animation « mort » dure 1,4 s. */
+    static final int TICS_MORT = 30;
+
+    /**
+     * Mort : le pantin s'arrête (ses morceaux sont des passagers du joueur). (1.23.0) Corps dessiné par le mod : il joue d'abord
+     * sa mort (« mort », ou celle de son arme : il tombe en avant, en arrière, à genoux sur son arme), puis il s'en va.
+     */
     @EventHandler(priority = org.bukkit.event.EventPriority.LOWEST)
     public void mort(org.bukkit.event.entity.PlayerDeathEvent e) {
-        if (permanent(e.getEntity())) lacher(e.getEntity());
-        else if (plugin.modeles() != null) plugin.modeles().arreterJoueur(e.getEntity());
+        Player p = e.getEntity();
+        Modeles m = plugin.modeles();
+        if (permanent(p) && corpsParLeMod(p) && m != null && plugin.getConfig().getBoolean("pantin.permanent.mort-animee", true)
+            && m.aGeste(p, "mort") && m.mourirJoueur(p, TICS_MORT)) {
+            mourants.add(p.getUniqueId());
+            gestes.remove(p.getUniqueId());
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                mourants.remove(p.getUniqueId());
+                if (permanent(p) && (p.isDead() || !p.isOnline())) lacher(p);
+            }, TICS_MORT + 1L);
+            return;
+        }
+        if (permanent(p)) lacher(p);
+        else if (m != null) m.arreterJoueur(p);
     }
 
     /** Changement de monde : le pantin permanent est refait dans le nouveau monde (la tâche le remet). */
@@ -1370,6 +1519,8 @@ public final class Pantins implements Listener {
         vues.remove(e.getPlayer().getUniqueId());
         lointains.remove(e.getPlayer().getEntityId());
         gestes.remove(e.getPlayer().getUniqueId());
+        combos.remove(e.getPlayer().getUniqueId());
+        mourants.remove(e.getPlayer().getUniqueId());
         sansPermanent.remove(e.getPlayer().getUniqueId());
         modelesPermanents.remove(e.getPlayer().getUniqueId());
         if (plugin.modeles() != null) plugin.modeles().arreterJoueur(e.getPlayer());
