@@ -141,6 +141,28 @@ jobs:
             sleep 5
           done
 
+      # sur une autre branche que mod-client : les captures vont sur la branche essais/<branche>, rien sur mod-client-dist
+      - name: Ranger les captures (branche essais/<branche>)
+        if: always() && github.ref_name != 'mod-client'
+        run: |
+          ls client/run/screenshots/*.png > /dev/null 2>&1 || { echo "pas de capture"; exit 0; }
+          git config user.name "AntoineJarnoux"
+          git config user.email "121873232+AntoineJarnoux@users.noreply.github.com"
+          B="essais/${{ github.ref_name }}"
+          for essai in 1 2 3; do
+            rm -rf /tmp/ess && git worktree prune
+            if git fetch origin "$B" 2>/dev/null; then
+              git worktree add /tmp/ess FETCH_HEAD && (cd /tmp/ess && git checkout -B "$B")
+            else
+              git worktree add --orphan -b "$B" /tmp/ess
+            fi
+            rm -rf /tmp/ess/${{ matrix.nom }} && mkdir -p /tmp/ess/${{ matrix.nom }}
+            cp client/run/screenshots/*sort*.png /tmp/ess/${{ matrix.nom }}/ 2>/dev/null || cp client/run/screenshots/*.png /tmp/ess/${{ matrix.nom }}/
+            grep -a -E "Vorace Client|ESSAI" essai-client/jeu.txt > /tmp/ess/${{ matrix.nom }}/jeu.txt || true
+            (cd /tmp/ess && git add -A && git commit -q -m "Captures ${{ matrix.nom }} (${GITHUB_SHA::7})" && git push origin "$B") && break
+            sleep 5
+          done
+
   # l'installateur .exe : essais, compilation pour Windows, puis un vrai essai sur Windows (sans ouvrir le launcher)
   installateur:
     runs-on: ubuntu-24.04
