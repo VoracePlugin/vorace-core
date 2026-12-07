@@ -358,11 +358,15 @@ public final class VoraceClient implements ClientModInitializer {
                         }
                     });
                 // (0.8.2) sa cape, sur le dos du corps animé (le jeu ne dessine plus le joueur, donc plus sa cape)
-                if (!soi && skin.capeTexture() != null && joueur.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE)
+                // essai automatique : une cape de contrôle (dehors blanc, dedans rouge, tranches vertes) pour voir quelle face
+                // est dessinée et avec quelle lumière (le joueur d'essai n'a pas de cape)
+                net.minecraft.resources.ResourceLocation texCape = skin.capeTexture() != null ? skin.capeTexture()
+                    : System.getProperty("vorace.client.essai") != null ? CAPE_ESSAI : null;
+                if (!soi && texCape != null && joueur.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE)
                     && !joueur.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).has(net.minecraft.core.component.DataComponents.GLIDER)
                     && !joueur.isInvisible()) {
                     float[] angles = angleCape(joueur, partiel);
-                    VertexConsumer cape = tampons.getBuffer(RenderType.entitySolid(skin.capeTexture()));
+                    VertexConsumer cape = tampons.getBuffer(RenderType.entitySolid(texCape));
                     quadsEnTout += fr.vorace.mod.Corps.cape(squelette, c.poses(), angles[0], angles[1], (xyz, u0, v0, u1, v1, n, couche) -> {
                         for (int s = 0; s < 4; s++) {
                             cape.addVertex(repere, xyz[s * 3], xyz[s * 3 + 1], xyz[s * 3 + 2]).setColor(-1)
@@ -383,6 +387,9 @@ public final class VoraceClient implements ClientModInitializer {
      * Angles de la cape comme le jeu les calcule (PlayerRenderer) : elle se soulève vers l'arrière quand le joueur avance,
      * remonte quand il tombe, se balance avec le pas, et s'écarte quand il s'accroupit. {vers l'arrière, de côté} en degrés.
      */
+    private static final net.minecraft.resources.ResourceLocation CAPE_ESSAI =
+        net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("vorace_client", "textures/essai/cape.png");
+
     private static float[] angleCape(AbstractClientPlayer j, float partiel) {
         double dx = net.minecraft.util.Mth.lerp(partiel, j.xCloakO, j.xCloak) - net.minecraft.util.Mth.lerp(partiel, j.xo, j.getX());
         double dy = net.minecraft.util.Mth.lerp(partiel, j.yCloakO, j.yCloak) - net.minecraft.util.Mth.lerp(partiel, j.yo, j.getY());
