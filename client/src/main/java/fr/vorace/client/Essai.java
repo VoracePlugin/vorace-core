@@ -119,7 +119,7 @@ final class Essai {
             }
             if (t == 1200) jeu.setScreen(null);
             // (7 déc.) les autres styles de sorts, de dos, un toutes les 36 tics, trois captures chacun
-            String[] autres = {"arc", "arcane", "rune", "esprit", "ombre", "eau", "feu", "glace", "sacre", "sceau", "roche"};
+            String[] autres = {"arc", "arcane", "rune", "esprit", "ombre", "eau", "feu", "glace", "sacre", "sceau", "roche", "vent", "meteore", "nuage", "pic"};
             if (t == 1570 && jeu.screen == null) {
                 jeu.options.setCameraType(CameraType.THIRD_PERSON_BACK);
             }
