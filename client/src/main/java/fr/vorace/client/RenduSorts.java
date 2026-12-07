@@ -36,6 +36,14 @@ final class RenduSorts {
     private static final int BLANC = 0xFFFFFF;
     /** Grossissement du dessin par rapport à la taille du sort dans config.yml (essai du 7 déc. : tout paraissait trop fin). */
     private static final float ECHELLE = 1.7f;
+    /** Force des lueurs douces (halos, rubans) : basse, pour garder la lecture « pixels » de Minecraft (retour du 7 déc.). */
+    private static final float DOUX = 0.5f;
+    /** Lettres de la table d'enchantement (alphabet galactique), dessinées en pixels pour les cercles de runes. */
+    private static final String[][] GLYPHES = {
+        {"#..#", "#..#", "####", "...#", "...#"}, {".##.", "#...", "###.", "#..#", ".##."}, {"####", "#...", "#...", "#...", "####"},
+        {"#.#.", "#.#.", "####", "..#.", "..#."}, {"####", "...#", ".##.", "#...", "####"}, {"#...", "#...", "####", "#..#", "#..#"},
+        {"####", "#..#", "#..#", "#...", "#..."}, {"..#.", ".#.#", "#...", ".#.#", "..#."}, {"#..#", ".##.", ".##.", "#..#", "...."},
+        {"###.", "..#.", ".###", "..#.", "###."}};
     /** Étincelles semées par l'éclair : une toutes les 28 ms, chacune vit 0,45 s. */
     private static final long SEME_NS = 28_000_000L;
     private static final double SEME_VIE = 0.45;
@@ -129,7 +137,7 @@ final class RenduSorts {
             double[] o = v.point(v.distance(quand));
             long s = melange(v.graine ^ (k * 0xD1B54A32D192ED03L));
             etincelle(o, s, vie, SEME_VIE * (0.6 + 0.4 * hasard01(s, 9)), new double[]{0, 1, 0}, 1.6, 1.6, 5.0, 0.07 * t + 0.03,
-                hasard01(s, 3) < 0.4 ? BLANC : vif, 1f);
+                hasard01(s, 3) < 0.4 ? clairTon(coul) : sombreTon(coul), 1f);
         }
 
         if (apres < 0) {
@@ -268,7 +276,7 @@ final class RenduSorts {
             // vu par le lanceur à la première personne, le cercle se pose plus loin et plus petit : il ne cache pas la vue
             boolean pres = proche(v);
             if (pres) R *= 0.45;
-            cercleRunes(v.point(pres ? 1.5 : 0.25), v.dx, v.dy, v.dz, R, temps * 1.2, 0.018 * t + 0.008, coul, clair, (float) (0.9 * ouvre * reste));
+            cercleRunes(v.point(pres ? 1.5 : 0.25), v.dx, v.dy, v.dz, R, temps * 1.2, R * 0.034, coul, clair, (float) (0.9 * ouvre * reste));
         }
         if (apres < 0) {
             double[] h = v.point(d);
@@ -325,7 +333,7 @@ final class RenduSorts {
         } else {
             for (int i = 0; i < 14; i++) {
                 long s = melange(v.graine + 101 + i);
-                etincelle(p, s, age, 0.3, new double[]{v.dx, v.dy, v.dz}, 1.5, 3.0, 2.0, 0.045 * t + 0.02, i % 3 == 0 ? BLANC : mel(coul, BLANC, 0.5f), 1f);
+                etincelle(p, s, age, 0.3, new double[]{v.dx, v.dy, v.dz}, 1.5, 3.0, 2.0, 0.045 * t + 0.02, i % 3 == 0 ? clairTon(coul) : sombreTon(coul), 1f);
             }
             // des traits courbes en pixels qui jaillissent du départ (en éventail, vers l'avant)
             double[] u = perpendiculaire(v.dx, v.dy, v.dz), w = croix(v.dx, v.dy, v.dz, u);
@@ -412,7 +420,7 @@ final class RenduSorts {
                 long s = melange(v.graine * 3 + i);
                 double[] dir = {-v.dx * 0.6, 0.8, -v.dz * 0.6};
                 etincelle(p, s, apres - 0.02 * hasard01(s, 7), 0.45 + 0.3 * hasard01(s, 8), dir, 1.3, 3.2 * force, 9.0,
-                    0.06 * t + 0.025, hasard01(s, 4) < 0.35 ? BLANC : vif, 1f);
+                    0.06 * t + 0.025, hasard01(s, 4) < 0.35 ? clairTon(coul) : (hasard01(s, 5) < 0.5 ? vif : sombreTon(coul)), 1f);
             }
             // l'électricité qui reste sur la cible : deux petits arcs qui sautent, jusqu'à la fin
             if (v.genre == Protocole.FIN_CIBLE && apres > 0.2 && (ns / 60_000_000L) % 3 != 0) {
@@ -512,13 +520,13 @@ final class RenduSorts {
     /** Un carré plat de lumière (un « pixel », demi-côté r), tourné dans l'espace selon sa graine et l'angle ang. */
     private void plaque(double[] p, double r, long graine, double ang, int coul, float a, boolean pourVoile) {
         if (pourVoile != voile || a <= 0.004f || r <= 0) return;
-        double[] axe = hasard(graine, 0, 1, 0, Math.PI);
-        double an = ang + (graine & 0xFF) * 0.1;
-        double[] x = tourner(new double[]{r, 0, 0}, axe, an), y = tourner(new double[]{0, r, 0}, axe, an);
-        v(p[0] - x[0] - y[0], p[1] - x[1] - y[1], p[2] - x[2] - y[2], coul, a);
-        v(p[0] + x[0] - y[0], p[1] + x[1] - y[1], p[2] + x[2] - y[2], coul, a);
-        v(p[0] + x[0] + y[0], p[1] + x[1] + y[1], p[2] + x[2] + y[2], coul, a);
-        v(p[0] - x[0] + y[0], p[1] - x[1] + y[1], p[2] - x[2] + y[2], coul, a);
+        // comme les particules du jeu : un carré tourné vers la caméra, d'un nombre entier de pixels (1/16 de bloc)
+        r = Math.max(1, Math.round(r * 32)) / 32.0;
+        double xx = gauche.x * r, xy = gauche.y * r, xz = gauche.z * r, yx = haut.x * r, yy = haut.y * r, yz = haut.z * r;
+        v(p[0] - xx - yx, p[1] - xy - yy, p[2] - xz - yz, coul, a);
+        v(p[0] + xx - yx, p[1] + xy - yy, p[2] + xz - yz, coul, a);
+        v(p[0] + xx + yx, p[1] + xy + yy, p[2] + xz + yz, coul, a);
+        v(p[0] - xx + yx, p[1] - xy + yy, p[2] - xz + yz, coul, a);
         quads++;
     }
 
@@ -563,15 +571,21 @@ final class RenduSorts {
             double[] q = sur(p, u, w, an, R);
             carre(q, u, w, an, px, clair, a);
         }
-        // signes : 10 runes de 2 à 4 pixels entre R*0.7 et R*0.88
+        // signes : les lettres de la table d'enchantement, en pixels, la tête vers l'extérieur
         for (int g = 0; g < 10; g++) {
-            long s = melange(0xBADC0DEL + g);
-            double an0 = rot * 1.0 + g * Math.PI * 2 / 10;
-            int nb = 2 + (int) (hasard01(s, 1) * 3);
-            for (int j = 0; j < nb; j++) {
-                double an = an0 + (hasard01(s, 10 + j) - 0.5) * 0.18;
-                double rr = R * (0.7 + 0.18 * hasard01(s, 20 + j));
-                carre(sur(p, u, w, an, rr), u, w, an, px * 1.1, coul, a * 0.95f);
+            String[] l = GLYPHES[(int) (melange(0xBADC0DEL + g) >>> 33) % GLYPHES.length];
+            double an = rot + g * Math.PI * 2 / 10;
+            double[] radial = sur(new double[]{0, 0, 0}, u, w, an, 1), tang = sur(new double[]{0, 0, 0}, u, w, an + Math.PI / 2, 1);
+            double pas = px * 2;
+            double r0 = R * 0.79;
+            for (int row = 0; row < l.length; row++) {
+                for (int col = 0; col < l[row].length(); col++) {
+                    if (l[row].charAt(col) != '#') continue;
+                    double dr = (l.length / 2.0 - row - 0.5) * pas, dt = (col - l[row].length() / 2.0 + 0.5) * pas;
+                    double[] q = {p[0] + radial[0] * (r0 + dr) + tang[0] * dt, p[1] + radial[1] * (r0 + dr) + tang[1] * dt,
+                        p[2] + radial[2] * (r0 + dr) + tang[2] * dt};
+                    carre(q, u, w, an, px, coul, a * 0.95f);
+                }
             }
         }
         // anneau intérieur, sens contraire, en tirets
@@ -743,6 +757,7 @@ final class RenduSorts {
     private void ruban(double[][] p, float largeur, float[] alpha, int coul, float force) {
         int n = p.length;
         if (voile || n < 2) return;
+        force *= DOUX;
         double[][] cote = new double[n][];
         for (int i = 0; i < n; i++) {
             double[] a = p[Math.max(0, i - 1)], b = p[Math.min(n - 1, i + 1)];
@@ -778,6 +793,8 @@ final class RenduSorts {
 
     /** Un halo tourné vers la caméra : plein au centre, qui s'efface jusqu'au bord (rayon r). Lueur seulement. */
     private void halo(double[] p, double r, int coul, float a, int n) {
+        a *= DOUX;
+        r *= 0.8;
         if (voile || a <= 0.003f || r <= 0) return;
         double ri = r * 0.38;
         for (int i = 0; i < n; i++) {
@@ -911,6 +928,15 @@ final class RenduSorts {
         double[] r = {y * b[2] - z * b[1], z * b[0] - x * b[2], x * b[1] - y * b[0]};
         double n = Math.sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
         return n < 1e-12 ? r : new double[]{r[0] / n, r[1] / n, r[2] / n};
+    }
+
+    /** Les trois tons d'un sort, comme une particule du jeu : sombre, couleur, clair. */
+    private static int sombreTon(int c) {
+        return mel(c, 0x000000, 0.35f);
+    }
+
+    private static int clairTon(int c) {
+        return mel(c, BLANC, 0.65f);
     }
 
     private static int mel(int a, int b, float f) {
