@@ -150,6 +150,21 @@ final class RenduSorts {
         double[] q = {h[0] - v.dx * l * 1.6, h[1] - v.dy * l * 1.6, h[2] - v.dz * l * 1.6};
         poutre(q, h, r * 0.35, rot, coul, 0.5f, true);
         poutre(q, h, r * 0.15, rot, BLANC, 0.9f, false);
+        // la nuée de pixels qui entoure la pointe et s'étire derrière elle
+        nuee(h, v.dx, v.dy, v.dz, 1.8 * t + 0.5, 0.28 * t + 0.06, 46, v.graine, temps, 0.035 * t + 0.012, mel(coul, BLANC, 0.3f), BLANC, 1f);
+        // deux traînées de pixels en spirale derrière la pointe (des points espacés, comme dans Inferno)
+        double[] u = perpendiculaire(v.dx, v.dy, v.dz), w = croix(v.dx, v.dy, v.dz, u);
+        for (int fil = 0; fil < 2; fil++) {
+            for (int i = 1; i <= 16; i++) {
+                double di = i * 0.16;
+                double ang = di * 3.2 - temps * 12 + fil * Math.PI;
+                double rr = (0.12 + 0.06 * di) * t + 0.04;
+                double[] qq = new double[3];
+                for (int k = 0; k < 3; k++) qq[k] = h[k] - dir[k] * di + (u[k] * Math.cos(ang) + w[k] * Math.sin(ang)) * rr;
+                float a = (float) (1 - i / 17.0);
+                carre(qq, u, w, ang, 0.022 * t + 0.008, i % 4 == 0 ? BLANC : mel(coul, BLANC, 0.5f), 0.9f * a);
+            }
+        }
         float vac = 0.85f + 0.15f * (float) Math.sin(temps * 70 + v.graine);
         halo(h, 0.75 * t * vac, coul, 0.5f);
         halo(h, 0.25 * t, BLANC, 0.9f);
@@ -244,8 +259,16 @@ final class RenduSorts {
                 }
             }
         }
+        // le cercle de runes devant le lanceur, face au rayon, tant que le rayon vit (il s'ouvre en 0,15 s)
+        if (reste > 0) {
+            double ouvre = Math.min(1, age / 0.15);
+            double R = (0.55 * t + 0.3) * (0.6 + 0.4 * ouvre) * (0.85 + 0.15 * reste);
+            cercleRunes(v.point(0.25), v.dx, v.dy, v.dz, R, temps * 1.2, 0.018 * t + 0.008, coul, clair, (float) (0.9 * ouvre * reste));
+        }
         if (apres < 0) {
             double[] h = v.point(d);
+            // une pointe de lance en lumière en tête du rayon
+            losange(h, new double[]{v.dx, v.dy, v.dz}, 0.7 * t + 0.1, 0.5 * t, 0.12 * t + 0.03, temps * 4, coul, 0.5f, 0xFFF6D8, 0.85f);
             halo(h, 0.7 * t, coul, 0.5f);
             halo(h, 0.24 * t, 0xFFF6D8, 0.95f);
             etoile(h, 0.9 * t + 0.2, 0.06 * t + 0.02, temps * 2.0, clair, 0.9f);
@@ -293,9 +316,28 @@ final class RenduSorts {
             cadre(p, v.dx, v.dy, v.dz, (0.15 + 0.45 * Math.sqrt(k)) * t, 0.785 + age * 6, 0.02 * t + 0.006, mel(coul, BLANC, 0.5f),
                 (float) (0.9 * (1 - k)));
         } else {
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 14; i++) {
                 long s = melange(v.graine + 101 + i);
-                etincelle(p, s, age, 0.3, new double[]{v.dx, v.dy, v.dz}, 1.3, 2.2, 2.0, 0.05 * t + 0.02, BLANC, 1f);
+                etincelle(p, s, age, 0.3, new double[]{v.dx, v.dy, v.dz}, 1.5, 3.0, 2.0, 0.045 * t + 0.02, i % 3 == 0 ? BLANC : mel(coul, BLANC, 0.5f), 1f);
+            }
+            // des traits courbes en pixels qui jaillissent du départ (en éventail, vers l'avant)
+            double[] u = perpendiculaire(v.dx, v.dy, v.dz), w = croix(v.dx, v.dy, v.dz, u);
+            for (int b = 0; b < 5; b++) {
+                long s = melange(v.graine + 301 + b);
+                double an = hasard01(s, 1) * Math.PI * 2, courbe = (hasard01(s, 2) - 0.5) * 2.5;
+                double longueur = (0.8 + 0.8 * hasard01(s, 3)) * Math.sqrt(k) * 1.6;
+                for (int i = 0; i < 9; i++) {
+                    double f = i / 8.0, l = longueur * f;
+                    double lat = Math.sin(f * 1.6) * 0.5 * longueur;
+                    double an2 = an + courbe * f;
+                    double[] q = new double[3];
+                    for (int c2 = 0; c2 < 3; c2++) {
+                        double d = c2 == 0 ? v.dx : c2 == 1 ? v.dy : v.dz;
+                        q[c2] = p[c2] + d * l * 0.8 + (u[c2] * Math.cos(an2) + w[c2] * Math.sin(an2)) * lat;
+                    }
+                    float a = (float) ((1 - k) * (0.3 + 0.7 * f));
+                    carre(q, u, w, an2, 0.025 * t + 0.01, mel(coul, BLANC, 0.6f), 0.9f * a);
+                }
             }
         }
     }
@@ -453,9 +495,127 @@ final class RenduSorts {
         double[] q = {o[0] + d[0] * parcours, o[1] + d[1] * parcours - gravite * age * age / 2, o[2] + d[2] * parcours};
         double ta = taille * (0.6 + 0.8 * hasard01(s, 12)) * Math.pow(1 - k, 0.6);
         float a = (float) ((1 - k * k) * force);
-        cube(q, ta, s, age * (6 + 10 * hasard01(s, 13)), coul, 0.6f * a, true);
-        cube(q, ta, s, age * (6 + 10 * hasard01(s, 13)), coul, 0.95f * a, false);
+        double rot = age * (6 + 10 * hasard01(s, 13));
+        plaque(q, ta, s, rot, coul, 0.65f * a, true);
+        plaque(q, ta, s, rot, coul, 0.95f * a, false);
         halo(q, ta * 3.2, coul, 0.3f * a, 6);
+    }
+
+    /** Un carré plat de lumière (un « pixel », demi-côté r), tourné dans l'espace selon sa graine et l'angle ang. */
+    private void plaque(double[] p, double r, long graine, double ang, int coul, float a, boolean pourVoile) {
+        if (pourVoile != voile || a <= 0.004f || r <= 0) return;
+        double[] axe = hasard(graine, 0, 1, 0, Math.PI);
+        double an = ang + (graine & 0xFF) * 0.1;
+        double[] x = tourner(new double[]{r, 0, 0}, axe, an), y = tourner(new double[]{0, r, 0}, axe, an);
+        v(p[0] - x[0] - y[0], p[1] - x[1] - y[1], p[2] - x[2] - y[2], coul, a);
+        v(p[0] + x[0] - y[0], p[1] + x[1] - y[1], p[2] + x[2] - y[2], coul, a);
+        v(p[0] + x[0] + y[0], p[1] + x[1] + y[1], p[2] + x[2] + y[2], coul, a);
+        v(p[0] - x[0] + y[0], p[1] - x[1] + y[1], p[2] - x[2] + y[2], coul, a);
+        quads++;
+    }
+
+    /**
+     * Une nuée de pixels autour d'un point qui file (comme le Mana Bolt d'Inferno) : dense et serrée à la tête, plus
+     * large et plus rare derrière, sur {@code longueur} blocs ; chaque pixel tourne autour de l'axe et scintille.
+     */
+    private void nuee(double[] h, double dx, double dy, double dz, double longueur, double rayon, int n, long graine, double temps,
+                      double taille, int coul, int coeur, float force) {
+        double[] u = perpendiculaire(dx, dy, dz), w = croix(dx, dy, dz, u);
+        for (int i = 0; i < n; i++) {
+            long s = melange(graine + i * 0x9E3779B97F4A7C15L);
+            double f = Math.pow(hasard01(s, 1), 1.6);
+            double ang = hasard01(s, 2) * Math.PI * 2 + temps * (3 + 4 * hasard01(s, 3)) * (i % 2 == 0 ? 1 : -1);
+            double r = rayon * (0.15 + 0.85 * hasard01(s, 4)) * (0.5 + 1.2 * f);
+            double l = longueur * f;
+            double[] q = new double[3];
+            for (int k = 0; k < 3; k++) {
+                double d = k == 0 ? dx : k == 1 ? dy : dz;
+                q[k] = h[k] - d * l + (u[k] * Math.cos(ang) + w[k] * Math.sin(ang)) * r;
+            }
+            double sc = 0.55 + 0.45 * Math.sin(temps * (14 + 9 * hasard01(s, 5)) + i);
+            float a = (float) ((1 - f) * sc * force);
+            double ta = taille * (0.5 + hasard01(s, 6)) * (1 - 0.5 * f);
+            int c = hasard01(s, 7) < 0.4 ? coeur : coul;
+            plaque(q, ta, s, temps * 5, c, 0.55f * a, true);
+            plaque(q, ta, s, temps * 5, c, 0.9f * a, false);
+        }
+    }
+
+    /**
+     * Un cercle de runes en pixels, face à la direction (dx, dy, dz) : un anneau de points, des signes en petits carrés
+     * entre deux anneaux, et un anneau intérieur qui tourne dans l'autre sens (comme les cercles d'Inferno).
+     */
+    private void cercleRunes(double[] p, double dx, double dy, double dz, double R, double rot, double px, int coul, int clair, float a) {
+        if (a <= 0.004f || R <= 0) return;
+        double[] u = perpendiculaire(dx, dy, dz), w = croix(dx, dy, dz, u);
+        // anneau de points extérieur
+        int n = 40;
+        for (int i = 0; i < n; i++) {
+            double an = rot + i * Math.PI * 2 / n;
+            double[] q = sur(p, u, w, an, R);
+            carre(q, u, w, an, px, clair, a);
+        }
+        // signes : 10 runes de 2 à 4 pixels entre R*0.7 et R*0.88
+        for (int g = 0; g < 10; g++) {
+            long s = melange(0xBADC0DEL + g);
+            double an0 = rot * 1.0 + g * Math.PI * 2 / 10;
+            int nb = 2 + (int) (hasard01(s, 1) * 3);
+            for (int j = 0; j < nb; j++) {
+                double an = an0 + (hasard01(s, 10 + j) - 0.5) * 0.18;
+                double rr = R * (0.7 + 0.18 * hasard01(s, 20 + j));
+                carre(sur(p, u, w, an, rr), u, w, an, px * 1.1, coul, a * 0.95f);
+            }
+        }
+        // anneau intérieur, sens contraire, en tirets
+        int m = 24;
+        for (int i = 0; i < m; i++) {
+            if (i % 3 == 2) continue;
+            double an = -rot * 1.6 + i * Math.PI * 2 / m;
+            carre(sur(p, u, w, an, R * 0.55), u, w, an, px * 0.9, clair, a * 0.85f);
+        }
+        if (!voile) {
+            anneauFace(p, dx, dy, dz, R * 0.92, R, R * 1.08, coul, 0.35f * a);
+            anneauFace(p, dx, dy, dz, R * 0.5, R * 0.55, R * 0.6, coul, 0.25f * a);
+        }
+    }
+
+    private static double[] sur(double[] p, double[] u, double[] w, double an, double r) {
+        double c0 = Math.cos(an), s0 = Math.sin(an);
+        return new double[]{p[0] + (u[0] * c0 + w[0] * s0) * r, p[1] + (u[1] * c0 + w[1] * s0) * r, p[2] + (u[2] * c0 + w[2] * s0) * r};
+    }
+
+    /** Un pixel carré posé dans le plan (u, w), tourné de an : voile puis lueur selon la passe. */
+    private void carre(double[] q, double[] u, double[] w, double an, double r, int coul, float a) {
+        double c0 = Math.cos(an), s0 = Math.sin(an);
+        double[] x = {(u[0] * c0 + w[0] * s0) * r, (u[1] * c0 + w[1] * s0) * r, (u[2] * c0 + w[2] * s0) * r};
+        double[] y = {(-u[0] * s0 + w[0] * c0) * r, (-u[1] * s0 + w[1] * c0) * r, (-u[2] * s0 + w[2] * c0) * r};
+        float al = voile ? a * 0.5f : a;
+        v(q[0] - x[0] - y[0], q[1] - x[1] - y[1], q[2] - x[2] - y[2], coul, al);
+        v(q[0] + x[0] - y[0], q[1] + x[1] - y[1], q[2] + x[2] - y[2], coul, al);
+        v(q[0] + x[0] + y[0], q[1] + x[1] + y[1], q[2] + x[2] + y[2], coul, al);
+        v(q[0] - x[0] + y[0], q[1] - x[1] + y[1], q[2] - x[2] + y[2], coul, al);
+        quads++;
+        if (!voile) halo(q, r * 3, coul, a * 0.25f, 6);
+    }
+
+    /** Un anneau plat face à la direction (dx, dy, dz) : transparent en r0 et r2, plein en r1. Lueur seulement. */
+    private void anneauFace(double[] p, double dx, double dy, double dz, double r0, double r1, double r2, int coul, float a) {
+        if (voile || a <= 0.003f) return;
+        double[] u = perpendiculaire(dx, dy, dz), w = croix(dx, dy, dz, u);
+        int n = 32;
+        for (int i = 0; i < n; i++) {
+            double a0 = i * Math.PI * 2 / n, a1 = (i + 1) * Math.PI * 2 / n;
+            double[][] rs = {{r0, 0}, {r1, a}, {r2, 0}};
+            for (int b = 0; b < 2; b++) {
+                double[] p0 = sur(p, u, w, a0, rs[b][0]), p1 = sur(p, u, w, a0, rs[b + 1][0]);
+                double[] p2 = sur(p, u, w, a1, rs[b + 1][0]), p3 = sur(p, u, w, a1, rs[b][0]);
+                v(p0[0], p0[1], p0[2], coul, (float) rs[b][1]);
+                v(p1[0], p1[1], p1[2], coul, (float) rs[b + 1][1]);
+                v(p2[0], p2[1], p2[2], coul, (float) rs[b + 1][1]);
+                v(p3[0], p3[1], p3[2], coul, (float) rs[b][1]);
+                quads++;
+            }
+        }
     }
 
     /** Un cube de lumière (demi-côté {@code r}), tourné selon sa graine et l'angle {@code ang} ; {@code pourVoile} : passe voile. */
