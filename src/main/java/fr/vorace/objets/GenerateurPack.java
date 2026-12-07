@@ -104,7 +104,7 @@ public final class GenerateurPack {
                     m.add("tints", tints);
                 }
                 JsonObject def = new JsonObject();
-                def.add("model", m);
+                def.add("model", v.modele() != null ? etats(v, m, modeles, textures, sortie, journal) : m);
                 sortie.put("assets/" + NS + "/items/" + v.id() + ".json", def.toString().getBytes(StandardCharsets.UTF_8));
             } else if (format.majeur() < 42) {
                 parMateriau.computeIfAbsent(v.materiau(), k -> new ArrayList<>()).add(v);
@@ -133,6 +133,96 @@ public final class GenerateurPack {
             sortie.put("assets/minecraft/models/item/" + mat + ".json", base.toString().getBytes(StandardCharsets.UTF_8));
         }
         return sortie;
+    }
+
+    /** Drapeau 5 de custom_model_data, « tendu » : arc du pantin d'un joueur qui vise (voir ObjetsCaches.tendu). */
+    private static final int TENDU = 5;
+
+    /**
+     * Modèles d'état à côté du modèle d'un objet (ressources/modeles/&lt;modele&gt;_tension_0, _1, _2 ; _charge) :
+     * <ul>
+     *   <li>arc : en main tirée, les trois tensions selon la durée du tir (comme l'arc du jeu) ; tendu sur le pantin ;</li>
+     *   <li>arbalète : les trois tensions pendant le chargement (crossbow/pull), puis le modèle « _charge » une fois
+     *   chargée (flèche ou fusée) ; au repos, le modèle de l'objet (sans carreau).</li>
+     * </ul>
+     * Sans ces fichiers : le modèle de l'objet seul.
+     */
+    static JsonObject etats(Visuel v, JsonObject repos, Path modeles, Path textures, Map<String, byte[]> sortie, Journal journal) {
+        String base = v.modele().endsWith(".json") ? v.modele().substring(0, v.modele().length() - 5) : v.modele();
+        if (!Files.isRegularFile(modeles.resolve(base + "_tension_0.json"))) return repos;
+        JsonObject[] t = new JsonObject[3];
+        for (int i = 0; i < 3; i++) {
+            t[i] = modeleEtat(v, base, "_tension_" + i, modeles, textures, sortie, journal);
+            if (t[i] == null) return repos;
+        }
+        boolean arbalete = "crossbow".equalsIgnoreCase(v.materiau());
+        JsonObject tir = new JsonObject();
+        tir.addProperty("type", "minecraft:range_dispatch");
+        JsonArray paliers = new JsonArray();
+        double[] seuils = arbalete ? new double[]{0.58, 1.0} : new double[]{0.65, 0.9};
+        for (int i = 0; i < 2; i++) {
+            JsonObject e = new JsonObject();
+            e.addProperty("threshold", seuils[i]);
+            e.add("model", t[i + 1]);
+            paliers.add(e);
+        }
+        if (arbalete) {
+            tir.addProperty("property", "minecraft:crossbow/pull");
+        } else {
+            tir.addProperty("property", "minecraft:use_duration");
+            tir.addProperty("scale", 0.05);
+        }
+        tir.add("entries", paliers);
+        tir.add("fallback", t[0]);
+        JsonObject auRepos = repos;
+        if (arbalete) {
+            JsonObject charge = Files.isRegularFile(modeles.resolve(base + "_charge.json"))
+                ? modeleEtat(v, base, "_charge", modeles, textures, sortie, journal) : null;
+            if (charge != null) {
+                JsonObject sel = new JsonObject();
+                sel.addProperty("type", "minecraft:select");
+                sel.addProperty("property", "minecraft:charge_type");
+                JsonArray cases = new JsonArray();
+                for (String type : new String[]{"arrow", "rocket"}) {
+                    JsonObject c = new JsonObject();
+                    c.addProperty("when", type);
+                    c.add("model", charge.deepCopy());
+                    cases.add(c);
+                }
+                sel.add("cases", cases);
+                sel.add("fallback", repos);
+                auRepos = sel;
+            }
+        }
+        JsonObject c = new JsonObject();
+        c.addProperty("type", "minecraft:condition");
+        c.addProperty("property", "minecraft:using_item");
+        c.add("on_true", tir);
+        c.add("on_false", auRepos);
+        if (arbalete) return c;
+        // l'arc que tient le pantin d'un joueur qui vise : un affichage d'objet n'a pas de porteur (« using_item » faux)
+        JsonObject tendu = new JsonObject();
+        tendu.addProperty("type", "minecraft:condition");
+        tendu.addProperty("property", "minecraft:custom_model_data");
+        tendu.addProperty("index", TENDU);
+        tendu.add("on_true", t[2].deepCopy());
+        tendu.add("on_false", c);
+        return tendu;
+    }
+
+    private static JsonObject modeleEtat(Visuel v, String base, String suffixe, Path modeles, Path textures, Map<String, byte[]> sortie, Journal journal) {
+        JsonElement lu = lire(modeles.resolve(base + suffixe + ".json"));
+        if (lu == null || !lu.isJsonObject()) {
+            journal.erreur("Objet " + v.id() + " : modèle d'état illisible (ressources/modeles/" + base + suffixe + ".json)");
+            return null;
+        }
+        JsonObject mod = lu.getAsJsonObject();
+        remapperTextures(mod, textures, sortie, journal, v.id());
+        sortie.put("assets/" + NS + "/models/item/" + v.id() + suffixe + ".json", mod.toString().getBytes(StandardCharsets.UTF_8));
+        JsonObject r = new JsonObject();
+        r.addProperty("type", "minecraft:model");
+        r.addProperty("model", NS + ":item/" + v.id() + suffixe);
+        return r;
     }
 
     /**

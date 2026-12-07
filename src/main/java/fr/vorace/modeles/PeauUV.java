@@ -341,6 +341,37 @@ public final class PeauUV {
 
     /** Modèle du bras droit tenu (« pantin_bras/tenu_droit », « _fin ») pour vorace-item. */
     public static final String BRAS_TENU = "pantin_bras/tenu_droit";
+    /**
+     * Bras gauche tenu (« pantin_bras/tenu_gauche », « _fin ») : le droit en miroir (x -> 16 - x), mêmes teintes (le
+     * skin du bras droit, retourné), réglage de la main gauche en miroir. Pour les gants de vorace-item tenus en main
+     * gauche, un gant par main.
+     */
+    public static final String BRAS_TENU_GAUCHE = "pantin_bras/tenu_gauche";
+
+    static JsonObject miroirBras(JsonObject droit) {
+        JsonObject m = droit.deepCopy();
+        for (com.google.gson.JsonElement x : m.getAsJsonArray("elements")) {
+            JsonObject e = x.getAsJsonObject();
+            JsonArray de = e.getAsJsonArray("from"), a = e.getAsJsonArray("to");
+            double d0 = de.get(0).getAsDouble(), a0 = a.get(0).getAsDouble();
+            de.set(0, new com.google.gson.JsonPrimitive(arrondi(16 - a0)));
+            a.set(0, new com.google.gson.JsonPrimitive(arrondi(16 - d0)));
+            JsonObject faces = e.getAsJsonObject("faces"), f = new JsonObject();
+            for (java.util.Map.Entry<String, com.google.gson.JsonElement> c : faces.entrySet()) {
+                String n = c.getKey().equals("east") ? "west" : c.getKey().equals("west") ? "east" : c.getKey();
+                f.add(n, c.getValue());
+            }
+            e.add("faces", f);
+        }
+        JsonObject display = m.getAsJsonObject("display");
+        JsonObject d = display.getAsJsonObject("firstperson_righthand").deepCopy();
+        JsonArray r = d.getAsJsonArray("rotation"), tr = d.getAsJsonArray("translation");
+        r.set(1, new com.google.gson.JsonPrimitive(-r.get(1).getAsDouble()));
+        r.set(2, new com.google.gson.JsonPrimitive(-r.get(2).getAsDouble()));
+        tr.set(0, new com.google.gson.JsonPrimitive(-tr.get(0).getAsDouble()));
+        display.add("firstperson_lefthand", d);
+        return m;
+    }
 
     /** Faces du skin du bras droit entier (haut et bas), comme le jeu le dessine à la première personne. */
     static List<Face> facesBrasTenu(boolean fin) {
@@ -407,6 +438,7 @@ public final class PeauUV {
             }
             m.add("display", display);
             sortie.put("assets/" + GenerateurPack.NS + "/models/" + BRAS_TENU + (fin ? "_fin" : "") + ".json", octets(m));
+            sortie.put("assets/" + GenerateurPack.NS + "/models/" + BRAS_TENU_GAUCHE + (fin ? "_fin" : "") + ".json", octets(miroirBras(m)));
         }
         // équipement sans couche : une pièce d'armure qui ne se dessine pas (ObjetsCaches, pendant une animation)
         sortie.put("assets/" + GenerateurPack.NS + "/equipment/vide.json", "{\"layers\":{}}".getBytes(StandardCharsets.UTF_8));
