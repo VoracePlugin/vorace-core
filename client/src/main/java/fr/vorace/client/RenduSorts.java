@@ -34,6 +34,8 @@ import org.joml.Vector3f;
 final class RenduSorts {
 
     private static final int BLANC = 0xFFFFFF;
+    /** Grossissement du dessin par rapport à la taille du sort dans config.yml (essai du 7 déc. : tout paraissait trop fin). */
+    private static final float ECHELLE = 1.7f;
     /** Étincelles semées par l'éclair : une toutes les 28 ms, chacune vit 0,45 s. */
     private static final long SEME_NS = 28_000_000L;
     private static final double SEME_VIE = 0.45;
@@ -84,7 +86,7 @@ final class RenduSorts {
     // ================================================================== foudre
 
     private void foudre(Sorts.Vol v, long ns, double apres) {
-        float t = v.sort.taille();
+        float t = v.sort.taille() * ECHELLE;
         int coul = v.sort.couleur();
         int vif = mel(coul, BLANC, 0.55f);
         double d = v.distance(ns);
@@ -151,7 +153,7 @@ final class RenduSorts {
         poutre(q, h, r * 0.35, rot, coul, 0.5f, true);
         poutre(q, h, r * 0.15, rot, BLANC, 0.9f, false);
         // la nuée de pixels qui entoure la pointe et s'étire derrière elle
-        nuee(h, v.dx, v.dy, v.dz, 1.8 * t + 0.5, 0.28 * t + 0.06, 46, v.graine, temps, 0.035 * t + 0.012, mel(coul, BLANC, 0.3f), BLANC, 1f);
+        nuee(h, v.dx, v.dy, v.dz, 1.8 * t + 0.5, 0.32 * t + 0.06, 90, v.graine, temps, 0.035 * t + 0.012, mel(coul, BLANC, 0.3f), BLANC, 1f);
         // deux traînées de pixels en spirale derrière la pointe (des points espacés, comme dans Inferno)
         double[] u = perpendiculaire(v.dx, v.dy, v.dz), w = croix(v.dx, v.dy, v.dz, u);
         for (int fil = 0; fil < 2; fil++) {
@@ -205,7 +207,7 @@ final class RenduSorts {
     // ================================================================== faisceau
 
     private void faisceau(Sorts.Vol v, long ns, double apres) {
-        float t = v.sort.taille();
+        float t = v.sort.taille() * ECHELLE;
         int coul = v.sort.couleur();
         int clair = mel(coul, 0xFFF6D8, 0.6f);
         double d = v.distance(ns);
@@ -262,8 +264,11 @@ final class RenduSorts {
         // le cercle de runes devant le lanceur, face au rayon, tant que le rayon vit (il s'ouvre en 0,15 s)
         if (reste > 0) {
             double ouvre = Math.min(1, age / 0.15);
-            double R = (0.55 * t + 0.3) * (0.6 + 0.4 * ouvre) * (0.85 + 0.15 * reste);
-            cercleRunes(v.point(0.25), v.dx, v.dy, v.dz, R, temps * 1.2, 0.018 * t + 0.008, coul, clair, (float) (0.9 * ouvre * reste));
+            double R = (0.7 * t + 0.35) * (0.6 + 0.4 * ouvre) * (0.85 + 0.15 * reste);
+            // vu par le lanceur à la première personne, le cercle se pose plus loin et plus petit : il ne cache pas la vue
+            boolean pres = proche(v);
+            if (pres) R *= 0.45;
+            cercleRunes(v.point(pres ? 1.5 : 0.25), v.dx, v.dy, v.dz, R, temps * 1.2, 0.018 * t + 0.008, coul, clair, (float) (0.9 * ouvre * reste));
         }
         if (apres < 0) {
             double[] h = v.point(d);
@@ -282,7 +287,7 @@ final class RenduSorts {
     // ================================================================== autres
 
     private void orbe(Sorts.Vol v, long ns, double apres) {
-        float t = v.sort.taille();
+        float t = v.sort.taille() * ECHELLE;
         int coul = v.sort.couleur();
         double d = v.distance(ns);
         if (apres < 0) {
@@ -307,9 +312,11 @@ final class RenduSorts {
     /** Le départ : un petit éclat là où le sort naît (devant la main ou le bâton), 0,25 s. */
     private void depart(Sorts.Vol v, double age, int coul, boolean cadre) {
         if (age < 0 || age > 0.3) return;
-        float t = v.sort.taille();
+        float t = v.sort.taille() * ECHELLE;
         double k = age / 0.3;
-        double[] p = v.point(0.1);
+        boolean pres = proche(v);
+        if (pres) t *= 0.5f;
+        double[] p = v.point(pres ? 1.2 : 0.1);
         halo(p, (0.3 + 0.6 * k) * t, coul, (float) (0.7 * (1 - k)));
         halo(p, 0.2 * t * (1 - k), BLANC, (float) (0.9 * (1 - k)));
         if (cadre) {
@@ -348,7 +355,7 @@ final class RenduSorts {
      */
     private void impact(Sorts.Vol v, long ns, double apres, String style) {
         if (apres < 0) return;
-        float t = Math.max(0.3f, v.sort.taille());
+        float t = Math.max(0.3f, v.sort.taille()) * ECHELLE;
         int coul = v.sort.couleur();
         int vif = mel(coul, BLANC, 0.55f);
         double[] p = v.eclatSeul ? new double[]{v.x, v.y, v.z} : v.point(v.fin);
@@ -401,7 +408,7 @@ final class RenduSorts {
                 anneauPlat(p, r * 0.85, r, r * 1.08, coul, (float) (0.45 * (1 - ko)));
             }
             // la gerbe : des étincelles carrées qui jaillissent et retombent
-            for (int i = 0; i < 26; i++) {
+            for (int i = 0; i < 40; i++) {
                 long s = melange(v.graine * 3 + i);
                 double[] dir = {-v.dx * 0.6, 0.8, -v.dz * 0.6};
                 etincelle(p, s, apres - 0.02 * hasard01(s, 7), 0.45 + 0.3 * hasard01(s, 8), dir, 1.3, 3.2 * force, 9.0,
@@ -428,7 +435,8 @@ final class RenduSorts {
             double lc = (0.35 + 0.25 * (1 - kc)) * t * force;
             ruban(ligne(bas, hautC, 6), (float) lc, degrade(7, ac), coul, 0.3f);
             ruban(ligne(bas, hautC, 6), (float) (lc * 0.35), degrade(7, ac), clair, 0.8f);
-            poutre(bas, hautC, 0.06 * t * force * (1 - kc), temps * 4, clair, 0.8f * ac, false);
+            poutre(bas, hautC, 0.12 * t * force * (1 - 0.6 * kc), temps * 4, coul, 0.45f * ac, true);
+            poutre(bas, hautC, 0.12 * t * force * (1 - 0.6 * kc), temps * 4, clair, 0.7f * ac, false);
             // deux cadres au sol qui s'ouvrent en tournant en sens contraires
             if (apres < 0.6) {
                 double kk = apres / 0.6;
@@ -457,7 +465,7 @@ final class RenduSorts {
                 }
             }
             // des grains d'or qui s'élèvent lentement en se balançant
-            for (int i = 0; i < 16; i++) {
+            for (int i = 0; i < 28; i++) {
                 long s = melange(v.graine * 11 + i);
                 double vie = 0.5 + 0.25 * hasard01(s, 1), age = apres - 0.03 * i % 0.15;
                 if (age < 0 || age > vie) continue;
@@ -817,6 +825,12 @@ final class RenduSorts {
     }
 
     // ================================================================== petits calculs
+
+    /** Le départ du sort est tout près de la caméra : c'est le lanceur qui regarde à la première personne. */
+    private boolean proche(Sorts.Vol v) {
+        double dx = v.x - cx, dy = v.y - cy, dz = v.z - cz;
+        return dx * dx + dy * dy + dz * dz < 1.6 * 1.6;
+    }
 
     private static double[][] ligne(double[] a, double[] b, int n) {
         double[][] p = new double[n + 1][];
