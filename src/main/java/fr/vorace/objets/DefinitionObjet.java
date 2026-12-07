@@ -19,7 +19,7 @@ public record DefinitionObjet(
     Integer couleur, List<Attribut> attributs, Integer taillePile, Integer durabilite, Integer cmdFixe,
     List<String> commandesDroit, List<String> commandesGauche, boolean consommer, int delaiTicks, String messageDelai,
     Recette recette, DefinitionMeuble meuble, DefinitionBloc bloc, String styleInfobulle,
-    String modelePack
+    String modelePack, int deuxMains
 ) {
 
     public static final Pattern ID_VALIDE = Pattern.compile("[a-z0-9_.\\-/]+");
@@ -94,7 +94,9 @@ public record DefinitionObjet(
             // style d'infobulle (« babel:sacoche » : sprites tooltip/sacoche_background et _frame du pack)
             s.getString("style-infobulle") == null || s.getString("style-infobulle").isBlank() ? null : s.getString("style-infobulle").trim().toLowerCase(java.util.Locale.ROOT),
             // (1.8.7) « modele-pack: orario:orario_tonneau » : un modèle d'objet déjà dans un pack (sources du pack), pris tel quel
-            s.getString("modele-pack") == null || s.getString("modele-pack").isBlank() ? null : s.getString("modele-pack").trim().toLowerCase(java.util.Locale.ROOT));
+            s.getString("modele-pack") == null || s.getString("modele-pack").isBlank() ? null : s.getString("modele-pack").trim().toLowerCase(java.util.Locale.ROOT),
+            // (1.22.5) « deux-mains: <pixels> » : arme tenue à deux mains par le corps animé (écart des poings sur la poignée)
+            Math.max(0, s.getInt("deux-mains", 0)));
     }
 
     private static String nettoyer(String chemin) {

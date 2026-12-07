@@ -313,7 +313,7 @@ public final class Lecteur {
         if (nom == null) return true;
         String n = nom.toLowerCase(java.util.Locale.ROOT).replaceAll("_(combat|blesse)$", "");
         if (n.endsWith("_gauche") && !n.equals("pas_gauche")) n = n.substring(0, n.length() - 7);
-        return DEBOUT.contains(n);
+        return DEBOUT.contains(n) || n.startsWith("tenir_deux_mains");
     }
 
     /** Vrai si cette animation est un mouvement de tous les jours (voir {@link #MOUVEMENTS}) ; « _gauche » et postures compris. */
@@ -321,7 +321,7 @@ public final class Lecteur {
         if (nom == null) return true;
         String n = nom.toLowerCase(java.util.Locale.ROOT);
         if (n.endsWith("_gauche") && !n.equals("pas_gauche")) n = n.substring(0, n.length() - 7);
-        if (MOUVEMENTS.contains(n)) return true;
+        if (MOUVEMENTS.contains(n) || n.startsWith("tenir_deux_mains")) return true;
         // variante de posture : « marche_combat », « repos_blesse »...
         int u = n.lastIndexOf('_');
         return u > 0 && MOUVEMENTS.contains(n.substring(0, u));

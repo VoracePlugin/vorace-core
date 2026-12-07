@@ -285,7 +285,8 @@ public final class Corps {
             {{5, 0, 0}, {5, 0, 1}, {5, -16, 1}, {5, -16, 0}},       // côté x+
             {{-5, 0, 1}, {-5, 0, 0}, {-5, -16, 0}, {-5, -16, 1}},   // côté x-
         };
-        float[][] zones = {{1, 1, 11, 17}, {12, 1, 22, 17}, {1, 0, 11, 1}, {11, 0, 21, 1}, {0, 1, 1, 17}, {11, 1, 12, 17}};
+        // (dehors et dedans : u de droite à gauche, sinon l'image de la cape était à l'envers vue de dos)
+        float[][] zones = {{11, 1, 1, 17}, {22, 1, 12, 17}, {11, 0, 1, 1}, {21, 0, 11, 1}, {0, 1, 1, 17}, {11, 1, 12, 17}};
         float[] xyz = new float[12];
         Vector3f[] c = new Vector3f[4];
         for (int f = 0; f < 6; f++) {
