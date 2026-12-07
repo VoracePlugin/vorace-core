@@ -77,6 +77,15 @@ public final class Geometrie {
         return new Point(arrondir(x), p.y(), arrondir(z));
     }
 
+    /** L'inverse de tourner() : une position dans le monde (autour du centre du bloc) -> repère du modèle. */
+    public static Point detourner(Point p, float yaw) {
+        double r = Math.toRadians(yaw);
+        double c = Math.cos(r), s = Math.sin(r);
+        double x = -p.x() * c - p.z() * s;
+        double z = p.x() * s - p.z() * c;
+        return new Point(arrondir(x), p.y(), arrondir(z));
+    }
+
     /** Décalage du repère du modèle -> monde pour un bloc de hitbox (rotation par quarts de tour exacts). */
     public static int[] tournerBloc(int[] b, int quarts) {
         int x = b[0], z = b[2];
