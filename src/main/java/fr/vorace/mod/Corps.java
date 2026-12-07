@@ -273,14 +273,17 @@ public final class Corps {
         }
         Vector3f accroche = new Vector3f((float) (0 - p.pivot()[0]), (float) (haut - p.pivot()[1]), (float) (dos - p.pivot()[2]));
         Quaternionf r = new Quaternionf().rotateZ((float) Math.toRadians(biais)).rotateX((float) -Math.toRadians(leve));
-        // les six faces : coins (x, y, z de la plaque, accroche à l'origine) haut-gauche, haut-droit, bas-droit, bas-gauche ; zone u0 v0 u1 v1
+        // les six faces : coins (x, y, z de la plaque, accroche à l'origine) haut-gauche, haut-droit, bas-droit, bas-gauche de la
+        // zone u0 v0 u1 v1, dans l'ordre que le jeu affiche vu de dehors (il cache les faces vues de dos). (0.8.6) Avant,
+        // l'ordre était inversé : de dos, on voyait la face de dedans à travers la cape (essai en jeu avec une cape de contrôle :
+        // le dedans rouge se voyait de dos), plus sombre : la cape paraissait dans l'ombre (retour d'Antoine)
         float[][][] faces = {
-            {{-5, 0, 1}, {5, 0, 1}, {5, -16, 1}, {-5, -16, 1}},     // dehors (vu de dos)
-            {{5, 0, 0}, {-5, 0, 0}, {-5, -16, 0}, {5, -16, 0}},     // dedans (contre le dos)
-            {{-5, 0, 0}, {5, 0, 0}, {5, 0, 1}, {-5, 0, 1}},         // dessus
-            {{-5, -16, 1}, {5, -16, 1}, {5, -16, 0}, {-5, -16, 0}}, // dessous
-            {{-5, 0, 0}, {-5, 0, 1}, {-5, -16, 1}, {-5, -16, 0}},   // côté gauche
-            {{5, 0, 1}, {5, 0, 0}, {5, -16, 0}, {5, -16, 1}},       // côté droit
+            {{5, 0, 1}, {-5, 0, 1}, {-5, -16, 1}, {5, -16, 1}},     // dehors (vu de dos)
+            {{-5, 0, 0}, {5, 0, 0}, {5, -16, 0}, {-5, -16, 0}},     // dedans (contre le dos)
+            {{5, 0, 0}, {-5, 0, 0}, {-5, 0, 1}, {5, 0, 1}},         // dessus
+            {{5, -16, 1}, {-5, -16, 1}, {-5, -16, 0}, {5, -16, 0}}, // dessous
+            {{5, 0, 0}, {5, 0, 1}, {5, -16, 1}, {5, -16, 0}},       // côté x+
+            {{-5, 0, 1}, {-5, 0, 0}, {-5, -16, 0}, {-5, -16, 1}},   // côté x-
         };
         float[][] zones = {{1, 1, 11, 17}, {12, 1, 22, 17}, {1, 0, 11, 1}, {11, 0, 21, 1}, {0, 1, 1, 17}, {11, 1, 12, 17}};
         float[] xyz = new float[12];
@@ -295,7 +298,7 @@ public final class Corps {
                 xyz[s * 3 + 1] = c[s].y;
                 xyz[s * 3 + 2] = c[s].z;
             }
-            Vector3f n = new Vector3f(c[3]).sub(c[0]).cross(new Vector3f(c[1]).sub(c[0]));
+            Vector3f n = new Vector3f(c[1]).sub(c[0]).cross(new Vector3f(c[3]).sub(c[0]));
             if (n.lengthSquared() > 1e-12f) n.normalize();
             sortie.quad(xyz, zones[f][0] / 64f, zones[f][1] / 32f, zones[f][2] / 64f, zones[f][3] / 32f, n, false);
         }
