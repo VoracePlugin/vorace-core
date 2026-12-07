@@ -105,7 +105,7 @@ final class Essai {
                         jeu.player.setXRot(premiere ? 14f : 18f);
                     }
                     int apres = t - tir[0];
-                    if (tir[0] < 1530 && (apres == 2 || apres == 4 || apres == 6 || apres == 10)) {
+                    if (tir[0] < 1530 && (apres == 2 || apres == 4 || apres == 6 || apres == 8 || apres == 10 || apres == 13 || apres == 17)) {
                         String nom = String.format("vorace_sort_%04d_%s_%02d.png", tir[0], tir[1] == 0 ? "foudre" : "faisceau", apres);
                         Screenshot.grab(jeu.gameDirectory, nom, jeu.getMainRenderTarget(), message -> JOURNAL.info("ESSAI CAPTURE {} {}", nom, mod.sorts()));
                     }

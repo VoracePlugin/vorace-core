@@ -19,7 +19,7 @@ public final class Sorts {
     /** Sans réponse du serveur au bout de ce temps (ns), un sort parti au clic s'efface. */
     public static final long PREDIT_NS = 700_000_000L;
     /** Temps (ns) pendant lequel un sort reste dessiné après son arrêt (éclat, rayon qui s'éteint). */
-    public static final long APRES_NS = 450_000_000L;
+    public static final long APRES_NS = 800_000_000L;
     /**
      * Un tic du serveur (ns). Le serveur n'examine le chemin d'un sort qu'une fois par tic, un pas entier à la fois : vu par
      * les autres joueurs, un sort part donc un tic après l'arrivée de son départ, pour ne jamais dépasser le point où le

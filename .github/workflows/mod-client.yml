@@ -48,6 +48,7 @@ jobs:
           path: client/build/libs/vorace-client-*.jar
       # le jar est rangé sur la branche mod-client-dist : c'est là que l'installateur va le chercher
       - name: Ranger le jar (branche mod-client-dist)
+        if: github.ref_name == 'mod-client'
         run: |
           V=$(grep '^version=' client/gradle.properties | cut -d= -f2)
           JAR=client/build/libs/vorace-client-$V.jar
@@ -119,7 +120,7 @@ jobs:
             essai-client/jeu.txt
             essai-client/journal.txt
       - name: Ranger les captures (branche mod-client-dist)
-        if: always()
+        if: always() && github.ref_name == 'mod-client'
         run: |
           ls client/run/screenshots/*.png > /dev/null 2>&1 || { echo "pas de capture"; exit 0; }
           git config user.name "AntoineJarnoux"
@@ -166,6 +167,7 @@ jobs:
           name: installateur
           path: Babel-Installateur.exe
       - name: Ranger l'installateur et ses réglages (branche mod-client-dist)
+        if: github.ref_name == 'mod-client'
         run: |
           git config user.name "AntoineJarnoux"
           git config user.email "121873232+AntoineJarnoux@users.noreply.github.com"
