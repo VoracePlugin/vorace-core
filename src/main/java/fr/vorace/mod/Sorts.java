@@ -78,7 +78,8 @@ public final class Sorts {
         /**
          * (7 déc., retours d'Antoine) Décalage du départ visible : le sort naît au centre d'un cercle magique devant le torse
          * du lanceur (pas devant ses yeux, où il cachait la vue), puis rejoint sa vraie ligne sur les {@link #REJOINT}
-         * premiers blocs. Nul pour un sort « +sol » ou « +sans ».
+         * premiers blocs. Nul pour un sort « +sol » ou immobile (« +sans » garde le décalage, sans dessiner de cercle : les
+         * sorts d'une gerbe partent du même cercle).
          */
         public double ox, oy, oz;
 
@@ -107,7 +108,7 @@ public final class Sorts {
 
         /** Place le cercle de départ devant le torse (voir {@link #ox}). */
         void cercleAuTorse() {
-            if (drapeau("sol") || drapeau("sans") || sort.vitesse() <= 0) {
+            if (drapeau("sol") || sort.vitesse() <= 0) {
                 ox = oy = oz = 0;
                 return;
             }
