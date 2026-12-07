@@ -138,8 +138,11 @@ for anim in d["animations"]:
         if canal != "rotation" or not (os_.endswith("corps_haut") or os_.endswith("corps_bas")):
             continue
         for _, (x, y, z) in cles:
-            if abs(y) > 0.01 or abs(z) > 0.01:
-                note("%s se tord ou roule (tronc rigide)" % os_, max(abs(y), abs(z)))
+            # (7 déc.) le mod soude la taille et coud les cuisses au bassin (mode corps) : un peu de torsion du buste et de
+            # roulis, comme dans une vraie marche, ne coupe plus le corps ; au-delà de 12°, c'est encore trop
+            lim = 12.01 if os_.endswith("corps_haut") else 0.01
+            if abs(y) > lim or abs(z) > lim:
+                note("%s se tord ou roule trop (tronc presque rigide)" % os_, max(abs(y), abs(z)))
             if os_.endswith("corps_haut") and abs(x) > 6.01:
                 note("%s penché de plus de 6° sur le bassin" % os_, abs(x))
 

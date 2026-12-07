@@ -3412,7 +3412,9 @@ public final class Modeles {
         "d00bf14f9069d615b22a4665c0184a596221c74a7819219a242ead8ca6be40cd",
         // ceux de la 1.7.4 et de la 1.7.5
         "2e189b666c60905ea4c0213bc320b5a3059eedb4fe7dc5b82b93b1c5c91769b1",
-        "30515c1d3c6e400128ab773d3f4eda83affbc05a13aeaaa349121b26c065fa5f");
+        "30515c1d3c6e400128ab773d3f4eda83affbc05a13aeaaa349121b26c065fa5f",
+        // celui d'avant la 1.22.1 (repos, marche et course refaits « Minecraft de base, en plus vivant »)
+        "51148cf8a8fcc36076aaee0262924aeeedf1595f54bbff24152de648b4a015ce");
 
     static String empreinte(byte[] octets) {
         try {

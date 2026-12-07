@@ -1,5 +1,13 @@
 # Journal des changements
 
+## 1.22.1
+
+- **Repos, marche et course refaits** (`pantin_mouvements.bbmodel`, choix d'Antoine : « Minecraft de base, en plus
+  vivant ») : genoux et coudes moins pliés, bras qui balancent librement comme ceux du jeu ; le buste tourne un peu à
+  l'inverse des jambes et roule sur la jambe d'appui (la tête garde le regard droit), possible maintenant que le mod soude
+  la taille et coud les cuisses au bassin ; au repos, respiration et poids du corps un peu plus visibles. Le fichier
+  d'avant, s'il n'a pas été retouché, est remplacé au démarrage.
+
 ## Mod client 0.8.2 (7 déc.)
 
 - **Le joueur se revoit dans son inventaire** : avec le corps animé en permanence, le jeu ne le dessinait plus nulle part,

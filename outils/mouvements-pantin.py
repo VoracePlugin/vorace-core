@@ -273,9 +273,10 @@ T = 8.0
 SOUFFLE = lambda t: math.sin(PHI(t, 4.0))
 POIDS = lambda t: math.sin(PHI(t, 8.0))
 A.append(animation("repos", T, "loop", {
-    # (le tronc reste d'un bloc : voir TRONC RIGIDE plus bas)
-    "corps_haut": {"rotation": ech(T, lambda t: (0.9 + 0.9 * SOUFFLE(t), 0, 0))},
-    "tete": {"rotation": ech(T, lambda t: (-0.7 - 0.7 * SOUFFLE(t), -1.2 * POIDS(t) + 1.5 * math.sin(PHI(t, 8.0) + 1.1), -0.4 * POIDS(t)))},
+    # (7 déc., « Minecraft de base, en plus vivant ») : la respiration se voit un peu plus, le buste suit le poids du corps
+    # (léger roulis, le mod soude la taille) et la tête regarde un peu autour
+    "corps_haut": {"rotation": ech(T, lambda t: (1.2 + 1.3 * SOUFFLE(t), 1.5 * math.sin(PHI(t, 8.0) + 0.6), 1.2 * POIDS(t)))},
+    "tete": {"rotation": ech(T, lambda t: (-1.0 - 1.0 * SOUFFLE(t), -1.5 * math.sin(PHI(t, 8.0) + 0.6) + 4.0 * math.sin(PHI(t, 8.0) + 1.1), -1.2 * POIDS(t)))},
     "bras_droit_haut": {"rotation": ech(T, lambda t: (2.9 * SOUFFLE(t), 0, 2.9 + 2.9 * math.cos(PHI(t, 4.0)) - 0.4 * POIDS(t)))},
     "bras_gauche_haut": {"rotation": ech(T, lambda t: (-2.9 * SOUFFLE(t), 0, -2.9 - 2.9 * math.cos(PHI(t, 4.0)) - 0.4 * POIDS(t)))},
     "bras_droit_bas": {"rotation": ech(T, lambda t: (-7 - 1.5 * math.sin(PHI(t, 4.0) - 0.9), 0, 0))},
@@ -316,19 +317,27 @@ def pas(nom, T, amp, genou0, genou1, bras_amp, coude0, coude1, penche, tete, vri
         # taille et aux hanches, bien visibles avec une armure. Il se penche d'un bloc, autour des hanches, comme le corps du
         # jeu. Les paramètres vrille et roulis ne servent plus.
         "corps_bas": {"rotation": (penche, 0, 0)},
-        "tete": {"rotation": (tete, 0, 0)},
+        # (7 déc.) le mod soude la taille et coud les cuisses au bassin : le haut du buste peut de nouveau tourner à l'inverse
+        # des jambes (épaule droite en avant quand la jambe gauche avance) et rouler un peu sur la jambe d'appui, comme
+        # dans une vraie marche ; la tête compense pour garder le regard droit
+        "corps_haut": {"rotation": ech(T, lambda t: (0, vrille * math.cos(PHI(t, T)), roulis * math.sin(PHI(t, T))))},
+        "tete": {"rotation": ech(T, lambda t: (tete, -vrille * math.cos(PHI(t, T)), -roulis * math.sin(PHI(t, T))))},
         "racine": {"position": sol(T, hd, kd, hg, kg, lambda t: vol * (0.5 + 0.5 * math.cos(2 * PHI(t, T))))},
     }))
 
 
 # marche : le jeu balance les jambes de ±69° à 4,3 blocs par seconde (cos · 1,4 · 0,86) sans plier le genou ; avec un genou,
 # ±40° couvrent presque la même foulée. Un cycle en 0,5 s à cette vitesse (Vorace règle la cadence sur la vitesse réelle).
-pas("marche", 0.5, 40, 8, 52, 30, 14, 22, 4, -4, 11, roulis=1.5)
+# (7 déc., choix d'Antoine : « Minecraft de base, en plus vivant ») : plus près du jeu (genou et coude moins pliés, bras
+# qui balancent librement comme ceux du jeu), avec le buste qui tourne un peu à l'inverse des jambes
+pas("marche", 0.5, 40, 5, 34, 34, 6, 12, 2, -2, 7, roulis=1.5, ecart=2.5)
 # course : 5,6 blocs par seconde, ±80° dans le jeu ; buste penché, un temps en l'air entre deux appuis. La course de quelqu'un
 # qui sait se battre : le buste en avant (17°), les bras bas et tirés vers l'arrière, un peu écartés, qui balancent peu
 # (de 23° devant à 37° derrière) ; les mains ne montent jamais devant lui. À la première personne, elles restent à 60° sous
 # le regard, hors du champ (avec des bras qui pompent, elles y entraient à chaque foulée).
-pas("course", 0.42, 50, 14, 88, 30, 22, 22, 17, -14, 10, vol=1.6, biais=-8, ecart=7.0, roulis=3, bras_biais=15.5)
+# (7 déc.) course plus proche du jeu et plus vivante : bras qui balancent franchement (coudes pliés comme un vrai coureur),
+# buste moins penché, épaules qui tournent ; à la première personne, la main du jeu reste (les bras du corps n'y sont plus)
+pas("course", 0.42, 52, 10, 72, 46, 24, 26, 9, -7, 11, vol=1.4, biais=-6, ecart=4.0, roulis=2.5, bras_biais=4.0)
 
 # recul : la jambe part vers l'arrière, genou plié quand elle recule
 T = 0.5
