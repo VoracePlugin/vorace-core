@@ -2501,8 +2501,12 @@ public final class Modeles {
         /** Pantin permanent : l'animation demandée est finie, il revient à ses mouvements (en fondu). */
         void finAnimationPermanente() {
             boolean demandee = animationDemandee();
+            boolean geste = forceePartielle;
             forcee = null;
             forceePartielle = false;
+            // (7 déc.) la caméra d'un ultime se termine aussi ici : avec le corps permanent, le pantin ne disparaît plus à la
+            // fin de l'animation (finir() n'est pas appelé), et le joueur restait en spectateur
+            if (!geste) finCinema();
             Runnable r = demandee ? apresAnimation : null;
             if (demandee) apresAnimation = null;
             if (r != null) {

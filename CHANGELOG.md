@@ -1,5 +1,10 @@
 # Journal des changements
 
+## 1.22.6
+
+- **Caméra d'ultime** : avec le corps permanent, le joueur restait en mode spectateur après un ultime filmé (la caméra ne
+  se terminait qu'à la disparition du pantin, qui n'arrive plus). Elle se termine maintenant à la fin de l'animation.
+
 ## 1.22.5 / mod client 0.8.6 (7 déc.)
 
 - **Cape dans le bon sens** (mod) : retour d'Antoine, « on a l'impression qu'il y a une ombre dessus ». Les faces de la cape
