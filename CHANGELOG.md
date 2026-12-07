@@ -1,5 +1,12 @@
 # Journal des changements
 
+## 1.22.7 / mod client 0.8.7 (7 déc.)
+
+- **Cercles de sorts** (fil des sorts, branche `sorts-cercles`, 6fe7855) : cercle magique au torse du lanceur (plus petit et
+  plus bas à la première personne), sorts lointains qui partent du cercle, drapeaux de style « +sol » / « +sans », nouveaux
+  styles vent, meteore, nuage et pic de roche en colonne ; l'ancien modèle volant n'est plus montré quand le mod dessine le
+  sort. Utilisé par MatsuriCoeur 0.57.0.
+
 ## 1.22.6
 
 - **Caméra d'ultime** : avec le corps permanent, le joueur restait en mode spectateur après un ultime filmé (la caméra ne
