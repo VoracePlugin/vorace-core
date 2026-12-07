@@ -226,6 +226,46 @@ public final class ModClient implements PluginMessageListener, Listener {
         STYLES.put("sacre", new Protocole.Sort("sacre", 0xFFCE5A, 0.6f, 1.5f, 24f, 0.15f, 100, 0.6f, false));
         STYLES.put("sceau", new Protocole.Sort("sceau", 0x487AFF, 0.6f, 1.3f, 24f, 0.15f, 100, 0.6f, false));
         STYLES.put("roche", new Protocole.Sort("roche", 0x8A8178, 0.7f, 1.3f, 24f, 0.15f, 100, 0.6f, false));
+        STYLES.put("vent", new Protocole.Sort("vent", 0xD8F0E8, 0.8f, 1.1f, 18f, 0.3f, 100, 0.6f, false));
+    }
+
+    /**
+     * (7 déc.) Essai des sorts posés : « meteore » (tombe du ciel sur le point visé), « nuage » (nuage d'orage posé au-dessus,
+     * puis un éclair qui en tombe), « pic » (rocher qui sort de terre) ; cercle couché au sol (« +sol »).
+     */
+    private boolean essaiPose(Player p, String nom) {
+        Location oeil = p.getEyeLocation();
+        org.bukkit.util.Vector dir = oeil.getDirection().normalize();
+        org.bukkit.util.RayTraceResult r = p.getWorld().rayTraceBlocks(oeil, dir, 14, org.bukkit.FluidCollisionMode.NEVER, true);
+        Location sol = r != null ? r.getHitPosition().toLocation(p.getWorld())
+            : p.getLocation().add(new org.bukkit.util.Vector(dir.getX(), 0, dir.getZ()).normalize().multiply(6));
+        org.bukkit.util.Vector bas = new org.bukkit.util.Vector(0.3, -1, 0.2).normalize(), haut = new org.bukkit.util.Vector(0, 1, 0);
+        switch (nom) {
+            case "meteore" -> {
+                Protocole.Sort s = new Protocole.Sort("meteore+sol", 0xFF7A1E, 0.9f, 0.8f, 12f, 0.3f, 0, 0f, true);
+                int id = lancerSort(p, s, sol.clone().subtract(bas.clone().multiply(12)), bas);
+                Bukkit.getScheduler().runTaskLater(plugin, () -> finSort(id, sol, Protocole.FIN_BLOC, null), 15L);
+                return id != 0;
+            }
+            case "nuage" -> {
+                Location ciel = sol.clone().add(0, 5, 0);
+                int id = lancerSort(p, new Protocole.Sort("nuage+sans", 0x8FB8FF, 0.9f, 0f, 0f, 0.3f, 0, 0f, true), ciel, haut.clone().multiply(-1));
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    int f = lancerSort(p, new Protocole.Sort("foudre+sol", 0x8FB8FF, 0.8f, 2.5f, 5f, 0.2f, 0, 0f, true), ciel, haut.clone().multiply(-1));
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> finSort(f, sol, Protocole.FIN_BLOC, null), 2L);
+                }, 12L);
+                Bukkit.getScheduler().runTaskLater(plugin, () -> finSort(id, ciel, Protocole.FIN_PORTEE, null), 40L);
+                return id != 0;
+            }
+            case "pic" -> {
+                int id = lancerSort(p, new Protocole.Sort("roche+sol", 0x8A8178, 0.9f, 0.25f, 1.4f, 0.3f, 0, 0f, true), sol, haut);
+                Bukkit.getScheduler().runTaskLater(plugin, () -> finSort(id, sol.clone().add(0, 1.4, 0), Protocole.FIN_PORTEE, null), 7L);
+                return id != 0;
+            }
+            default -> {
+                return false;
+            }
+        }
     }
 
     /**
@@ -233,6 +273,8 @@ public final class ModClient implements PluginMessageListener, Listener {
      * droite, vitesse fixe, lancer de rayon sur chaque tic) et s'arrête sur le premier bloc ou la première créature. Aucun dégât.
      */
     public boolean essaiSort(Player p, String style) {
+        String nom = style == null ? "" : style.toLowerCase(java.util.Locale.ROOT);
+        if (dessineSorts() && (nom.equals("meteore") || nom.equals("nuage") || nom.equals("pic"))) return essaiPose(p, nom);
         Protocole.Sort s = STYLES.get(style == null ? "" : style.toLowerCase(java.util.Locale.ROOT));
         if (s == null || !dessineSorts()) return false;
         Location oeil = p.getEyeLocation();

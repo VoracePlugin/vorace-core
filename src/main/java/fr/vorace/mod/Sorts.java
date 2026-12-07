@@ -29,6 +29,16 @@ public final class Sorts {
     /** Au-delà de cet écart (blocs) entre l'arrêt vu ici et celui du serveur, un éclat est aussi dessiné au point du serveur. */
     public static final double ECART_FIN = 0.75;
 
+    /** Le cercle de départ d'un sort : tant de blocs plus loin que son départ sur sa ligne, et tant de blocs plus bas (le torse). */
+    public static final double AVANCE = 0.6, BAISSE = 0.45;
+    /** Distance (blocs) sur laquelle un sort parti du cercle rejoint sa vraie ligne. */
+    public static final double REJOINT = 2.5;
+
+    static double lisse(double x) {
+        x = Math.max(0, Math.min(1, x));
+        return x * x * (3 - 2 * x);
+    }
+
     /** Un sort en vol (ou qui vient de s'arrêter). */
     public static final class Vol {
         /** Numéro du serveur (négatif : parti ici au clic, pas encore reconnu par le serveur). */
@@ -63,6 +73,48 @@ public final class Sorts {
         /** Le point à cette distance du départ. */
         public double[] point(double d) {
             return new double[]{x + dx * d, y + dy * d, z + dz * d};
+        }
+
+        /**
+         * (7 déc., retours d'Antoine) Décalage du départ visible : le sort naît au centre d'un cercle magique devant le torse
+         * du lanceur (pas devant ses yeux, où il cachait la vue), puis rejoint sa vraie ligne sur les {@link #REJOINT}
+         * premiers blocs. Nul pour un sort « +sol » ou immobile (« +sans » garde le décalage, sans dessiner de cercle : les
+         * sorts d'une gerbe partent du même cercle).
+         */
+        public double ox, oy, oz;
+
+        /** Le point dessiné à cette distance : la vraie ligne du sort, plus le décalage du cercle qui s'efface en route. */
+        public double[] vue(double d) {
+            double f = d >= REJOINT ? 0 : 1 - lisse(Math.max(0, d) / REJOINT);
+            return new double[]{x + dx * d + ox * f, y + dy * d + oy * f, z + dz * d + oz * f};
+        }
+
+        /** Le style sans ses drapeaux (« roche+sol » donne « roche »). */
+        public String style() {
+            String s = sort.style();
+            int i = s.indexOf('+');
+            return i < 0 ? s : s.substring(0, i);
+        }
+
+        /**
+         * Un drapeau du style : « sol » (cercle couché au sol, au bout de la portée : sorts qui tombent du ciel ou sortent de
+         * terre, sorts posés), « sans » (aucun cercle : rebond, éclat d'un sort déjà lancé).
+         */
+        public boolean drapeau(String nom) {
+            String s = sort.style();
+            int i = s.indexOf('+' + nom);
+            return i >= 0 && (i + nom.length() + 1 == s.length() || s.charAt(i + nom.length() + 1) == '+');
+        }
+
+        /** Place le cercle de départ devant le torse (voir {@link #ox}). */
+        void cercleAuTorse() {
+            if (drapeau("sol") || sort.vitesse() <= 0) {
+                ox = oy = oz = 0;
+                return;
+            }
+            ox = dx * AVANCE;
+            oy = dy * AVANCE - BAISSE;
+            oz = dz * AVANCE;
         }
 
         /** Secondes depuis son arrêt (négatif : il vole encore). */
@@ -128,6 +180,7 @@ public final class Sorts {
         w.lanceur = v.lanceur();
         w.sort = v.sort();
         ligne(w, v);
+        w.cercleAuTorse();
         w.departNs = ns + TIC_NS;
         w.graine = graines++ * 0x9E3779B97F4A7C15L;
         vols.add(w);
@@ -217,6 +270,7 @@ public final class Sorts {
             w.y = oeil[1] + w.dy * s.depart();
             w.z = oeil[2] + w.dz * s.depart();
             w.departNs = quand;
+            w.cercleAuTorse();
             w.predit = true;
             w.graine = graines++ * 0x9E3779B97F4A7C15L;
             vols.add(w);

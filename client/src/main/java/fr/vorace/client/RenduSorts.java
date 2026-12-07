@@ -79,7 +79,8 @@ final class RenduSorts {
             for (Sorts.Vol v : sorts.vols()) {
                 double apres = v.apresFin(ns);
                 if (apres > Sorts.APRES_NS / 1e9) continue;
-                String style = v.sort.style();
+                String style = v.style();
+                solCercle(v, ns, apres);
                 if (v.eclatSeul) impact(v, ns, apres, style);
                 else if ("foudre".equals(style)) foudre(v, ns, apres);
                 else if ("faisceau".equals(style)) faisceau(v, ns, apres);
@@ -106,7 +107,7 @@ final class RenduSorts {
         double eclat = apres < 0 ? 1 : clignote(apres);
         if (eclat > 0 && d > 0.05) {
             double queue = Math.max(0, d - 6.0);
-            double[] a = v.point(queue), b = v.point(d);
+            double[] a = v.vue(queue), b = v.vue(d);
             long graine = v.graine + ns / 40_000_000L * 0x632BE59BD9B4E019L;
             int niveaux = (int) Math.max(3, Math.min(6, Math.ceil(Math.log((d - queue) / 0.25) / Math.log(2))));
             double[][] p = Sorts.eclair(graine, a, b, 0.36 * t + 0.1, niveaux);
@@ -135,14 +136,14 @@ final class RenduSorts {
             long quand = v.departNs + k * SEME_NS;
             double vie = (ns - quand) / 1e9;
             if (vie < 0 || vie > SEME_VIE) continue;
-            double[] o = v.point(v.distance(quand));
+            double[] o = v.vue(v.distance(quand));
             long s = melange(v.graine ^ (k * 0xD1B54A32D192ED03L));
             etincelle(o, s, vie, SEME_VIE * (0.6 + 0.4 * hasard01(s, 9)), new double[]{0, 1, 0}, 1.6, 1.6, 5.0, 0.07 * t + 0.03,
                 hasard01(s, 3) < 0.4 ? clairTon(coul) : sombreTon(coul), 1f);
         }
 
         if (apres < 0) {
-            double[] h = v.point(d);
+            double[] h = v.vue(d);
             javelot(v, h, t, coul, ns);
         } else {
             impact(v, ns, apres, "foudre");
@@ -231,7 +232,7 @@ final class RenduSorts {
             float[] alpha = new float[n + 1];
             for (int i = 0; i <= n; i++) {
                 double di = d * i / n;
-                p[i] = v.point(di);
+                p[i] = v.vue(di);
                 double entree = Math.min(1, di / 0.5);
                 double pulse = 0.82 + 0.18 * Math.sin(temps * 18 - di * 2.2);
                 alpha[i] = (float) (entree * pulse * Math.pow(reste, 1.2));
@@ -241,7 +242,7 @@ final class RenduSorts {
             ruban(p, w * 0.3f, alpha, coul, 0.45f);
             // le cœur : une poutre carrée qui tourne sur elle-même (nette, comme un bloc), dans une gaine plus large
             double a0 = Math.pow(reste, 1.2);
-            double[] dep = v.point(Math.min(d, 0.35)), tete = v.point(d);
+            double[] dep = v.vue(Math.min(d, 0.35)), tete = v.vue(d);
             double rot = temps * 5;
             poutre(dep, tete, 0.11 * w, rot, coul, (float) (0.35 * a0), true);
             poutre(dep, tete, 0.13 * w, rot, coul, (float) (0.4 * a0), false);
@@ -251,7 +252,7 @@ final class RenduSorts {
             for (double di = avance; di < d - 0.1; di += pas) {
                 double entree = Math.min(1, di / 0.8) * Math.min(1, (d - di) / 0.6);
                 double taille = (0.16 + 0.05 * Math.sin(di * 3 + temps * 6)) * t * (0.6 + 0.4 * reste);
-                cadre(v.point(di), v.dx, v.dy, v.dz, taille, 0.785 + di * 0.9 - temps * 3, 0.018 * t + 0.006, clair,
+                cadre(v.vue(di), v.dx, v.dy, v.dz, taille, 0.785 + di * 0.9 - temps * 3, 0.018 * t + 0.006, clair,
                     (float) (0.8 * entree * a0));
             }
             // des grains d'or en hélice autour du rayon (de petits cubes)
@@ -262,7 +263,7 @@ final class RenduSorts {
                 for (int i = 1; i <= nm; i++) {
                     double di = d * i / (nm + 1);
                     double ang = di * 2.4 - temps * 10 + fil * Math.PI;
-                    double[] q = v.point(di);
+                    double[] q = v.vue(di);
                     for (int k = 0; k < 3; k++) q[k] += (u[k] * Math.cos(ang) + vv[k] * Math.sin(ang)) * r;
                     float a = (float) (Math.min(1, di / 0.6) * a0);
                     cube(q, 0.035 * t + 0.01, melange(v.graine + i * 7L + fil), temps * 4, clair, 0.85f * a, false);
@@ -274,13 +275,12 @@ final class RenduSorts {
         if (reste > 0) {
             double ouvre = Math.min(1, age / 0.15);
             double R = (0.7 * t + 0.35) * (0.6 + 0.4 * ouvre) * (0.85 + 0.15 * reste);
-            // vu par le lanceur à la première personne, le cercle se pose plus loin et plus petit : il ne cache pas la vue
-            boolean pres = proche(v);
-            if (pres) R *= 0.45;
-            cercleRunes(v.point(pres ? 1.5 : 0.25), v.dx, v.dy, v.dz, R, temps * 1.2, R * 0.034, coul, clair, (float) (0.9 * ouvre * reste));
+            // (7 déc.) au centre du cercle de départ, devant le torse : à la première personne il ne cache plus la vue
+            R = Math.min(R, CERCLE_R0 + CERCLE_R1 * t) * echelleCercle(v);
+            if (!v.drapeau("sans") && !v.drapeau("sol")) cercleMagique(centreCercle(v), v.dx, v.dy, v.dz, R, temps * 1.2, coul, clair, (float) (0.9 * ouvre * reste));
         }
         if (apres < 0) {
-            double[] h = v.point(d);
+            double[] h = v.vue(d);
             // une pointe de lance en lumière en tête du rayon
             losange(h, new double[]{v.dx, v.dy, v.dz}, 0.7 * t + 0.1, 0.5 * t, 0.12 * t + 0.03, temps * 4, coul, 0.5f, 0xFFF6D8, 0.85f);
             halo(h, 0.7 * t, coul, 0.5f);
@@ -297,7 +297,7 @@ final class RenduSorts {
 
     /** Styles dessinés par {@link #pixels} (en plus de foudre, faisceau et arc). */
     private static final java.util.Set<String> STYLES = java.util.Set.of("arcane", "rune", "esprit", "ombre", "eau", "feu", "glace",
-        "sacre", "sceau", "roche");
+        "sacre", "sceau", "roche", "vent", "meteore", "nuage");
     private static final int FEU_JAUNE = 0xFFE36A, FEU_ROUGE = 0xD8381C, FUMEE = 0x5E5A66, OS = 0xE8E2D0, ECUME = 0xEAF6FF, NEIGE = 0xF4FBFF;
 
     /**
@@ -319,13 +319,20 @@ final class RenduSorts {
             case "ombre" -> semer(v, ns, 20, 0.6, new double[]{0, -1, 0}, 1.4, 0.5, 0.8, 0.06 * t + 0.02, new int[]{sombre, mel(coul, 0, 0.6f), OS});
             case "esprit", "sacre" -> semer(v, ns, 26, 0.6, new double[]{0, 1, 0}, 0.9, 0.6, -0.5, 0.035 * t + 0.015, new int[]{clair, coul});
             case "roche" -> semer(v, ns, 30, 0.5, new double[]{0, 1, 0}, 1.2, 0.8, 9.0, 0.05 * t + 0.02, new int[]{0x8A8178, 0x5C554E, 0xB8A98F});
+            case "vent" -> semer(v, ns, 14, 0.5, dir, 1.4, 1.2, -0.3, 0.035 * t + 0.015, new int[]{BLANC, clair, coul});
+            case "meteore" -> semer(v, ns, 12, 0.7, new double[]{0, 1, 0}, 0.9, 1.0, -1.5, 0.07 * t + 0.03, new int[]{FEU_JAUNE, coul, FEU_ROUGE, FUMEE, FUMEE});
+            case "nuage" -> { }
             default -> semer(v, ns, 26, 0.45, dir, 1.6, 0.6, 0.0, 0.035 * t + 0.015, new int[]{clair, coul, sombre});
+        }
+        if ("nuage".equals(style)) {
+            nuage(v, ns, apres, t, coul, clair, sombre);
+            return true;
         }
         if (apres >= 0) {
             impact(v, ns, apres, style);
             return true;
         }
-        double[] h = v.point(d);
+        double[] h = v.vue(d);
         switch (style) {
             case "arcane" -> {
                 losange(h, dir, 0.55 * t + 0.1, 0.3 * t, 0.13 * t + 0.03, temps * 8, coul, 0.6f, clair, 0.9f);
@@ -405,7 +412,78 @@ final class RenduSorts {
                 cercleRunes(h, v.dx, v.dy, v.dz, 0.35 * t + 0.15, temps * 4, (0.35 * t + 0.15) * 0.04, coul, clair, 1f);
                 halo(h, 0.5 * t, coul, 0.45f);
             }
+            case "vent" -> {
+                // un croissant de vent en gros pixels pâles, couché en travers du chemin, qui s'élargit en avançant, et des
+                // filets d'air qui tournent autour
+                double ouvre = 0.5 + Math.min(1.5, d / 4.0);
+                double[] u = perpendiculaire(v.dx, v.dy, v.dz), w2 = croix(v.dx, v.dy, v.dz, u);
+                double[] lat = Math.abs(u[1]) < Math.abs(w2[1]) ? u : w2;
+                for (int i = -9; i <= 9; i++) {
+                    double f = i / 9.0, r = 0.9 * t * ouvre;
+                    double recul = (1 - Math.cos(f * 1.25)) * 1.1 * t * ouvre;
+                    for (int e = 0; e < 2; e++) {
+                        double[] q = {h[0] + lat[0] * f * r - v.dx * (recul + e * 0.12 * t), h[1] + lat[1] * f * r - v.dy * (recul + e * 0.12 * t) + e * 0.06 * t,
+                            h[2] + lat[2] * f * r - v.dz * (recul + e * 0.12 * t)};
+                        int c = (i + e) % 3 == 0 ? BLANC : e == 0 ? clair : coul;
+                        float a = (float) ((1 - 0.6 * Math.abs(f)) * (e == 0 ? 0.95 : 0.6));
+                        plaque(q, (0.05 - 0.02 * Math.abs(f)) * t + 0.015, melange(v.graine + i * 5L + e), temps * 2, c, a, false);
+                        if (e == 0) plaque(q, 0.045 * t, melange(v.graine + i), 0, coul, 0.35f * a, true);
+                    }
+                }
+                for (int fil = 0; fil < 3; fil++) {
+                    for (int i = 0; i < 10; i++) {
+                        double f = i / 10.0, an = temps * 9 + fil * 2.1 - f * 3.5;
+                        double r = (0.35 + 0.25 * fil) * t * ouvre;
+                        double[] q = {h[0] - v.dx * f * 1.4 * t + (u[0] * Math.cos(an) + w2[0] * Math.sin(an)) * r,
+                            h[1] - v.dy * f * 1.4 * t + (u[1] * Math.cos(an) + w2[1] * Math.sin(an)) * r,
+                            h[2] - v.dz * f * 1.4 * t + (u[2] * Math.cos(an) + w2[2] * Math.sin(an)) * r};
+                        plaque(q, 0.025 * t + 0.01, v.graine + fil * 31L + i, 0, i % 2 == 0 ? BLANC : clair, 0.8f * (float) (1 - f), false);
+                    }
+                }
+            }
+            case "meteore" -> {
+                // un bloc de roche en cubes, enveloppé de flammes en pixels qui lèchent vers l'arrière, et une lueur de braise
+                for (int i = 0; i < 9; i++) {
+                    long s = melange(v.graine + i * 3L);
+                    double[] o = hasard(s, 0, 1, 0, Math.PI);
+                    double[] q = {h[0] + o[0] * 0.2 * t, h[1] + o[1] * 0.2 * t, h[2] + o[2] * 0.2 * t};
+                    cube(q, (0.14 + 0.06 * hasard01(s, 1)) * t, s, temps * 2, i % 3 == 0 ? 0x5C554E : i % 3 == 1 ? 0x3E3834 : 0x8A8178, 0.97f, true);
+                    if (i % 3 == 0) cube(q, 0.12 * t, s, temps * 2, FEU_ROUGE, 0.5f, false);
+                }
+                for (int i = 0; i < 80; i++) {
+                    long s = melange(v.graine + i * 17L + ns / 60_000_000L * 7);
+                    double f = hasard01(s, 1);
+                    double[] o = hasard(s, 0, 1, 0, Math.PI);
+                    double r = 0.5 * t * Math.sqrt(hasard01(s, 2)) * (1 + 0.6 * f);
+                    double recul = f * f * 2.2 * t;
+                    double[] q = {h[0] + o[0] * r - v.dx * recul, h[1] + o[1] * r - v.dy * recul, h[2] + o[2] * r - v.dz * recul};
+                    int c = f < 0.25 ? FEU_JAUNE : f < 0.6 ? coul : f < 0.85 ? FEU_ROUGE : FUMEE;
+                    plaque(q, (0.07 - 0.03 * f) * t + 0.015, s, 0, c, 0.65f, true);
+                    if (c != FUMEE) plaque(q, (0.07 - 0.03 * f) * t + 0.015, s, 0, c, 0.9f * (float) (1 - 0.5 * f), false);
+                }
+                halo(h, 1.2 * t, coul, 0.6f);
+            }
             case "roche" -> {
+                if (v.drapeau("sol")) {
+                    // (7 déc.) le pic qui sort de terre : une colonne de blocs de pierre qui s'affine du sol jusqu'à sa pointe
+                    double[] b = v.vue(0);
+                    double haut = Math.sqrt(sq(h[0] - b[0]) + sq(h[1] - b[1]) + sq(h[2] - b[2]));
+                    int n = (int) Math.max(2, Math.ceil(haut / 0.16));
+                    for (int i = 0; i <= n; i++) {
+                        double f = i / (double) n;
+                        double[] q = {b[0] + (h[0] - b[0]) * f, b[1] + (h[1] - b[1]) * f, b[2] + (h[2] - b[2]) * f};
+                        double c = (0.42 - 0.32 * f) * t + 0.04;
+                        long s = melange(v.graine + 50 + i);
+                        cube(q, c, s, 0.25 * hasard01(s, 3), i % 3 == 0 ? 0xB8A98F : i % 2 == 0 ? 0x8A8178 : 0x5C554E, 0.97f, true);
+                        if (i < n / 2) for (int k = 0; k < 3; k++) {
+                            long s2 = melange(s + k);
+                            double[] o = hasard(s2, 0, 1, 0, Math.PI);
+                            double[] e = {q[0] + o[0] * c * 1.1, q[1] - 0.05, q[2] + o[2] * c * 1.1};
+                            cube(e, c * 0.45, s2, 0, 0x5C554E, 0.95f, true);
+                        }
+                    }
+                    break;
+                }
                 for (int i = 0; i < 5; i++) {
                     long s = melange(v.graine + i);
                     double[] o = hasard(s, 0, 1, 0, Math.PI);
@@ -416,6 +494,49 @@ final class RenduSorts {
             default -> { }
         }
         return true;
+    }
+
+    /**
+     * Un nuage d'orage posé (vitesse nulle, arrêté par le serveur à la fin du sort) : de gros pixels gris sombres en
+     * galette qui tourne lentement, des éclairs de sa couleur qui courent dedans, une pluie de pixels ; il s'ouvre en 0,4 s
+     * et s'efface en 0,6 s après son arrêt.
+     */
+    private void nuage(Sorts.Vol v, long ns, double apres, float t, int coul, int clair, int sombre) {
+        double age = (ns - v.departNs) / 1e9, temps = ns / 1e9;
+        double ouvre = Math.min(1, Math.max(0, age) / 0.4), ferme = apres < 0 ? 1 : Math.max(0, 1 - apres / 0.6);
+        if (ferme <= 0) return;
+        double[] c0 = v.vue(0);
+        double R = (1.2 + 1.3 * t) * (0.5 + 0.5 * ouvre);
+        float a = (float) (ouvre * ferme);
+        for (int i = 0; i < 90; i++) {
+            long s = melange(v.graine + i * 13L);
+            double an = hasard01(s, 1) * Math.PI * 2 + temps * 0.25, r = R * Math.sqrt(hasard01(s, 2));
+            double hh = (hasard01(s, 3) - 0.5) * 0.5 * t * (1 - r / R * 0.6);
+            double[] q = {c0[0] + Math.cos(an) * r, c0[1] + hh, c0[2] + Math.sin(an) * r};
+            int c = i % 7 == 0 ? 0x8E8A99 : i % 2 == 0 ? 0x4A4656 : 0x35323F;
+            plaque(q, (0.16 + 0.1 * hasard01(s, 4)) * t, s, 0, c, 0.9f * a, true);
+        }
+        // des éclairs qui courent dans le nuage (lueur)
+        long top = ns / 90_000_000L;
+        for (int k = 0; k < 2; k++) {
+            long s = melange(v.graine ^ (top * 31 + k));
+            if (hasard01(s, 9) < 0.45) continue;
+            double an = hasard01(s, 1) * Math.PI * 2, r = R * 0.7 * hasard01(s, 2);
+            double[] a0 = {c0[0] + Math.cos(an) * r, c0[1] - 0.1 * t, c0[2] + Math.sin(an) * r};
+            double an2 = an + 1 + hasard01(s, 3) * 2;
+            double[] a1 = {c0[0] + Math.cos(an2) * R * 0.6, c0[1] - 0.15 * t, c0[2] + Math.sin(an2) * R * 0.6};
+            double[][] pts = Sorts.eclair(s, a0, a1, 0.3 * t, 3);
+            for (double[] q : pts) plaque(q, 0.04 * t + 0.01, s, 0, clair, 0.9f * a, false);
+            halo(a0, 0.8 * t, coul, 0.3f * a);
+        }
+        // la pluie : des traits de pixels qui tombent
+        for (int i = 0; i < 40; i++) {
+            long s = melange(v.graine * 7 + i);
+            double an = hasard01(s, 1) * Math.PI * 2, r = R * 0.85 * Math.sqrt(hasard01(s, 2));
+            double chute = ((temps * (5 + 2 * hasard01(s, 3)) + hasard01(s, 4) * 3) % 3.0);
+            double[] q = {c0[0] + Math.cos(an) * r, c0[1] - 0.2 - chute, c0[2] + Math.sin(an) * r};
+            plaque(q, 0.02 * t + 0.008, s, 0, i % 3 == 0 ? clair : 0x9AB4D8, 0.7f * a * (float) (1 - chute / 3.0), false);
+        }
     }
 
     /** L'impact d'un sort en pixels, selon l'élément (≈ 0,8 s). */
@@ -534,6 +655,28 @@ final class RenduSorts {
                     etincelle(p, s, apres, 0.5, new double[]{-v.dx, -v.dy, -v.dz}, 1.5, 2.6 * force, 3.0, 0.04 * t + 0.015, i % 3 == 0 ? clair : i % 3 == 1 ? coul : sombre, 1f);
                 }
             }
+            case "vent" -> {
+                // le vent éclate : un anneau de pixels blancs qui s'ouvre au sol et des filets qui s'enroulent vers le haut
+                if (apres < 0.6) {
+                    double k = apres / 0.6, r = (0.4 + 2.2 * Math.sqrt(k)) * t * force;
+                    cercleDePixels(new double[]{p[0], p[1] - 0.3, p[2]}, r, 30, 0.035 * t + 0.01, BLANC, (float) (0.9 * (1 - k)));
+                    cercleDePixels(new double[]{p[0], p[1] + 0.2, p[2]}, r * 0.7, 22, 0.03 * t + 0.01, clair, (float) (0.7 * (1 - k)));
+                }
+                for (int i = 0; i < 30; i++) {
+                    long s = melange(v.graine * 47 + i);
+                    etincelle(p, s, apres, 0.6, new double[]{0, 1, 0}, 1.5, 2.6 * force, -0.8, 0.035 * t + 0.015, i % 2 == 0 ? BLANC : clair, 1f);
+                }
+            }
+            case "meteore" -> {
+                // le choc : l'explosion de feu en grand, des blocs de roche projetés, un cratère de braises
+                impactPixels(v, p, ns, apres, t * 1.6f, force, "feu");
+                impactPixels(v, p, ns, apres, t * 1.3f, force, "roche");
+                if (apres < 0.8) {
+                    double k = apres / 0.8;
+                    cercleDePixels(new double[]{p[0], p[1] - 0.25, p[2]}, 1.3 * t, 34, 0.05 * t + 0.02, FEU_ROUGE, (float) (0.9 * (1 - k)));
+                    cercleDePixels(new double[]{p[0], p[1] - 0.25, p[2]}, 0.8 * t, 24, 0.05 * t + 0.02, FEU_JAUNE, (float) (0.8 * (1 - k)));
+                }
+            }
             case "roche" -> {
                 for (int i = 0; i < 30; i++) {
                     long s = melange(v.graine * 43 + i);
@@ -561,14 +704,14 @@ final class RenduSorts {
             for (int b = 0; b < 2; b++) {
                 long graine = v.graine + b * 977 + ns / 30_000_000L * 0x632BE59BD9B4E019L;
                 int niveaux = (int) Math.max(3, Math.min(6, Math.ceil(Math.log(d / 0.25) / Math.log(2))));
-                double[][] p = Sorts.eclair(graine, v.point(0), v.point(d), 0.25 * t + 0.08, niveaux);
+                double[][] p = Sorts.eclair(graine, v.vue(0), v.vue(d), 0.25 * t + 0.08, niveaux);
                 float[] alpha = new float[p.length];
                 for (int i = 0; i < p.length; i++) alpha[i] = (float) (eclat * Math.min(1, i / 2.0) * (b == 0 ? 1 : 0.55));
                 eclairPlein(p, alpha, t * (b == 0 ? 0.7f : 0.45f), coul, 1f);
             }
         }
         if (apres < 0) {
-            double[] h = v.point(d);
+            double[] h = v.vue(d);
             halo(h, 0.5 * t, coul, 0.6f);
             nuee(h, v.dx, v.dy, v.dz, 0.4 * t, 0.2 * t, 20, v.graine, ns / 1e9, 0.03 * t, coul, clairTon(coul), 1f);
         } else {
@@ -610,7 +753,7 @@ final class RenduSorts {
             long quand = v.departNs + k * periode;
             double age = (ns - quand) / 1e9;
             if (age < 0 || age > vie) continue;
-            double[] o = v.point(v.distance(quand));
+            double[] o = v.vue(v.distance(quand));
             long s = melange(v.graine ^ (k * 0xD1B54A32D192ED03L));
             int c = couleurs[(int) (hasard01(s, 3) * couleurs.length) % couleurs.length];
             if (c == FUMEE || c == FEU_ROUGE) {
@@ -690,11 +833,11 @@ final class RenduSorts {
             double[][] p = new double[n + 1][];
             float[] alpha = new float[n + 1];
             for (int i = 0; i <= n; i++) {
-                p[i] = v.point(queue + (d - queue) * i / n);
+                p[i] = v.vue(queue + (d - queue) * i / n);
                 alpha[i] = (float) i / n;
             }
             ruban(p, 0.25f * t, alpha, coul, 0.45f);
-            double[] h = v.point(d);
+            double[] h = v.vue(d);
             halo(h, 0.55 * t, coul, 0.6f);
             halo(h, 0.2 * t, BLANC, 0.9f);
             cube(h, 0.08 * t, v.graine, ns / 1e9 * 5, coul, 0.6f, true);
@@ -703,14 +846,28 @@ final class RenduSorts {
         }
     }
 
-    /** Le départ : un petit éclat là où le sort naît (devant la main ou le bâton), 0,25 s. */
+    /** Rayon du cercle de départ : CERCLE_R0 + CERCLE_R1 × taille dessinée (blocs). */
+    private static final double CERCLE_R0 = 0.3, CERCLE_R1 = 0.22;
+    /** Le cercle de départ s'ouvre (0,15 s), tient, puis s'efface de CERCLE_TIENT à CERCLE_VIE secondes. */
+    private static final double CERCLE_TIENT = 0.5, CERCLE_VIE = 0.8;
+
+    /**
+     * Le départ (7 déc., retours d'Antoine) : un cercle magique (runes et pentagramme en pixels) devant le torse du lanceur,
+     * face au tir, d'où le sort sort ; un petit éclat à son centre au départ. Aucun pour un sort « +sol » (son cercle est
+     * couché au sol, voir {@link #solCercle}) ou « +sans ».
+     */
     private void depart(Sorts.Vol v, double age, int coul, boolean cadre) {
-        if (age < 0 || age > 0.3) return;
+        if (age < 0 || v.drapeau("sans") || v.drapeau("sol")) return;
         float t = v.sort.taille() * ECHELLE;
+        double[] p = centreCercle(v);
+        if (age <= CERCLE_VIE && !"faisceau".equals(v.style())) {
+            double ouvre = Math.min(1, age / 0.15), ferme = age < CERCLE_TIENT ? 1 : 1 - (age - CERCLE_TIENT) / (CERCLE_VIE - CERCLE_TIENT);
+            double R = (CERCLE_R0 + CERCLE_R1 * t) * (0.6 + 0.4 * ouvre) * echelleCercle(v);
+            cercleMagique(p, v.dx, v.dy, v.dz, R, age * 1.6, coul, clairTon(coul), (float) (0.95 * ouvre * ferme));
+        }
+        if (age > 0.3) return;
         double k = age / 0.3;
-        boolean pres = proche(v);
-        if (pres) t *= 0.5f;
-        double[] p = v.point(pres ? 1.2 : 0.1);
+        t *= 0.6f;
         halo(p, (0.3 + 0.6 * k) * t, coul, (float) (0.7 * (1 - k)));
         halo(p, 0.2 * t * (1 - k), BLANC, (float) (0.9 * (1 - k)));
         if (cadre) {
@@ -752,7 +909,7 @@ final class RenduSorts {
         float t = Math.max(0.3f, v.sort.taille()) * ECHELLE;
         int coul = v.sort.couleur();
         int vif = mel(coul, BLANC, 0.55f);
-        double[] p = v.eclatSeul ? new double[]{v.x, v.y, v.z} : v.point(v.fin);
+        double[] p = v.eclatSeul ? new double[]{v.x, v.y, v.z} : v.vue(v.fin);
         // recule un peu vers le lanceur : l'éclat ne s'enfonce pas dans le mur ni dans la cible
         for (int k = 0; k < 3; k++) p[k] -= (k == 0 ? v.dx : k == 1 ? v.dy : v.dz) * 0.1;
         double force = v.genre == Protocole.FIN_PORTEE ? 0.45 : v.genre == Protocole.FIN_CIBLE ? 1.25 : 1.0;
@@ -945,6 +1102,51 @@ final class RenduSorts {
             plaque(q, ta, s, temps * 5, c, 0.55f * a, true);
             plaque(q, ta, s, temps * 5, c, 0.9f * a, false);
         }
+    }
+
+    /**
+     * Le cercle magique d'un sort (7 déc.) : le cercle de runes en pixels et, dedans, un pentagramme en pixels (« le truc des
+     * magiciens », demandé par Antoine le 3 déc.), de la couleur du sort.
+     */
+    private void cercleMagique(double[] p, double dx, double dy, double dz, double R, double rot, int coul, int clair, float a) {
+        if (a <= 0.004f || R <= 0) return;
+        double px = Math.max(1, Math.round(R * 0.034 * 32)) / 32.0;
+        cercleRunes(p, dx, dy, dz, R, rot, px, coul, clair, a);
+        double[] u = perpendiculaire(dx, dy, dz), w = croix(dx, dy, dz, u);
+        double r = R * 0.6;
+        for (int b = 0; b < 5; b++) {
+            double a0 = -rot * 0.7 + Math.PI / 2 + b * Math.PI * 4 / 5, a1 = a0 + Math.PI * 4 / 5;
+            double[] q0 = sur(p, u, w, a0, r), q1 = sur(p, u, w, a1, r);
+            double l = Math.sqrt(sq(q1[0] - q0[0]) + sq(q1[1] - q0[1]) + sq(q1[2] - q0[2]));
+            int n = (int) Math.max(4, Math.ceil(l / (px * 2.2)));
+            for (int i = 0; i <= n; i++) {
+                double f = i / (double) n;
+                double[] q = {q0[0] + (q1[0] - q0[0]) * f, q0[1] + (q1[1] - q0[1]) * f, q0[2] + (q1[2] - q0[2]) * f};
+                carre(q, u, w, 0, px, i % 3 == 0 ? clair : coul, a * 0.9f);
+            }
+        }
+    }
+
+    /**
+     * Le cercle couché au sol d'un sort « +sol » (sort qui tombe du ciel, qui sort de terre, sort posé) : au plus bas de ses
+     * deux bouts (son départ ou le bout de sa portée), il s'ouvre au lancer et s'efface après l'arrêt.
+     */
+    private void solCercle(Sorts.Vol v, long ns, double apres) {
+        if (v.eclatSeul || !v.drapeau("sol")) return;
+        double age = (ns - v.departNs) / 1e9;
+        if (age < -0.2) return;
+        double[] a0 = v.point(0), a1 = v.point(Math.max(0, v.sort.portee()));
+        double[] g = a0[1] <= a1[1] ? a0 : a1;
+        g = new double[]{g[0], g[1] + 0.06, g[2]};
+        float t = v.sort.taille() * ECHELLE;
+        double ouvre = Math.min(1, (age + 0.2) / 0.25), ferme = apres < 0 ? 1 : Math.max(0, 1 - apres / 0.6);
+        double R = (0.55 + 0.45 * t) * (0.7 + 0.3 * ouvre);
+        int coul = v.sort.couleur();
+        cercleMagique(g, 0, 1, 0, R, age * 1.2, coul, clairTon(coul), (float) (0.95 * ouvre * ferme));
+    }
+
+    private static double sq(double x) {
+        return x * x;
     }
 
     /**
@@ -1232,6 +1434,28 @@ final class RenduSorts {
     }
 
     // ================================================================== petits calculs
+
+    /**
+     * Centre du cercle de départ. À la première personne (le lanceur regarde depuis ses yeux), le cercle du torse
+     * (0,6 bloc devant, 0,45 sous les yeux) remplissait le bas de l'écran : on le pousse un peu plus loin et plus bas,
+     * et {@link #echelleCercle} le rétrécit, pour qu'il se lise en bas de la vue sans la cacher.
+     */
+    private double[] centreCercle(Sorts.Vol v) {
+        double[] p = v.vue(0);
+        if (proche(v)) {
+            p[0] += v.dx * PREMIERE_AVANCE;
+            p[1] += v.dy * PREMIERE_AVANCE - PREMIERE_BAISSE;
+            p[2] += v.dz * PREMIERE_AVANCE;
+        }
+        return p;
+    }
+
+    private double echelleCercle(Sorts.Vol v) {
+        return proche(v) ? PREMIERE_ECHELLE : 1;
+    }
+
+    /** Réglages du cercle vu à la première personne. */
+    private static final double PREMIERE_AVANCE = 0.55, PREMIERE_BAISSE = 0.15, PREMIERE_ECHELLE = 0.55;
 
     /** Le départ du sort est tout près de la caméra : c'est le lanceur qui regarde à la première personne. */
     private boolean proche(Sorts.Vol v) {

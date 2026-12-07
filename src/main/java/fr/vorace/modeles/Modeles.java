@@ -907,6 +907,13 @@ public final class Modeles {
         else retenues.put(joueur.getUniqueId(), System.currentTimeMillis() + ms);
     }
 
+    /** Le lanceur voit ses sorts dessinés par son mod (mod.dessin-sorts) : ses apparitions retenues le sont aussi sur ses os. */
+    private boolean sortDuMod(UUID joueur) {
+        if (joueur == null || plugin.modClient() == null) return false;
+        Player j = Bukkit.getPlayer(joueur);
+        return j != null && plugin.modClient().voitSorts(j);
+    }
+
     private boolean retenue(UUID joueur) {
         Long t = joueur == null ? null : retenues.get(joueur);
         if (t == null) return false;
@@ -3272,6 +3279,9 @@ public final class Modeles {
                     // « @<os> » (1.13.0, effets 3D qui remplacent les particules) : l'effet naît là où est cet os à cet instant
                     // (« @milieu » : à mi-hauteur du modèle), tourné comme le modèle, sans viser ni voler
                     if (surOs != null) {
+                        // (7 déc., retours d'Antoine) sort dessiné par le mod du lanceur : son cercle devant le torse remplace le
+                        // pentacle devant la tête, et les petits effets aux mains (flammes, étincelles) n'apparaissent plus
+                        if (retenue(proprietaire) && sortDuMod(proprietaire)) return;
                         Location lfx = surOs.equals("milieu") ? null : positionOs(surOs);
                         if (lfx == null) lfx = position().add(0, modele.hauteur() / 32.0 * taille, 0);
                         Instance fx = apparition(p[1], lfx, yaw, p[2], t * taille);
