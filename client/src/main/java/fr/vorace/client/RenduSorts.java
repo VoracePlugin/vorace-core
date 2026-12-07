@@ -276,8 +276,8 @@ final class RenduSorts {
             double ouvre = Math.min(1, age / 0.15);
             double R = (0.7 * t + 0.35) * (0.6 + 0.4 * ouvre) * (0.85 + 0.15 * reste);
             // (7 déc.) au centre du cercle de départ, devant le torse : à la première personne il ne cache plus la vue
-            R = Math.min(R, CERCLE_R0 + CERCLE_R1 * t);
-            if (!v.drapeau("sans") && !v.drapeau("sol")) cercleMagique(v.vue(0), v.dx, v.dy, v.dz, R, temps * 1.2, coul, clair, (float) (0.9 * ouvre * reste));
+            R = Math.min(R, CERCLE_R0 + CERCLE_R1 * t) * echelleCercle(v);
+            if (!v.drapeau("sans") && !v.drapeau("sol")) cercleMagique(centreCercle(v), v.dx, v.dy, v.dz, R, temps * 1.2, coul, clair, (float) (0.9 * ouvre * reste));
         }
         if (apres < 0) {
             double[] h = v.vue(d);
@@ -464,6 +464,26 @@ final class RenduSorts {
                 halo(h, 1.2 * t, coul, 0.6f);
             }
             case "roche" -> {
+                if (v.drapeau("sol")) {
+                    // (7 déc.) le pic qui sort de terre : une colonne de blocs de pierre qui s'affine du sol jusqu'à sa pointe
+                    double[] b = v.vue(0);
+                    double haut = Math.sqrt(sq(h[0] - b[0]) + sq(h[1] - b[1]) + sq(h[2] - b[2]));
+                    int n = (int) Math.max(2, Math.ceil(haut / 0.16));
+                    for (int i = 0; i <= n; i++) {
+                        double f = i / (double) n;
+                        double[] q = {b[0] + (h[0] - b[0]) * f, b[1] + (h[1] - b[1]) * f, b[2] + (h[2] - b[2]) * f};
+                        double c = (0.42 - 0.32 * f) * t + 0.04;
+                        long s = melange(v.graine + 50 + i);
+                        cube(q, c, s, 0.25 * hasard01(s, 3), i % 3 == 0 ? 0xB8A98F : i % 2 == 0 ? 0x8A8178 : 0x5C554E, 0.97f, true);
+                        if (i < n / 2) for (int k = 0; k < 3; k++) {
+                            long s2 = melange(s + k);
+                            double[] o = hasard(s2, 0, 1, 0, Math.PI);
+                            double[] e = {q[0] + o[0] * c * 1.1, q[1] - 0.05, q[2] + o[2] * c * 1.1};
+                            cube(e, c * 0.45, s2, 0, 0x5C554E, 0.95f, true);
+                        }
+                    }
+                    break;
+                }
                 for (int i = 0; i < 5; i++) {
                     long s = melange(v.graine + i);
                     double[] o = hasard(s, 0, 1, 0, Math.PI);
@@ -839,10 +859,10 @@ final class RenduSorts {
     private void depart(Sorts.Vol v, double age, int coul, boolean cadre) {
         if (age < 0 || v.drapeau("sans") || v.drapeau("sol")) return;
         float t = v.sort.taille() * ECHELLE;
-        double[] p = v.vue(0);
+        double[] p = centreCercle(v);
         if (age <= CERCLE_VIE && !"faisceau".equals(v.style())) {
             double ouvre = Math.min(1, age / 0.15), ferme = age < CERCLE_TIENT ? 1 : 1 - (age - CERCLE_TIENT) / (CERCLE_VIE - CERCLE_TIENT);
-            double R = (CERCLE_R0 + CERCLE_R1 * t) * (0.6 + 0.4 * ouvre);
+            double R = (CERCLE_R0 + CERCLE_R1 * t) * (0.6 + 0.4 * ouvre) * echelleCercle(v);
             cercleMagique(p, v.dx, v.dy, v.dz, R, age * 1.6, coul, clairTon(coul), (float) (0.95 * ouvre * ferme));
         }
         if (age > 0.3) return;
@@ -1414,6 +1434,28 @@ final class RenduSorts {
     }
 
     // ================================================================== petits calculs
+
+    /**
+     * Centre du cercle de départ. À la première personne (le lanceur regarde depuis ses yeux), le cercle du torse
+     * (0,6 bloc devant, 0,45 sous les yeux) remplissait le bas de l'écran : on le pousse un peu plus loin et plus bas,
+     * et {@link #echelleCercle} le rétrécit, pour qu'il se lise en bas de la vue sans la cacher.
+     */
+    private double[] centreCercle(Sorts.Vol v) {
+        double[] p = v.vue(0);
+        if (proche(v)) {
+            p[0] += v.dx * PREMIERE_AVANCE;
+            p[1] += v.dy * PREMIERE_AVANCE - PREMIERE_BAISSE;
+            p[2] += v.dz * PREMIERE_AVANCE;
+        }
+        return p;
+    }
+
+    private double echelleCercle(Sorts.Vol v) {
+        return proche(v) ? PREMIERE_ECHELLE : 1;
+    }
+
+    /** Réglages du cercle vu à la première personne. */
+    private static final double PREMIERE_AVANCE = 0.55, PREMIERE_BAISSE = 0.15, PREMIERE_ECHELLE = 0.55;
 
     /** Le départ du sort est tout près de la caméra : c'est le lanceur qui regarde à la première personne. */
     private boolean proche(Sorts.Vol v) {
