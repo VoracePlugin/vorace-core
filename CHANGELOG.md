@@ -1,5 +1,10 @@
 # Journal des changements
 
+## Mod client 0.8.3 (7 déc.)
+
+- **Sorts plus Minecraft** (fil des sorts, 88cacff) : pixels tournés vers la caméra et d'un nombre entier de pixels, trois
+  tons par sort, lueurs réduites de moitié, lettres de la table d'enchantement dans le cercle de runes.
+
 ## 1.22.2
 
 - **Polices du pack réparées** (Carte d'Orario en carrés blancs) : Minecraft refuse les majuscules dans un chemin de
