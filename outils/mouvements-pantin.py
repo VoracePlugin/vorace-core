@@ -288,7 +288,7 @@ A.append(animation("repos", T, "loop", {
 }))
 
 
-def pas(nom, T, amp, genou0, genou1, bras_amp, coude0, coude1, penche, tete, vrille, vol=0.0, biais=0.0, ecart=3.0, roulis=0.0, bras_biais=0.0):
+def pas(nom, T, amp, genou0, genou1, bras_amp, coude0, coude1, penche, tete, vrille, rebond=0.4, biais=0.0, ecart=3.0, roulis=0.0, bras_biais=0.0, retard=0.5):
     """
     Cycle de marche ou de course vers l'avant. Jambes en opposition (hanche = biais ∓ amp · cos φ, comme le cos du jeu), le
     genou se plie quand la jambe revient vers l'avant ; bras opposés aux jambes, coude plus plié quand le bras est devant ;
@@ -309,8 +309,8 @@ def pas(nom, T, amp, genou0, genou1, bras_amp, coude0, coude1, penche, tete, vri
         "bras_droit_haut": {"rotation": ech(T, lambda t: (bras_biais + bras_amp * math.cos(PHI(t, T)) - penche * 0.5, 0, ecart))},
         "bras_gauche_haut": {"rotation": ech(T, lambda t: (bras_biais - bras_amp * math.cos(PHI(t, T)) - penche * 0.5, 0, -ecart))},
         # l'avant-bras suit le bras avec un peu de retard (0,5 rad) : le coude se plie quand le bras arrive devant
-        "bras_droit_bas": {"rotation": ech(T, lambda t: (-coude0 - coude1 * (1 - math.cos(PHI(t, T) - 0.5)) / 2, 0, 0))},
-        "bras_gauche_bas": {"rotation": ech(T, lambda t: (-coude0 - coude1 * (1 + math.cos(PHI(t, T) - 0.5)) / 2, 0, 0))},
+        "bras_droit_bas": {"rotation": ech(T, lambda t: (-coude0 - coude1 * (1 - math.cos(PHI(t, T) - retard)) / 2, 0, 0))},
+        "bras_gauche_bas": {"rotation": ech(T, lambda t: (-coude0 - coude1 * (1 + math.cos(PHI(t, T) - retard)) / 2, 0, 0))},
         # TRONC RIGIDE (retour d'Antoine : « des parties de mon pantin se désassemblent, les jambes, la moitié du tronc ») :
         # le tronc ne se tord plus et ne roule plus. Les jambes tiennent à la racine, pas au bassin, et le tronc est en deux
         # morceaux : tourner le haut sur le bas (16° à la marche) ou le bassin sur les jambes ouvrait des cassures à la
@@ -322,7 +322,11 @@ def pas(nom, T, amp, genou0, genou1, bras_amp, coude0, coude1, penche, tete, vri
         # dans une vraie marche ; la tête compense pour garder le regard droit
         "corps_haut": {"rotation": ech(T, lambda t: (0, vrille * math.cos(PHI(t, T)), roulis * math.sin(PHI(t, T))))},
         "tete": {"rotation": ech(T, lambda t: (tete, -vrille * math.cos(PHI(t, T)), -roulis * math.sin(PHI(t, T))))},
-        "racine": {"position": sol(T, hd, kd, hg, kg, lambda t: vol * (0.5 + 0.5 * math.cos(2 * PHI(t, T))))},
+        # (7 déc., retour d'Antoine : « j'ai l'impression que ma tête saute ») : le corps ne rebondit presque plus. Avant, la
+        # racine descendait de 1,5 pixel à chaque foulée pour que le pied d'appui touche le sol, en dents de scie (deux
+        # rebonds par cycle, 4 à 5 par seconde) : toute la tête sautait. Le jeu ne fait aucun rebond (les pieds passent un
+        # peu sous le sol) ; ici une petite ondulation douce, comme Fresh Animations.
+        "racine": {"position": ech(T, lambda t: (0, -rebond * (0.5 + 0.5 * math.cos(2 * PHI(t, T))), 0))},
     }))
 
 
@@ -330,14 +334,18 @@ def pas(nom, T, amp, genou0, genou1, bras_amp, coude0, coude1, penche, tete, vri
 # ±40° couvrent presque la même foulée. Un cycle en 0,5 s à cette vitesse (Vorace règle la cadence sur la vitesse réelle).
 # (7 déc., choix d'Antoine : « Minecraft de base, en plus vivant ») : plus près du jeu (genou et coude moins pliés, bras
 # qui balancent librement comme ceux du jeu), avec le buste qui tourne un peu à l'inverse des jambes
-pas("marche", 0.5, 40, 5, 34, 34, 6, 12, 2, -2, 7, roulis=1.5, ecart=2.5)
+# (7 déc., 2e retour : tête qui saute, coudes et corps bizarres) : coude presque droit et qui bouge à peine (un bras de jeu
+# un peu détendu), épaules qui tournent moins sous la tête, presque plus de rebond
+pas("marche", 0.5, 40, 5, 34, 34, 5, 5, 2, -2, 3, rebond=0.35, roulis=0.6, ecart=2.5, retard=0.2)
 # course : 5,6 blocs par seconde, ±80° dans le jeu ; buste penché, un temps en l'air entre deux appuis. La course de quelqu'un
 # qui sait se battre : le buste en avant (17°), les bras bas et tirés vers l'arrière, un peu écartés, qui balancent peu
 # (de 23° devant à 37° derrière) ; les mains ne montent jamais devant lui. À la première personne, elles restent à 60° sous
 # le regard, hors du champ (avec des bras qui pompent, elles y entraient à chaque foulée).
 # (7 déc.) course plus proche du jeu et plus vivante : bras qui balancent franchement (coudes pliés comme un vrai coureur),
 # buste moins penché, épaules qui tournent ; à la première personne, la main du jeu reste (les bras du corps n'y sont plus)
-pas("course", 0.42, 52, 10, 72, 46, 24, 26, 9, -7, 11, vol=1.4, biais=-6, ecart=4.0, roulis=2.5, bras_biais=4.0)
+# (7 déc., 2e retour) : coudes pliés mais stables (le coude ne s'ouvre et ne se ferme plus à chaque foulée), buste qui tourne
+# moins, rebond doux d'un demi-pixel
+pas("course", 0.42, 52, 10, 72, 46, 12, 8, 9, -7, 5, rebond=0.5, biais=-6, ecart=4.0, roulis=1.0, bras_biais=4.0, retard=0.2)
 
 # recul : la jambe part vers l'arrière, genou plié quand elle recule
 T = 0.5

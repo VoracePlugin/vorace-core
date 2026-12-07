@@ -3414,7 +3414,9 @@ public final class Modeles {
         "2e189b666c60905ea4c0213bc320b5a3059eedb4fe7dc5b82b93b1c5c91769b1",
         "30515c1d3c6e400128ab773d3f4eda83affbc05a13aeaaa349121b26c065fa5f",
         // celui d'avant la 1.22.1 (repos, marche et course refaits « Minecraft de base, en plus vivant »)
-        "51148cf8a8fcc36076aaee0262924aeeedf1595f54bbff24152de648b4a015ce");
+        "51148cf8a8fcc36076aaee0262924aeeedf1595f54bbff24152de648b4a015ce",
+        // celui de la 1.22.1 (tête qui sautait : rebond de la racine, coudes qui bougeaient à chaque pas)
+        "266015c57ae02ee74709ecf0c8832dff606a4f4b5a7d980136cc5966ed25dbf3");
 
     static String empreinte(byte[] octets) {
         try {

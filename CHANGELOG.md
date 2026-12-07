@@ -1,5 +1,19 @@
 # Journal des changements
 
+## 1.22.3 / mod client 0.8.4 (7 déc.)
+
+Retour d'Antoine : « ma tête saute », « mon corps et ma tête sont pas ensemble », coudes bizarres en se déplaçant.
+
+- **Corps et tête comme le jeu** (mod) : pour un joueur debout (repos, marche, course, pas de côté, accroupi, saut, en
+  tenant un objet), le lacet du corps, celui de la tête et son tangage sont pris au jeu à chaque image (`yBodyRot`,
+  `yHeadRot`, comme le rendu du joueur de Minecraft), au lieu des valeurs du serveur qui arrivent un ou deux tics plus tard et
+  étaient adoucies chacune de leur côté : en tournant, le corps et la tête ne se décalaient plus en même temps. Pendant un
+  geste ou une compétence, rien ne change (le serveur aligne le corps) ; on passe d'un mode à l'autre en douceur.
+- **Marche et course** (`pantin_mouvements.bbmodel`) : plus de rebond en dents de scie de la racine (1,5 pixel deux fois par
+  foulée : toute la tête sautait), remplacé par une ondulation douce de 0,35 à 0,5 pixel ; coudes presque droits à la marche
+  (5°) et stables à la course (12 à 20°) au lieu de s'ouvrir et se fermer à chaque pas ; épaules qui tournent moins sous la
+  tête (3° à la marche, 5° à la course). Le fichier de la 1.22.1, s'il n'a pas été retouché, est remplacé au démarrage.
+
 ## Mod client 0.8.3 (7 déc.)
 
 - **Sorts plus Minecraft** (fil des sorts, 88cacff) : pixels tournés vers la caméra et d'un nombre entier de pixels, trois

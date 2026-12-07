@@ -454,6 +454,13 @@ public final class VoraceClient implements ClientModInitializer {
                 }
 
                 @Override
+                public float[] corpsTete(int entite) {
+                    if (!(monde.getEntity(entite) instanceof net.minecraft.world.entity.LivingEntity v)) return null;
+                    return new float[]{net.minecraft.util.Mth.rotLerp(partiel, v.yBodyRotO, v.yBodyRot),
+                        net.minecraft.util.Mth.rotLerp(partiel, v.yHeadRotO, v.yHeadRot), v.getViewXRot(partiel)};
+                }
+
+                @Override
                 public float hauteur(int entite) {
                     Entity e = monde.getEntity(entite);
                     return e == null ? Float.NaN : e.getBbHeight();

@@ -37,6 +37,15 @@ public final class Lecteur {
         /** Hauteur de la boîte de l'entité (blocs), ou NaN si elle n'est pas là. */
         float hauteur(int entite);
 
+        /**
+         * (0.8.4) Ce que le jeu calcule lui-même pour cette entité à cet instant : {lacet du corps, lacet de la tête, tangage de
+         * la tête} (degrés du jeu), ou null. Le corps et la tête d'un joueur qui marche suivent alors exactement ceux du
+         * jeu, image par image, au lieu des valeurs du serveur qui arrivent en retard (la tête « sautait » en tournant).
+         */
+        default float[] corpsTete(int entite) {
+            return null;
+        }
+
         /** (1.21.0) Le joueur de ce jeu : {x, y, z de l'œil, direction du regard}, ou null. */
         default double[] oeil() {
             return null;
@@ -190,6 +199,10 @@ public final class Lecteur {
         float yaw, teteYaw, tetePitch, leve, inclinaison, ecartCorps, siege;
         float yawCible, teteYawCible, tetePitchCible, leveCible, inclinaisonCible, ecartCorpsCible;
         boolean aRegard;
+        /** Part (0 à 1) du corps et de la tête pris au jeu plutôt qu'au serveur (mouvements de tous les jours). */
+        float local;
+        /** Dernières valeurs du jeu {corps, tête, tangage} (pour quitter ce mode en douceur). */
+        float[] jeu;
         /** Fin d'un arrêt sur l'impact (ns) : jusque-là le temps des animations n'avance pas. */
         long finGelNs = Long.MIN_VALUE / 2;
         /** En veille : entités cachées par le serveur, plus d'images ; seul un coup prédit le pilote. */
@@ -287,6 +300,21 @@ public final class Lecteur {
     static final java.util.Set<String> DEPLACEMENTS = java.util.Set.of("repos", "marche", "course", "recul", "pas_droite", "pas_gauche",
         "accroupi", "accroupi_marche", "saut", "chute", "planer", "planer_avance", "nage", "ramper", "echelle", "assis", "dormir", "vol",
         "vrille", "idle", "walk", "run");
+
+    /**
+     * Mouvements debout où le corps et la tête d'un joueur se comportent comme dans le jeu (le jeu les calcule de son côté :
+     * ils sont pris tels quels) ; « tenir… » : la main qui tient un objet ne change rien au corps.
+     */
+    static final java.util.Set<String> DEBOUT = java.util.Set.of("repos", "marche", "course", "recul", "pas_droite", "pas_gauche",
+        "accroupi", "accroupi_marche", "saut", "chute", "idle", "walk", "run", "tenir", "tenir_deux", "tenir_arme",
+        "tenir_arme_deux", "tenir_deux_arme", "tenir_armes");
+
+    static boolean debout(String nom) {
+        if (nom == null) return true;
+        String n = nom.toLowerCase(java.util.Locale.ROOT).replaceAll("_(combat|blesse)$", "");
+        if (n.endsWith("_gauche") && !n.equals("pas_gauche")) n = n.substring(0, n.length() - 7);
+        return DEBOUT.contains(n);
+    }
 
     /** Vrai si cette animation est un mouvement de tous les jours (voir {@link #MOUVEMENTS}) ; « _gauche » et postures compris. */
     static boolean mouvement(String nom) {
@@ -649,12 +677,33 @@ public final class Lecteur {
             // pantin d'un joueur : son corps suit son regard tel qu'on le voit ici (sans attendre le serveur), avec l'écart
             // corps / regard que le serveur a décidé
             float yaw = i.yaw;
+            float teteYaw = i.teteYaw, tetePitch = i.tetePitch;
             if (i.aRegard && i.pantin.entiteBase() >= 0) {
                 float regard = monde.regard(i.pantin.entiteBase());
                 if (!Float.isNaN(regard)) yaw = regard + i.ecartCorps;
+                // (0.8.4) debout, sans geste : corps et tête exactement comme le jeu les calcule à cette image (le serveur les
+                // envoie avec un ou deux tics de retard, adoucis séparément : la tête et le corps ne tournaient pas ensemble)
+                boolean auJeu = true;
+                for (Couche c : i.couches) {
+                    if (c.anim < 0 || Math.max(c.poids, c.poidsCible) < 0.05f) continue;
+                    Animation a = animations.get(c.anim);
+                    if (a != null && !debout(a.nom())) { auJeu = false; break; }
+                }
+                float[] jeu = monde.corpsTete(i.pantin.entiteBase());
+                if (jeu != null) i.jeu = jeu.clone();
+                else jeu = i.jeu;
+                i.local += ((auJeu && jeu != null ? 1f : 0f) - i.local) * k;
+                if (i.local > 0.001f && jeu != null) {
+                    float u = i.local;
+                    float tj = Math.max(-75f, Math.min(75f, enDegres(jeu[1] - jeu[0])));
+                    float pj = Math.max(-90f, Math.min(90f, jeu[2]));
+                    yaw = yaw + enDegres(jeu[0] - yaw) * u;
+                    teteYaw += (tj - teteYaw) * u;
+                    tetePitch += (pj - tetePitch) * u;
+                }
             }
             float taille = i.pantin.taille();
-            Pose[] poses = Animateur.posesCompletes(m, couches, yaw, taille, i.teteYaw, i.tetePitch, i.leve);
+            Pose[] poses = Animateur.posesCompletes(m, couches, yaw, taille, teteYaw, tetePitch, i.leve);
             if (Math.abs(i.inclinaison) > 0.01f) poses = pencher(poses, i.inclinaison, yaw, taille);
             float siege = i.siege;
             if (siege != 0f && i.pantin.entiteBase() >= 0) {
