@@ -433,14 +433,14 @@ public final class Pantins implements Listener {
 
     /** Inclinaison de l'arme dans le poing par famille (tenue2.py : « e ») : son axe y est (0, sin e, -cos e). */
     static final Map<String, Integer> INCLINAISON = Map.ofEntries(Map.entry("lance", 62), Map.entry("baton", 62),
-        Map.entry("hache", 40), Map.entry("masse", 40), Map.entry("focus", 25), Map.entry("fronde", 25), Map.entry("arc", 72));
+        Map.entry("hache", 40), Map.entry("masse", 40), Map.entry("focus", 25), Map.entry("fronde", 25), Map.entry("arbalete", -90));
     /** Longueur de l'arme et ce qui dépasse derrière le poing (pixels, outils/mouvements_armes.py LONG). */
     static final Map<String, int[]> LONGUEUR = Map.ofEntries(Map.entry("epee", new int[]{29, 4}), Map.entry("rapiere", new int[]{32, 4}),
         Map.entry("espadon", new int[]{42, 9}), Map.entry("katana", new int[]{33, 8}), Map.entry("lance", new int[]{50, 17}),
         Map.entry("hast", new int[]{55, 17}), Map.entry("hache", new int[]{26, 2}), Map.entry("grandehache", new int[]{41, 14}),
         Map.entry("masse", new int[]{22, 2}), Map.entry("maillet", new int[]{35, 12}), Map.entry("fleau", new int[]{14, 3}),
         Map.entry("dague", new int[]{17, 3}), Map.entry("baton", new int[]{52, 20}), Map.entry("focus", new int[]{24, 4}),
-        Map.entry("fronde", new int[]{25, 4}), Map.entry("arc", new int[]{30, 15}), Map.entry("arbalete", new int[]{16, 8}));
+        Map.entry("fronde", new int[]{25, 4}), Map.entry("arc", new int[]{32, 16}), Map.entry("arbalete", new int[]{18, 4}));
     /** Grandes armes, rangées dans le dos ; les autres familles de LONGUEUR vont à la hanche. */
     static final java.util.Set<String> DANS_LE_DOS = java.util.Set.of("espadon", "lance", "hast", "grandehache", "maillet", "baton",
         "arc", "arbalete");
