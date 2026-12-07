@@ -128,6 +128,15 @@ public final class Modeles {
      * l'os (pivot en 8, 8, 8), accroché aux épaules en {@link #ACCROCHE_CAPE} ; elle se soulève vers l'arrière avec la vitesse.
      */
     public static final String DOS = "dos:";
+    /**
+     * (1.23.1, demande d'Antoine : « les armes à deux mains dans le dos, les armes à une main vers la hanche, comme si on
+     * regardait nos sabres ; pas de fourreau ») Armes de la barre d'objets qui ne sont pas en main, rangées sur le corps :
+     * une grande dans le dos (« range_dos:peau_corps_haut »), une ou deux petites aux hanches (« range_g: », « range_d: »
+     * sur peau_corps_bas). Posées comme si un poing invisible les tenait, avec leur réglage « en main ».
+     */
+    public static final String RANGE_DOS = "range_dos:", RANGE_G = "range_g:", RANGE_D = "range_d:";
+    /** (1.23.1, Antoine : « l'orbe, souvent elle flotte à côté de nous, elle tourne autour de nous ») Orbe qui tourne autour du torse. */
+    public static final String ORBITE = "orbite:";
     /** Point d'accroche d'une cape dans son modèle (pixels, repère du modèle d'objet : pivot du haut du tronc en 8, 8, 8). */
     public static final float[] ACCROCHE_CAPE = {8f, 15.2f, 11.6f};
     /**
@@ -785,8 +794,10 @@ public final class Modeles {
         Map<Integer, int[]> fondues = new HashMap<>();
         for (Map.Entry<String, ItemStack> c : armure) {
             String os = c.getKey();
-            int main = os.startsWith(MAIN_G) ? 2 : os.startsWith(MAIN) ? 1 : os.startsWith(TETE) ? 3 : os.startsWith(DOS) ? 4 : 0;
-            if (main == 2) os = os.substring(MAIN_G.length());
+            int main = os.startsWith(MAIN_G) ? 2 : os.startsWith(MAIN) ? 1 : os.startsWith(TETE) ? 3 : os.startsWith(DOS) ? 4
+                : os.startsWith(RANGE_DOS) ? 5 : os.startsWith(RANGE_G) ? 6 : os.startsWith(RANGE_D) ? 7 : os.startsWith(ORBITE) ? 8 : 0;
+            if (main >= 5) os = os.substring(os.indexOf(':') + 1);
+            else if (main == 2) os = os.substring(MAIN_G.length());
             else if (main == 1) os = os.substring(MAIN.length());
             else if (main == 3) os = os.substring(TETE.length());
             else if (main == 4) os = os.substring(DOS.length());
@@ -1606,7 +1617,7 @@ public final class Modeles {
          */
         private ItemDisplay.ItemDisplayTransform tenue(int a) {
             int main = main(a);
-            if (main == 1) return ItemDisplay.ItemDisplayTransform.THIRDPERSON_RIGHTHAND;
+            if (main == 1 || main >= 5) return ItemDisplay.ItemDisplayTransform.THIRDPERSON_RIGHTHAND;
             if (main == 0) return ItemDisplay.ItemDisplayTransform.NONE;
             if (main == 3) return ItemDisplay.ItemDisplayTransform.HEAD;
             if (main == 4) return ItemDisplay.ItemDisplayTransform.NONE;
@@ -1656,7 +1667,7 @@ public final class Modeles {
 
         private ItemStack armureSoi(int a) {
             ItemStack o = armureObjets.get(a);
-            boolean bras = main(a) != 0 && main(a) != 3 || a < armureOs.size() && MarqueSoi.bras(modele, armureOs.get(a));
+            boolean bras = main(a) != 0 && main(a) != 3 && main(a) < 5 || a < armureOs.size() && MarqueSoi.bras(modele, armureOs.get(a));
             return bras ? o : MarqueSoi.marquer(o);
         }
 
@@ -3171,6 +3182,23 @@ public final class Modeles {
                     rot = new Quaternionf(p.rotation()).rotateY((float) (-Math.PI / 2));
                     tr.add(new Quaternionf(p.rotation()).transform(bout(a).add(-3f, 4f, 0).div(16f).mul(e)));
                     tr.add(new Quaternionf(rot).transform(new Vector3f(0.5f, 0.5f, 0.5f).mul(e)));
+                } else if (main(a) == 8) {
+                    // orbe : tourne autour du haut du corps (un tour en 4 s), à hauteur d'épaule, en montant et descendant
+                    // doucement ; elle tourne aussi sur elle-même
+                    double ang = (System.currentTimeMillis() % 4000L) / 4000.0 * Math.PI * 2;
+                    float ox = (float) (Math.cos(ang) * 10.5), oz = (float) (Math.sin(ang) * 10.5);
+                    float oy = 21f + (float) Math.sin(ang * 2) * 1.2f;
+                    double[] pv = modele.parties().get(k).pivot();
+                    Vector3f piv = pv == null ? new Vector3f() : new Vector3f((float) pv[0], (float) pv[1], (float) pv[2]);
+                    tr.add(new Quaternionf(p.rotation()).transform(new Vector3f(ox, oy, oz).sub(piv).div(16f).mul(ech)));
+                    rot = new Quaternionf(p.rotation()).rotateY((float) (ang * 3)).mul(TENUE);
+                } else if (main(a) >= 5) {
+                    // arme rangée : un poing invisible la tient dans le dos ou à la hanche (Pantins.rangement)
+                    float[] r = Pantins.rangement(main(a), armureObjets.get(a));
+                    double[] pv = modele.parties().get(k).pivot();
+                    Vector3f piv = pv == null ? new Vector3f() : new Vector3f((float) pv[0], (float) pv[1], (float) pv[2]);
+                    tr.add(new Quaternionf(p.rotation()).transform(new Vector3f(r[0], r[1], r[2]).sub(piv).div(16f).mul(ech)));
+                    rot = new Quaternionf(p.rotation()).mul(new Quaternionf(r[3], r[4], r[5], r[6])).mul(TENUE);
                 } else if (main(a) == 1 || main(a) == 2) {
                     // objet tenu : au point de prise du jeu (2 pixels devant le bout de l'avant-bras), orienté comme en main. Le
                     // pivot du poing peut être ailleurs que le bout de l'avant-bras (sur la poignée : le poignet tourne alors autour
@@ -3188,7 +3216,7 @@ public final class Modeles {
                     boolean sansArme = (main(a) == 1 || main(a) == 2) && permanent && !animationDemandee() && mainDuJeu();
                     // toute sa copie est marquée : le shader du pack l'efface à la première personne, on la voit en F5
                     if (mod) lierMod(armuresSoi[a], k, p, new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite, porteA, true,
-                        main(a) != 0 && main(a) != 3 || MarqueSoi.bras(modele, k), siege, recul);
+                        main(a) != 0 && main(a) != 3 && main(a) < 5 || MarqueSoi.bras(modele, k), siege, recul);
                     envoyer(armuresSoi[a], cachee(new Transformation(new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite)),
                         armuresEnvoyeesSoi, a, premiere || veille ? 0 : intervalle);
                 }
@@ -3474,7 +3502,11 @@ public final class Modeles {
         // celui de la 1.22.1 (tête qui sautait : rebond de la racine, coudes qui bougeaient à chaque pas)
         "266015c57ae02ee74709ecf0c8832dff606a4f4b5a7d980136cc5966ed25dbf3",
         // celui des 1.22.3 et 1.22.4 (sans les prises à deux mains)
-        "1f1555eead7ab89ed3cb5c3dd13d728ee7456d2ff5a0517b70eb8073835b91dc");
+        "1f1555eead7ab89ed3cb5c3dd13d728ee7456d2ff5a0517b70eb8073835b91dc",
+        // celui des 1.22.5 à 1.22.7 (avant les mouvements par arme de la 1.23.0)
+        "f14897f3bba3ed3d408d04d27b927277fd34487431a8b9ea17f8752400a58131",
+        // celui de la 1.23.0 (premiers mouvements par arme)
+        "856b3445b57dabe8085d301d511f31acbeaa4a63367580b749ca523385a026f8");
 
     static String empreinte(byte[] octets) {
         try {

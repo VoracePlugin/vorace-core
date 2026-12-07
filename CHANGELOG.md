@@ -1,5 +1,20 @@
 # Journal des changements
 
+## 1.23.1 (7 déc., soir)
+
+- **Correction** : le serveur gardait l'ancien `pantin_mouvements.bbmodel` (l'empreinte de celui des 1.22.5 à 1.22.7 manquait à
+  la liste des fichiers livrés à remplacer) : aucune animation par arme de la 1.23.0 n'était chargée.
+- **En garde** (Antoine : « on tient jamais une épée comme ça ; quand elle est dégainée, faut qu'on soit en mode attaque ») :
+  toutes les familles tiennent leur arme prête à frapper, au repos comme en marchant ; lance et armes d'hast à deux mains, de
+  côté ; hache et masse levées devant, tenues au bas du manche ; grande hache et maillet en travers du corps ; bâton et
+  sceptre pierre vers l'adversaire ; livre serré contre la poitrine ; poings en garde même en courant.
+- **L'arme ne traverse plus le corps** : longueurs réelles (tailles de la forge × 1,25) ; l'axe voulu est écarté du tronc, de
+  la tête, des jambes et du bras qui la tient (`degage` dans mouvements_armes.py), la main gauche reste sur la poignée.
+- **Armes rangées** (`pantin.armes-rangees`, défaut true) : les armes de la barre d'objets qui ne sont pas en main sont
+  portées sur le corps animé, la première grande dans le dos en travers, deux petites aux hanches, sans fourreau.
+- **Orbe flottante** (`pantin.orbe-flottante`, défaut true) : une orbe en main tourne autour du joueur au lieu d'être dans sa
+  main.
+
 ## 1.23.0 / mod client 0.9.0 (7 déc.)
 
 - **Animations par arme** (demande d'Antoine : « si t'as un arc, une épée à deux mains, une lance, ça doit changer ») : le

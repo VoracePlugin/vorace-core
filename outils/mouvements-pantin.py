@@ -1014,6 +1014,7 @@ runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mouveme
 projet = copy.deepcopy(SOURCE)
 projet["name"] = "pantin_mouvements"
 projet["animations"] = A
-with open(os.path.join(DOSSIER, "pantin_mouvements.bbmodel"), "w", encoding="utf-8") as f:
+# essai rapide (ARMES_SEULES=lance,hast ARMES_ESSAI=/tmp/essai.bbmodel) : seulement ces familles, écrit ailleurs
+with open(os.environ.get("ARMES_ESSAI") or os.path.join(DOSSIER, "pantin_mouvements.bbmodel"), "w", encoding="utf-8") as f:
     json.dump(projet, f, ensure_ascii=False, separators=(",", ":"))
 print(len(A), "animations :", ", ".join(a["name"] for a in A))

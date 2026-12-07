@@ -425,7 +425,96 @@ public final class Pantins implements Listener {
         }
         if (paire) porte.removeIf(c -> c.getKey().startsWith("peau_bras_") && c.getKey().endsWith("_bas"));
         porte.addAll(tenus);
+        porte.addAll(rangees(p));
         return porte;
+    }
+
+    // ------------------------------------------------------------------ armes rangées (1.23.1)
+
+    /** Inclinaison de l'arme dans le poing par famille (tenue2.py : « e ») : son axe y est (0, sin e, -cos e). */
+    static final Map<String, Integer> INCLINAISON = Map.ofEntries(Map.entry("lance", 62), Map.entry("baton", 62),
+        Map.entry("hache", 40), Map.entry("masse", 40), Map.entry("focus", 25), Map.entry("fronde", 25), Map.entry("arc", 72));
+    /** Longueur de l'arme et ce qui dépasse derrière le poing (pixels, outils/mouvements_armes.py LONG). */
+    static final Map<String, int[]> LONGUEUR = Map.ofEntries(Map.entry("epee", new int[]{29, 4}), Map.entry("rapiere", new int[]{32, 4}),
+        Map.entry("espadon", new int[]{42, 9}), Map.entry("katana", new int[]{33, 8}), Map.entry("lance", new int[]{50, 17}),
+        Map.entry("hast", new int[]{55, 17}), Map.entry("hache", new int[]{26, 2}), Map.entry("grandehache", new int[]{41, 14}),
+        Map.entry("masse", new int[]{22, 2}), Map.entry("maillet", new int[]{35, 12}), Map.entry("fleau", new int[]{14, 3}),
+        Map.entry("dague", new int[]{17, 3}), Map.entry("baton", new int[]{52, 20}), Map.entry("focus", new int[]{24, 4}),
+        Map.entry("fronde", new int[]{25, 4}), Map.entry("arc", new int[]{30, 15}), Map.entry("arbalete", new int[]{16, 8}));
+    /** Grandes armes, rangées dans le dos ; les autres familles de LONGUEUR vont à la hanche. */
+    static final java.util.Set<String> DANS_LE_DOS = java.util.Set.of("espadon", "lance", "hast", "grandehache", "maillet", "baton",
+        "arc", "arbalete");
+
+    /**
+     * Armes de la barre d'objets qui ne sont pas en main : la première grande dans le dos, les deux premières petites aux
+     * hanches (gauche d'abord : on dégaine de la main droite). Toujours 3 entrées (de l'air sinon) pour un pantin
+     * permanent : changer d'arme ne change que les objets affichés.
+     */
+    java.util.List<Map.Entry<String, ItemStack>> rangees(Player p) {
+        java.util.List<Map.Entry<String, ItemStack>> l = new java.util.ArrayList<>();
+        if (!permanent(p) || !plugin.getConfig().getBoolean("pantin.armes-rangees", true)) return l;
+        ItemStack dos = null, g = null, d = null;
+        int tenu = p.getInventory().getHeldItemSlot();
+        for (int k = 0; k < 9; k++) {
+            if (k == tenu) continue;
+            ItemStack o = p.getInventory().getItem(k);
+            String f = prise(o);
+            if (f == null || !LONGUEUR.containsKey(f)) continue;
+            if (DANS_LE_DOS.contains(f)) { if (dos == null) dos = o.clone(); }
+            else if (g == null) g = o.clone();
+            else if (d == null) d = o.clone();
+        }
+        l.add(Map.entry(Modeles.RANGE_DOS + "peau_corps_haut", dos == null ? new ItemStack(Material.AIR) : dos));
+        l.add(Map.entry(Modeles.RANGE_G + "peau_corps_bas", g == null ? new ItemStack(Material.AIR) : g));
+        l.add(Map.entry(Modeles.RANGE_D + "peau_corps_bas", d == null ? new ItemStack(Material.AIR) : d));
+        return l;
+    }
+
+    /**
+     * Où et comment poser une arme rangée (type 5 dos, 6 hanche gauche, 7 hanche droite) : point de prise du poing invisible
+     * (pixels du modèle, repère de Blockbench : x à droite du personnage, y en haut, il regarde vers -z) et rotation de ce
+     * poing par rapport à l'os {x, y, z, qx, qy, qz, qw}. L'arme suit l'axe (0, sin e, -cos e) du poing ; son plat (x du poing)
+     * est posé contre le dos ou la cuisse.
+     */
+    public static float[] rangement(int type, ItemStack o) {
+        String f = prise(o);
+        int e = f == null ? -5 : INCLINAISON.getOrDefault(f, -5);
+        int[] lg = f == null ? new int[]{20, 3} : LONGUEUR.getOrDefault(f, new int[]{20, 3});
+        org.joml.Vector3f axe = new org.joml.Vector3f(0, (float) Math.sin(Math.toRadians(e)), (float) -Math.cos(Math.toRadians(e)));
+        org.joml.Vector3f vers, plat, centre;
+        if (type == 5) {
+            // dans le dos, en travers : la poignée au-dessus de l'épaule droite, la pointe vers la hanche gauche
+            vers = new org.joml.Vector3f(-0.45f, -0.89f, 0f).normalize();
+            plat = new org.joml.Vector3f(0, 0, 1);
+            centre = new org.joml.Vector3f(0f, 18.5f, 3.4f);
+        } else {
+            // à la hanche : la poignée devant, au niveau de la ceinture, la lame qui descend vers l'arrière le long de la cuisse
+            float c = type == 6 ? -1f : 1f;
+            vers = new org.joml.Vector3f(0.12f * c, -0.5f, 0.86f).normalize();
+            plat = new org.joml.Vector3f(c, 0, 0);
+            centre = null;
+            org.joml.Vector3f prise = new org.joml.Vector3f(5.2f * c, 12.6f, -2.2f);
+            return poing(prise, axe, vers, plat);
+        }
+        // le milieu de l'arme au centre du dos
+        float decale = (lg[1] - (lg[0] - lg[1])) / 2f;
+        org.joml.Vector3f prise = new org.joml.Vector3f(vers).mul(decale).add(centre);
+        return poing(prise, axe, vers, plat);
+    }
+
+    /** Rotation qui amène l'axe de l'arme du poing sur {@code vers} et le x du poing sur {@code plat}. */
+    private static float[] poing(org.joml.Vector3f prise, org.joml.Vector3f axe, org.joml.Vector3f vers, org.joml.Vector3f plat) {
+        org.joml.Vector3f a1 = new org.joml.Vector3f(axe).normalize(), b1 = new org.joml.Vector3f(1, 0, 0);
+        org.joml.Vector3f a3 = new org.joml.Vector3f(a1).cross(b1).normalize();
+        b1 = new org.joml.Vector3f(a3).cross(a1).normalize();
+        org.joml.Vector3f c1 = new org.joml.Vector3f(vers).normalize();
+        org.joml.Vector3f c2 = new org.joml.Vector3f(plat).sub(new org.joml.Vector3f(c1).mul(plat.dot(c1))).normalize();
+        org.joml.Vector3f c3 = new org.joml.Vector3f(c1).cross(c2).normalize();
+        // source (a1, b1, a3) : x du poing = b1 ; cible (c1, c2, c3)
+        org.joml.Matrix3f src = new org.joml.Matrix3f(a1, b1, a3), dst = new org.joml.Matrix3f(c1, c2, c3);
+        org.joml.Matrix3f r = dst.mul(src.transpose(new org.joml.Matrix3f()));
+        org.joml.Quaternionf q = new org.joml.Quaternionf().setFromNormalized(r);
+        return new float[]{prise.x, prise.y, prise.z, q.x, q.y, q.z, q.w};
     }
 
     // ------------------------------------------------------------------ pantin permanent
@@ -1163,8 +1252,11 @@ public final class Pantins implements Listener {
             if (p.getActiveItemHand() == EquipmentSlot.OFF_HAND) { if (g) gauche = ObjetsCaches.tendu(gauche); }
             else if (d) droite = ObjetsCaches.tendu(droite);
         }
-        if (d) l.add(Map.entry(MAIN_DROITE, droite.clone()));
+        // orbe : elle flotte et tourne autour du joueur au lieu d'être dans sa main (pantin permanent)
+        boolean orbite = toujours && d && "orbe".equals(prise(droite)) && plugin.getConfig().getBoolean("pantin.orbe-flottante", true);
+        if (d && !orbite) l.add(Map.entry(MAIN_DROITE, droite.clone()));
         else if (toujours) l.add(Map.entry(MAIN_DROITE, new ItemStack(Material.AIR)));
+        if (toujours) l.add(Map.entry(Modeles.ORBITE + "peau_corps_bas", orbite ? droite.clone() : new ItemStack(Material.AIR)));
         if (g) l.add(Map.entry(MAIN_GAUCHE, gauche.clone()));
         else if (d && droite.hasItemMeta() && droite.getItemMeta().getPersistentDataContainer().has(PAIRE)) l.add(Map.entry(MAIN_GAUCHE, droite.clone()));
         else if (toujours) l.add(Map.entry(MAIN_GAUCHE, new ItemStack(Material.AIR)));
