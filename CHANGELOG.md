@@ -1,5 +1,18 @@
 # Journal des changements
 
+## 1.22.5 / mod client 0.8.6 (7 déc.)
+
+- **Cape dans le bon sens** (mod) : retour d'Antoine, « on a l'impression qu'il y a une ombre dessus ». Les faces de la cape
+  étaient tournées à l'envers : le jeu cachait la face de dehors, et de dos on voyait la face de dedans à travers (plus
+  sombre, normale tournée vers le corps). Vérifié en jeu avec une cape de contrôle (dehors blanc, dedans rouge : avant on la
+  voyait rouge de dos, maintenant blanche). L'image de la cape n'est plus retournée de gauche à droite. Le joueur de l'essai
+  automatique porte cette cape de contrôle.
+- **Armes à deux mains** : un objet Vorace avec `deux-mains: <pixels>` (écart des poings sur la poignée) porte la clé
+  `vorace:deux_mains` ; tenu en main droite sans rien à gauche, le corps animé le tient à deux mains (gestes
+  `tenir_deux_mains_2` à `_4` de `pantin_mouvements.bbmodel` : main gauche sous la droite sur la même poignée, lame en garde
+  vers l'avant et le haut, au repos, à la marche et à la course, sans le balancement des bras). Les bras du jeu ne font que
+  10 pixels : au-delà de 4 pixels d'écart, la main gauche reste à 4 (toujours sur la poignée), comme Better Combat.
+
 ## 1.22.4 / mod client 0.8.5 (7 déc.)
 
 - **Sorts en pixels** (fil des sorts, branche `sorts-pixels`, 22b9cf4) : 11 styles de sorts dessinés en pixels par le mod

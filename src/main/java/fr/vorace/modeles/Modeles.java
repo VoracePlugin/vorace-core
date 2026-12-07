@@ -3419,7 +3419,9 @@ public final class Modeles {
         // celui d'avant la 1.22.1 (repos, marche et course refaits « Minecraft de base, en plus vivant »)
         "51148cf8a8fcc36076aaee0262924aeeedf1595f54bbff24152de648b4a015ce",
         // celui de la 1.22.1 (tête qui sautait : rebond de la racine, coudes qui bougeaient à chaque pas)
-        "266015c57ae02ee74709ecf0c8832dff606a4f4b5a7d980136cc5966ed25dbf3");
+        "266015c57ae02ee74709ecf0c8832dff606a4f4b5a7d980136cc5966ed25dbf3",
+        // celui des 1.22.3 et 1.22.4 (sans les prises à deux mains)
+        "1f1555eead7ab89ed3cb5c3dd13d728ee7456d2ff5a0517b70eb8073835b91dc");
 
     static String empreinte(byte[] octets) {
         try {
