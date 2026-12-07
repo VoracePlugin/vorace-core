@@ -1,5 +1,9 @@
 # Journal des changements
 
+## Mod client 0.8.1 (7 déc.)
+
+- Sorts redessinés (branche sorts-beaux) : Javelot de foudre et Faisceau en cubes de lumière, étincelles carrées, voile, impacts plus longs (`Sorts.APRES_NS` 0,8 s).
+
 ## 1.22.0
 
 - **Le corps animé en permanence** (`mod.corps-permanent`, vrai par défaut ; avec `mod.dessin-pantins: corps`) : chez les
