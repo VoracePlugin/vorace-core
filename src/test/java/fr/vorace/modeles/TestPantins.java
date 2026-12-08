@@ -194,13 +194,13 @@ public final class TestPantins {
             if ("poing_droit".equals(mv.parties().get(k).nom())) poingD = k;
             if ("poing_gauche".equals(mv.parties().get(k).nom())) poingG = k;
         }
-        // arc bandé (1.25.0, archer de profil, outils/armes_mods.py) : la main de l'arc en (-4,78 ; 22,97 ; -13,19) pixels,
-        // celle de la corde à l'encoche de la flèche, derrière l'oreille gauche, en (-3,64 ; 24,72 ; 5,92) ; un modèle au
+        // arc bandé (1.26.1, visée d'Epic Fight en miroir, outils/armes_mods.py) : la main de l'arc en (-1,39 ; 22,03 ; -15,08)
+        // pixels, celle de la corde à l'encoche de la flèche, près de la joue gauche, en (-0,25 ; 23,78 ; 4,03) ; un modèle au
         // yaw 0 regarde vers +z : x et z changent de signe
         List<Animateur.Couche> bande = List.of(new Animateur.Couche(mv.animations().get("viser_arc"), 1.0, 1f, true));
         Animateur.Pose[] arc = Animateur.posesCompletes(mv, bande, 0f, 1f, 0f, 0f);
-        verifier(arc[poingD].translation().distance(4.78f / 16, 22.97f / 16, 13.19f / 16) < 0.01f
-                && arc[poingG].translation().distance(3.64f / 16, 24.72f / 16, -5.92f / 16) < 0.01f,
+        verifier(arc[poingD].translation().distance(1.39f / 16, 22.03f / 16, 15.08f / 16) < 0.01f
+                && arc[poingG].translation().distance(0.25f / 16, 23.78f / 16, -4.03f / 16) < 0.01f,
             "arc bandé : les mains là où le script les pose (même calcul que Blockbench)");
         // l'arc bandé qui respire (viser_arc_tenu) commence sur la dernière pose de la traction : pas de saut entre les deux,
         // et sa boucle se referme
