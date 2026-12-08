@@ -3581,7 +3581,9 @@ public final class Modeles {
         // 1.26.1
         "3b1b8bbc04c17a77d97f03b229ea178a0b92e0e43d42bb4acf7476522bc24224",
         // 1.26.2
-        "727a071f15ca93339c7a543447dd1a4713edc0165ae5625f70e6be53a898cfab");
+        "727a071f15ca93339c7a543447dd1a4713edc0165ae5625f70e6be53a898cfab",
+        // 1.26.3
+        "a7916c7d8d594897da4678888b2d8885c805b93a97e9e450116151bf43a641f0");
 
     static String empreinte(byte[] octets) {
         try {

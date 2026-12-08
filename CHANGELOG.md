@@ -1,5 +1,15 @@
 # Journal des changements
 
+## 1.27.0 (8 déc.) — mod 0.9.2 (inchangé) — essai « mouvements façon Sword Art Offline »
+
+Demande d'Antoine (8 déc. 21 h 43) après l'analyse des vidéos de Sword Art Offline : essayer leurs mouvements de base en
+gardant la tenue de nos armes.
+- **Course** : buste penché de 20° (9° avant), genoux très pliés (le pied arrière remonte derrière), épaules qui tournent à
+  l'inverse des hanches (12°), petit roulis, tête qui s'incline un peu avec le buste, rebond doux de 0,9 px.
+- **Marche** : genou plus plié quand la jambe revient, buste un peu penché qui tourne et roule davantage, rebond léger.
+- **Bras qui tient l'arme** : en marche et en course, il ne balance presque plus (un cinquième du balancement au lieu de la
+  moitié) ; l'arme reste tenue basse. La prise et la tenue des armes ne changent pas ; les poses à deux mains non plus.
+
 ## 1.26.3 (8 déc.) — mod 0.9.2 (inchangé)
 
 8e retour d'Antoine du 8 déc. (20 h 05) sur la 1.26.2 :

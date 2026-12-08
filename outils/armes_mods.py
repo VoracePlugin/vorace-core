@@ -138,7 +138,16 @@ def tenue_du_jeu(mv_, t, cote, f=None):
     b = _val(mv_, "bras_%s_haut" % cote, "rotation", t)
     c = _val(mv_, "bras_%s_bas" % cote, "rotation", t)
     leve, coude = ARMES.get(f, {}).get("bras", (-18.0, None))
+    # (8 déc., essai façon Sword Art Offline) : en marche et en course, le bras qui tient l'arme ne balance presque plus
+    # (le jeu garde la moitié du balancement ; ici un cinquième) : l'arme reste tenue basse, la prise ne change pas
+    k = BALANCE_ARME.get(mv_, 0.5)
+    if k != 0.5:
+        r = _val("repos", "bras_%s_haut" % cote, "rotation", 0.0)
+        return (k * b[0] + (0.5 - k) * r[0] + leve, b[1], b[2]), (0.4 * c[0] if coude is None else coude, c[1], c[2])
     return (0.5 * b[0] + leve, b[1], b[2]), (0.4 * c[0] if coude is None else coude, c[1], c[2])
+
+
+BALANCE_ARME = {"marche": 0.2, "course": 0.15}
 
 
 # ------------------------------------------------------------------ arc et arbalète : poses du jeu (BOW_AND_ARROW,

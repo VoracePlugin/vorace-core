@@ -292,7 +292,7 @@ A.append(animation("repos", T, "loop", {
 }))
 
 
-def pas(nom, T, amp, genou0, genou1, bras_amp, coude0, coude1, penche, tete, vrille, rebond=0.4, biais=0.0, ecart=3.0, roulis=0.0, bras_biais=0.0, retard=0.5):
+def pas(nom, T, amp, genou0, genou1, bras_amp, coude0, coude1, penche, tete, vrille, rebond=0.4, biais=0.0, ecart=3.0, roulis=0.0, bras_biais=0.0, retard=0.5, tete_roulis=0.0):
     """
     Cycle de marche ou de course vers l'avant. Jambes en opposition (hanche = biais ∓ amp · cos φ, comme le cos du jeu), le
     genou se plie quand la jambe revient vers l'avant ; bras opposés aux jambes, coude plus plié quand le bras est devant ;
@@ -325,7 +325,9 @@ def pas(nom, T, amp, genou0, genou1, bras_amp, coude0, coude1, penche, tete, vri
         # des jambes (épaule droite en avant quand la jambe gauche avance) et rouler un peu sur la jambe d'appui, comme
         # dans une vraie marche ; la tête compense pour garder le regard droit
         "corps_haut": {"rotation": ech(T, lambda t: (0, vrille * math.cos(PHI(t, T)), roulis * math.sin(PHI(t, T))))},
-        "tete": {"rotation": ech(T, lambda t: (tete, -vrille * math.cos(PHI(t, T)), -roulis * math.sin(PHI(t, T))))},
+        # (8 déc., essai « façon Sword Art Offline ») : la tête ne compense plus tout le roulis du buste, elle s'incline un
+        # peu avec lui à chaque pas (tete_roulis = part gardée) ; le regard reste droit en lacet
+        "tete": {"rotation": ech(T, lambda t: (tete, -vrille * math.cos(PHI(t, T)), -(1 - tete_roulis) * roulis * math.sin(PHI(t, T))))},
         # (7 déc., retour d'Antoine : « j'ai l'impression que ma tête saute ») : le corps ne rebondit presque plus. Avant, la
         # racine descendait de 1,5 pixel à chaque foulée pour que le pied d'appui touche le sol, en dents de scie (deux
         # rebonds par cycle, 4 à 5 par seconde) : toute la tête sautait. Le jeu ne fait aucun rebond (les pieds passent un
@@ -340,7 +342,10 @@ def pas(nom, T, amp, genou0, genou1, bras_amp, coude0, coude1, penche, tete, vri
 # qui balancent librement comme ceux du jeu), avec le buste qui tourne un peu à l'inverse des jambes
 # (7 déc., 2e retour : tête qui saute, coudes et corps bizarres) : coude presque droit et qui bouge à peine (un bras de jeu
 # un peu détendu), épaules qui tournent moins sous la tête, presque plus de rebond
-pas("marche", 0.5, 40, 5, 34, 34, 5, 5, 2, -2, 3, rebond=0.35, roulis=0.6, ecart=2.5, retard=0.2)
+# (8 déc., essai façon Sword Art Offline, demandé par Antoine) : genou plus plié quand la jambe revient (34 → 48°), buste un
+# peu penché (2 → 4°) qui tourne et roule davantage avec les pas (vrille 3 → 8°, roulis 0,6 → 2°), tête qui s'incline un peu
+# avec lui, rebond léger (0,35 → 0,6 px)
+pas("marche", 0.5, 40, 5, 48, 34, 5, 5, 4, -3, 8, rebond=0.6, roulis=2.0, ecart=2.5, retard=0.2, tete_roulis=0.5)
 # course : 5,6 blocs par seconde, ±80° dans le jeu ; buste penché, un temps en l'air entre deux appuis. La course de quelqu'un
 # qui sait se battre : le buste en avant (17°), les bras bas et tirés vers l'arrière, un peu écartés, qui balancent peu
 # (de 23° devant à 37° derrière) ; les mains ne montent jamais devant lui. À la première personne, elles restent à 60° sous
@@ -349,7 +354,11 @@ pas("marche", 0.5, 40, 5, 34, 34, 5, 5, 2, -2, 3, rebond=0.35, roulis=0.6, ecart
 # buste moins penché, épaules qui tournent ; à la première personne, la main du jeu reste (les bras du corps n'y sont plus)
 # (7 déc., 2e retour) : coudes pliés mais stables (le coude ne s'ouvre et ne se ferme plus à chaque foulée), buste qui tourne
 # moins, rebond doux d'un demi-pixel
-pas("course", 0.42, 52, 10, 72, 46, 12, 8, 9, -7, 5, rebond=0.5, biais=-6, ecart=4.0, roulis=1.0, bras_biais=4.0, retard=0.2)
+# (8 déc., essai façon Sword Art Offline) : mesuré sur leurs joueurs, un pas toutes les 0,27 s environ (cycle 0,55 s ; ici
+# Vorace règle la cadence sur la vitesse), buste penché de 20 à 25° (9 → 20°, la tête se relève d'autant), genoux très pliés,
+# le pied arrière remonte derrière (72 → 92°), épaules qui tournent à l'inverse des hanches (5 → 12°, le maximum sans couper la taille), roulis 1 → 3°, tête qui
+# suit un peu le roulis, rebond doux de 0,9 px
+pas("course", 0.42, 52, 10, 92, 46, 12, 8, 20, -16, 12, rebond=0.9, biais=-6, ecart=4.0, roulis=3.0, bras_biais=4.0, retard=0.2, tete_roulis=0.5)
 
 # recul : la jambe part vers l'arrière, genou plié quand elle recule
 T = 0.5
