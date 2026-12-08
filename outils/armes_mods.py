@@ -48,12 +48,12 @@ ARMES = {
                   mains="d"),
     "poings": dict(recharge=0.5, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_uppercut_right")],
                    mains="dg"),
-    "baton": dict(recharge=0.75, affichage=(-118.0, 0.0, -180.0), leve=8.0, coups=[J("two_handed_slash_horizontal_right"), J("two_handed_slash_horizontal_left"),
+    "baton": dict(recharge=0.75, affichage=(-150.0, 0.0, -180.0), coups=[J("two_handed_slash_horizontal_right"), J("two_handed_slash_horizontal_left"),
                                         J("two_handed_slam")]),
     "focus": dict(recharge=0.625, affichage=(-155.0, 0.0, -180.0), coups=[J("one_handed_stab"), J("one_handed_slash_horizontal_right"), J("one_handed_stab")]),
     "orbe": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_uppercut_right")],
                  mains=""),
-    "livre": dict(recharge=0.625, coups=[J("one_handed_punch", True), J("one_handed_punch"), J("one_handed_uppercut_right")]),
+    "livre": dict(recharge=0.625, bras=(-48.0, -38.0), coups=[J("one_handed_punch", True), J("one_handed_punch"), J("one_handed_uppercut_right")]),
     "arc": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
     "arbalete": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
     "fronde": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
@@ -370,8 +370,9 @@ def variante_mods(mv_, nom, f, ecu=False, mains=None):
     mains = mains_de(f, ecu) if mains is None else mains
     if pose:
         fixe, _ = _pose_bc_fixe(pose, f)
-        for o, k in fixe.items():
-            pistes[o] = {"rotation": k["rotation"], "position": k["position"]}
+        kk = garde_sol({o: (k["rotation"], k["position"]) for o, k in fixe.items()}, f)
+        for o, k in kk.items():
+            pistes[o] = {"rotation": k[0], "position": k[1]}
     else:
         for cote, lettre in (("droit", "d"), ("gauche", "g")):
             if lettre not in mains:
@@ -386,6 +387,10 @@ def variante_mods(mv_, nom, f, ecu=False, mains=None):
         pr = poing_repos(f) if "d" in mains else None
         if pr is not None:
             pistes["poing_droit"] = {"rotation": pr["rotation"], "position": pr["position"]}
+        pm = pose_magie(f) if "d" in mains else None
+        if pm:
+            for o, (r, p) in pm.items():
+                pistes[o] = {"rotation": r, "position": p}
     return _remplacer(_animation_mods(mv_ + "_" + nom, T, boucle, pistes))
 
 
@@ -476,6 +481,219 @@ def mort_mods(f):
     _remplacer(_animation(nom, T, b, pistes))
 
 
+
+# ------------------------------------------------------------------ (8 déc., 5e retour : « fais pas que Better Combat… dans une
+# version un peu plus humaine ») coups d'Epic Fight 1.20.1 (GPL-3.0, outils/epic_fight/LICENCE.md) : tout le corps travaille
+# (pas, genoux pliés, hanches qui tournent), la lame part du bon côté. Lus tels quels (epic_fight.py) et joués à leur vitesse.
+import epic_fight as EF
+
+# animation → (convertTime, antic, contact, recovery) d'Animations.java (BasicAttackAnimation)
+EF_TEMPS = {
+    "sword_auto1": (0.1, 0.0, 0.1, 0.4), "sword_auto2": (0.1, 0.05, 0.15, 0.4), "sword_auto4": (0.13, 0.05, 0.15, 0.4),
+    "greatsword_auto1": (0.25, 0.15, 0.25, 0.65), "greatsword_auto2": (0.1, 0.5, 0.65, 1.5),
+    "spear_onehand_auto": (0.1, 0.35, 0.45, 0.75), "spear_twohand_auto1": (0.1, 0.2, 0.3, 0.45),
+    "spear_twohand_auto2": (0.1, 0.2, 0.3, 0.7), "axe_auto1": (0.15, 0.05, 0.15, 0.7), "axe_auto2": (0.15, 0.05, 0.15, 0.85),
+    "longsword_auto1": (0.1, 0.25, 0.35, 0.5), "longsword_auto2": (0.15, 0.2, 0.3, 0.45),
+    "longsword_auto3": (0.05, 0.2, 0.3, 1.0), "tachi_auto1": (0.1, 0.35, 0.4, 0.55), "tachi_auto2": (0.15, 0.2, 0.3, 0.5),
+    "tachi_auto3": (0.15, 0.2, 0.3, 0.85), "uchigatana_auto1": (0.05, 0.15, 0.25, 0.3),
+    "uchigatana_auto2": (0.05, 0.2, 0.3, 0.3), "uchigatana_auto3": (0.1, 0.15, 0.25, 0.5),
+    "dagger_auto1": (0.05, 0.05, 0.15, 0.25), "dagger_auto2": (0.05, 0.0, 0.1, 0.25), "dagger_auto3": (0.05, 0.2, 0.25, 0.4),
+    "fist_auto1": (0.08, 0.05, 0.15, 0.15), "fist_auto2": (0.08, 0.05, 0.15, 0.15), "fist_auto3": (0.08, 0.05, 0.15, 0.5),
+    "trident_auto1": (0.3, 0.05, 0.16, 0.45), "trident_auto2": (0.05, 0.25, 0.36, 0.55),
+}
+# combos par famille (coup 1 = coupe droite devant soi quand l'arme en a une ; jamais de coup de bas en haut) ; la magie ne
+# frappe pas au corps à corps (Antoine : « tout ce qui est de magie, faut pas que tu puisses les taper au corps à corps »)
+EF_COMBOS = {
+    "epee": ["sword_auto4", "sword_auto1", "sword_auto2"],
+    "rapiere": ["dagger_auto1", "sword_auto2", "spear_onehand_auto"],
+    "espadon": ["greatsword_auto1", "greatsword_auto2"],
+    "katana": ["uchigatana_auto1", "uchigatana_auto2", "uchigatana_auto3"],
+    "lance": ["spear_twohand_auto1", "spear_twohand_auto2"],
+    "hast": ["longsword_auto1", "longsword_auto2", "spear_twohand_auto1"],
+    "hache": ["axe_auto1", "axe_auto2"],
+    "grandehache": ["greatsword_auto1", "greatsword_auto2"],
+    "masse": ["axe_auto1", "axe_auto2", "sword_auto4"],
+    "maillet": ["greatsword_auto1", "greatsword_auto2"],
+    "fleau": ["axe_auto1", "axe_auto2", "sword_auto4"],
+    "dague": ["dagger_auto1", "dagger_auto2", "dagger_auto3"],
+    "katar": ["fist_auto1", "fist_auto2", "fist_auto3"],
+    "poings": ["fist_auto1", "fist_auto2", "fist_auto3"],
+    "arc": ["fist_auto1", "fist_auto2"],
+    "arbalete": ["fist_auto1", "fist_auto2"],
+    "fronde": ["fist_auto1", "fist_auto2"],
+    "baton": [], "focus": [], "orbe": [], "livre": [],
+}
+EF_ECU = {"lance": ["spear_onehand_auto"]}
+MAGIE = ("baton", "focus", "orbe", "livre")
+RETOUR = 0.3           # après le geste, retour en fondu à la pose de repos de la famille
+
+
+def cles_repos(f, ecu=False):
+    """Clés de la pose de repos de la famille (comme variante_mods au temps 0) : os → (rotation, position)."""
+    T, b, p = BASE["repos"]
+    k = {}
+    for o in ("racine", "corps_bas", "corps_haut", "tete", "bras_droit_haut", "bras_droit_bas", "bras_gauche_haut",
+              "bras_gauche_bas", "jambe_droite_haut", "jambe_droite_bas", "jambe_gauche_haut", "jambe_gauche_bas",
+              "poing_droit", "poing_gauche"):
+        k[o] = (_val("repos", o, "rotation", 0.0), _val("repos", o, "position", 0.0))
+    if not ecu:
+        for o, v in repos_famille(f).items():
+            k[o] = v
+    else:
+        for cote in ("droit", "gauche"):
+            h, b_ = tenue_du_jeu("repos", 0.0, cote, f if cote == "droit" else None)
+            k["bras_%s_haut" % cote] = (h, (0.0, 0.0, 0.0))
+            k["bras_%s_bas" % cote] = (b_, (0.0, 0.0, 0.0))
+        pr = poing_repos(f)
+        if pr is not None:
+            k["poing_droit"] = (tuple(pr["rotation"]), tuple(pr["position"]))
+    return k
+
+
+def _melange_cle(a, b, u):
+    """Mélange de deux clés (rotation, position) : rotation par le plus court chemin (slerp), position linéaire."""
+    R = _slerp(BC.mat(a[0]), BC.mat(b[0]), u)
+    return (BC.euler(R), tuple(x + (y - x) * u for x, y in zip(a[1], b[1])))
+
+
+def _effets(evts):
+    return {"name": "Effects", "type": "effect", "keyframes": [
+        {"channel": "timeline", "data_points": [{"script": v}], "uuid": uid(), "time": round(t, 4), "color": -1,
+         "interpolation": "linear"} for t, v in evts]}
+
+
+
+# ------------------------------------------------------------------ rien ne touche le sol (règle d'Antoine) : les deux bouts de
+# l'arme (mesurés sur les modèles de la forge v3d, repère du poing : poignée en (0, 0, -2)) restent au-dessus du sol ; sinon le
+# poignet relève l'arme autour de la poignée, juste ce qu'il faut
+BOUTS = {
+    'epee': ((0.4, 4.4, -21.3), (-0.2, -0.1, -21.0), (-0.4, 4.4, -21.3), (0.7, 1.8, 4.7), (0.7, -5.1, 1.8), (0.7, 3.0, 4.6), (-0.7, 1.8, 4.7)),
+    'rapiere': ((0.5, 2.0, 4.5), (0.5, 2.8, 4.5), (-0.5, 2.0, 4.5), (0.2, 0.0, -25.1), (-0.2, -0.4, -25.1), (-0.2, 0.0, -25.1)),
+    'espadon': ((1.2, 3.5, 6.3), (1.2, 5.3, 5.4), (1.2, -0.3, 5.9), (-1.2, 3.5, 6.3), (-0.3, -0.8, -27.6), (0.4, 5.9, -25.3), (-0.4, -6.3, -24.2), (0.3, -0.8, -27.6)),
+    'katana': ((0.5, 1.4, 6.1), (0.7, -0.1, 5.4), (0.5, 3.6, 5.9), (-0.5, 1.4, 6.1), (0.4, 3.8, -29.2), (-0.1, 3.6, -29.2), (0.5, 6.6, -29.0), (-0.5, 6.6, -29.0)),
+    'lance': ((0.3, -12.6, 7.3), (0.3, -12.2, 8.0), (-0.3, -12.6, 7.3), (0.2, 25.2, -11.9), (-0.2, 24.8, -12.6), (-0.2, 25.2, -11.9)),
+    'hast': ((-0.3, -1.4, -33.9), (-0.2, -15.0, -24.3), (0.3, -0.5, -34.0), (0.3, -1.4, -33.9), (0.3, 3.9, 16.6), (0.3, 3.0, 16.7), (-0.3, 3.9, 16.6)),
+    'hache': ((0.7, -0.6, 4.0), (0.7, 0.8, 4.1), (0.7, -1.5, 3.3), (-0.7, -0.6, 4.0), (-0.2, 7.3, -23.7), (1.1, 16.1, -14.2), (-0.2, 6.6, -23.8), (0.2, 7.3, -23.7)),
+    'grandehache': ((-0.2, -19.5, -19.3), (0.2, 15.1, -22.3), (0.2, -19.5, -19.3), (0.9, 4.6, 11.3), (0.9, 2.2, 11.9), (0.9, 6.1, 9.3), (-0.9, 4.6, 11.3)),
+    'masse': ((-0.7, -0.7, 4.1), (-0.7, -1.6, 3.4), (0.7, -0.7, 4.1), (0.2, 13.8, -13.1), (-0.2, 12.8, -13.9), (-0.2, 13.8, -13.1)),
+    'maillet': ((1.1, 3.8, 10.0), (1.1, 5.5, 9.0), (-1.1, 0.1, 9.5), (-1.1, 3.8, 10.0), (-4.2, -2.3, -17.6), (4.2, 13.2, -18.6), (-4.2, -12.3, -16.3), (4.2, -2.3, -17.6)),
+    'fleau': ((11.3, 2.0, 3.3), (11.3, 2.0, 2.9), (7.4, 2.2, 6.1), (10.3, -0.5, 3.5), (10.3, 5.0, 3.0), (-1.0, 2.7, -5.6), (-1.1, 3.1, 5.0), (-1.0, -0.2, -4.9), (-1.0, 3.3, -5.2)),
+    'dague': ((0.6, 1.9, 3.9), (0.6, 2.8, 3.8), (-0.6, 1.9, 3.9), (0.0, 0.9, -15.0), (-0.0, 0.5, -14.9), (-0.2, 0.7, -15.0), (0.2, 0.7, -15.0)),
+    'katar': ((-0.5, 4.2, -2.4), (-0.5, 4.2, 2.4), (0.5, 4.2, -2.4), (0.1, -12.1, -0.1), (-0.1, -12.1, 0.1), (0.4, -12.1, -0.1), (-0.4, -12.1, -0.1)),
+    'baton': ((-3.8, 14.9, -23.8), (-7.7, 15.2, -21.4), (-1.3, 14.7, -23.3), (-3.8, 16.1, -23.0), (0.4, -5.1, 13.2), (-0.4, -5.1, 13.2), (0.4, -5.9, 12.8)),
+    'focus': ((-0.5, 0.7, 4.3), (0.5, 0.7, 4.3), (-0.5, -0.5, 3.8), (0.5, 9.4, -17.8), (-0.5, 9.4, -17.8), (0.5, 10.9, -17.1)),
+}
+SOL_MIN = 1.0
+_PARENT_OS = {"racine": None, "corps_bas": "racine", "corps_haut": "corps_bas", "tete": "corps_haut",
+              "bras_droit_haut": "corps_haut", "bras_droit_bas": "bras_droit_haut", "poing_droit": "bras_droit_bas",
+              "bras_gauche_haut": "corps_haut", "bras_gauche_bas": "bras_gauche_haut", "poing_gauche": "bras_gauche_bas"}
+
+
+def _monde(k, os_):
+    """Position et rotation monde d'un os (clés {os: (rotation, position)}), comme le dessine le pantin."""
+    chaine = []
+    o = os_
+    while o is not None:
+        chaine.append(o)
+        o = _PARENT_OS[o]
+    P, R = (0.0, 0.0, 0.0), BC.mat((0.0, 0.0, 0.0))
+    for o in reversed(chaine):
+        r, p = k.get(o, ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
+        par = _PARENT_OS[o]
+        piv = BC.PIVOT[o]
+        ppar = BC.PIVOT[par] if par else (0.0, 0.0, 0.0)
+        loc = (piv[0] - ppar[0] - p[0], piv[1] - ppar[1] + p[1], piv[2] - ppar[2] + p[2])
+        if par is None:
+            P, R = loc, BC.mat(r)
+        else:
+            P, R = BC.add(P, BC.mv(R, loc)), BC.mm(R, BC.mat(r))
+    return P, R
+
+
+def _rot_axe(ax, a):
+    x, y, z = ax
+    c, s, C = _m.cos(a), _m.sin(a), 1 - _m.cos(a)
+    return [[c + x * x * C, x * y * C - z * s, x * z * C + y * s], [y * x * C + z * s, c + y * y * C, y * z * C - x * s],
+            [z * x * C - y * s, z * y * C + x * s, c + z * z * C]]
+
+
+def garde_sol(k, f):
+    """Relève l'arme tenue en main droite si un de ses bouts passe sous le sol (k modifié en place)."""
+    if f not in BOUTS or "poing_droit" not in k:
+        return k
+    for _ in range(6):
+        Pp, Rp = _monde(k, "poing_droit")
+        G = BC.add(Pp, BC.mv(Rp, (0.0, 0.0, -2.0)))
+        bas = None
+        for e in BOUTS[f]:
+            E = BC.add(Pp, BC.mv(Rp, e))
+            if E[1] < SOL_MIN and (bas is None or E[1] < bas[1]):
+                bas = E
+        if bas is None:
+            return k
+        v = BC.sub(bas, G)
+        n = _m.sqrt(sum(x * x for x in v))
+        ax = (-v[2], 0.0, v[0])      # v × haut : tourner autour de cet axe lève v
+        na = _m.sqrt(ax[0] ** 2 + ax[2] ** 2)
+        if na < 1e-6 or n < 1e-6:
+            return k
+        ax = (ax[0] / na, 0.0, ax[2] / na)
+        voulu = _m.asin(max(-1.0, min(1.0, (SOL_MIN + 0.2 - G[1]) / n)))
+        a = voulu - _m.asin(max(-1.0, min(1.0, v[1] / n)))
+        if a <= 0:
+            return k
+        R2 = BC.mm(_rot_axe(ax, a), Rp)
+        Pb, Rb = _monde(k, "bras_droit_bas")
+        Q = BC.mm(BC.tr(Rb), R2)
+        pos = BC.sub(G, BC.mv(R2, (0.0, 0.0, -2.0)))
+        loc = BC.sub(BC.mv(BC.tr(Rb), BC.sub(pos, Pb)), BC.sub(BC.PIVOT["poing_droit"], BC.PIVOT["bras_droit_bas"]))
+        k["poing_droit"] = (BC.euler(Q), (-loc[0], loc[1], loc[2]))
+    return k
+
+def coup_ef(nom, f, anim, haut, ecu=False):
+    """Coup d'Epic Fight : fondu depuis la pose de repos (convertTime), l'animation à sa vitesse, retour au repos.
+    Événements « impact » (milieu du contact) et « enchainer » (fin de la reprise : le coup suivant peut partir)."""
+    a = EF.Anim(anim)
+    conv, antic, contact, recup = EF_TEMPS[anim]
+    # après la reprise, Epic Fight ramène le corps à SA pose de repos (lance debout la pointe en bas, sabre le long de la
+    # jambe) : on n'en garde que le début, puis on rejoint la nôtre
+    D = min(a.duree, recup + 0.1)
+    T = round(conv + D + RETOUR, 3)
+    repos = garde_sol(cles_repos(f, ecu), f)
+    ts = set(round(i * 0.025, 4) for i in range(int(T / 0.025) + 1))
+    for t_ in a.cles["Root"][0]:
+        if 0 <= t_ <= D:
+            ts.add(round(conv + t_, 4))
+    ts.add(T)
+    ts = sorted(t for t in ts if t <= T + 1e-6)
+    ecart = ecart_de(f)
+    images = []
+    debut = EF.vers_pantin(a.monde(0.0), haut_seul=haut, ecart=ecart)
+    fin = EF.vers_pantin(a.monde(D), haut_seul=haut, ecart=ecart)
+    for t in ts:
+        if t < conv:
+            u = lisse_(t / conv)
+            k = {o: _melange_cle(repos[o], (v["rotation"], v["position"]), u) for o, v in debut.items()}
+        elif t <= conv + D:
+            p = EF.vers_pantin(a.monde(t - conv), haut_seul=haut, ecart=ecart)
+            k = {o: (v["rotation"], v["position"]) for o, v in p.items()}
+        else:
+            u = lisse_((t - conv - D) / RETOUR)
+            k = {o: _melange_cle((v["rotation"], v["position"]), repos[o], u) for o, v in fin.items()}
+        images.append((t, garde_sol(k, f)))
+    pistes = {}
+    for o in images[0][1]:
+        pistes[o] = {"rotation": Lin((t, k[o][0]) for t, k in images), "position": Lin((t, k[o][1]) for t, k in images)}
+    an = _animation_mods(nom, T, "once", pistes)
+    an["animators"]["effects"] = _effets([(conv + (antic + contact) / 2, "impact"), (min(T, conv + recup), "enchainer")])
+    return _remplacer(an)
+
+
+def lisse_(u):
+    u = max(0.0, min(1.0, u))
+    return u * u * (3 - 2 * u)
+
+
 def generer_mods():
     seules = set(filter(None, _os.environ.get("ARMES_SEULES", "").split(",")))
     n0 = len(A)
@@ -485,24 +703,24 @@ def generer_mods():
             continue
         for mv_ in MOUVEMENTS:
             variante_mods(mv_, f, f)
-        for k, (anim, mi) in enumerate(F["coups"], 1):
-            coup_mods("coup_%s_%d" % (f, k), f, anim, mi, False)
-            coup_mods("coup_%s_%d_haut" % (f, k), f, anim, mi, True)
+        for k, anim in enumerate(EF_COMBOS.get(f, []), 1):
+            coup_ef("coup_%s_%d" % (f, k), f, anim, False)
+            coup_ef("coup_%s_%d_haut" % (f, k), f, anim, True)
         if f in AVEC_ECU_BC:
             for mv_ in MOUVEMENTS:
                 variante_mods(mv_, f + "_ecu", f, ecu=True)
-            for k, (anim, mi) in enumerate(ECU_COUPS.get(f, F["coups"]), 1):
-                coup_mods("coup_%s_ecu_%d" % (f, k), f, anim, mi, False, ecu=True)
-                coup_mods("coup_%s_ecu_%d_haut" % (f, k), f, anim, mi, True, ecu=True)
+            for k, anim in enumerate(EF_ECU.get(f, EF_COMBOS[f]), 1):
+                coup_ef("coup_%s_ecu_%d" % (f, k), f, anim, False, ecu=True)
+                coup_ef("coup_%s_ecu_%d_haut" % (f, k), f, anim, True, ecu=True)
     # un combo plus court que celui de 1.24.0 (hache : 2 coups comme Better Combat) : les anciens coups en trop disparaissent,
     # sinon Pantins.prochainCoup jouerait encore l'ancien 3e coup
     for f, F in ARMES.items():
         if seules and f not in seules:
             continue
-        n = len(F["coups"])
         trop = set()
-        for k in range(n + 1, 6):
-            for e in ("", "_ecu"):
+        for e, n in (("", len(EF_COMBOS.get(f, []))),
+                     ("_ecu", len(EF_ECU.get(f, EF_COMBOS.get(f, []))) if f in AVEC_ECU_BC else 0)):
+            for k in range(n + 1, 6):
                 trop |= {"coup_%s%s_%d" % (f, e, k), "coup_%s%s_%d_haut" % (f, e, k)}
         A[:] = [a for a in A if a["name"] not in trop]
     for f in ARMES:
@@ -513,7 +731,7 @@ def generer_mods():
         for mv_ in MOUVEMENTS:
             variante_mods(mv_, "ecu", "ecu", mains="g")
             variante_mods(mv_, "ecud", "ecud", mains="d")
-    print("armes (mods) :", len(A) - n0, "ajoutées,", "animations refaites d'après Better Combat")
+    print("armes (mods) :", len(A) - n0, "ajoutées,", "coups repris d'Epic Fight, poses de Better Combat")
 
 
 
@@ -523,13 +741,13 @@ def generer_mods():
 # (mêmes calculs que Pantins.rangement), le buste tourne pour qu'elle y arrive sans tordre le bras (coude vers le bas et
 # l'extérieur), l'arme sort dans son axe puis passe devant et finit dans la pose de repos de la famille.
 
-INCLINAISON = {"lance": 62, "baton": 62, "hache": 40, "masse": 40, "focus": 25, "fronde": 25, "arbalete": -90}
-LONGUEUR = {"epee": (26, 4), "rapiere": (29, 4), "espadon": (42, 9), "katana": (33, 6), "lance": (50, 17), "hast": (55, 17),
-            "hache": (26, 5), "grandehache": (41, 15), "masse": (22, 5), "maillet": (35, 12), "fleau": (14, 3),
-            "dague": (17, 3), "baton": (52, 19), "focus": (24, 4), "fronde": (25, 4), "arc": (32, 16), "arbalete": (18, 4),
+INCLINAISON = {"lance": 62, "baton": 30, "hache": 40, "masse": 40, "focus": 25, "fronde": 25, "arbalete": -90}
+LONGUEUR = {"epee": (26, 4), "rapiere": (29, 4), "espadon": (35, 8), "katana": (33, 6), "lance": (42, 15), "hast": (46, 17),
+            "hache": (26, 5), "grandehache": (33, 12), "masse": (22, 5), "maillet": (28, 10), "fleau": (14, 3),
+            "dague": (17, 3), "baton": (42, 15), "focus": (24, 4), "fronde": (25, 4), "arc": (32, 16), "arbalete": (18, 4),
             "livre": (10, 5), "katar": (16, 3)}
-TETE_EN_HAUT = ("lance", "hast", "baton", "grandehache", "maillet", "hache", "focus")
-DANS_LE_DOS = ("espadon", "lance", "hast", "grandehache", "maillet", "baton", "hache", "focus", "arc", "arbalete")
+TETE_EN_HAUT = ("lance", "hast", "baton", "grandehache", "maillet", "focus")
+DANS_LE_DOS = ("espadon", "lance", "hast", "grandehache", "maillet", "baton", "focus", "arc", "arbalete")
 
 
 def _rot_vers(axe, plat_poing, vers, plat):
@@ -545,23 +763,32 @@ def rangement(f, lieu):
     plat_poing = (0.0, 0.0, -1.0) if f == "arbalete" else _unite((-0.816, -0.572, 0.05)) if f == "arc" else (1.0, 0.0, 0.0)
     if lieu in ("g", "d"):
         c = -1.0 if lieu == "g" else 1.0
+        if f == "katana":
+            return (3.2 * c, 14.6, -4.2), _rot_vers(axe, (0.0, 1.0, 0.0), _unite((0.32 * c, 0.02, 0.95)), (0.0, -1.0, 0.0))
+        if f == "hache":
+            return (4.6 * c, 13.6, -3.0), _rot_vers(axe, plat_poing, _unite((0.12 * c, -0.3, 0.95)), (c, 0.0, 0.0))
         return (4.6 * c, 13.6, -3.0), _rot_vers(axe, plat_poing, _unite((0.1 * c, -0.66, 0.74)), (c, 0.0, 0.0))
     z = 4.3
     if f == "arbalete":
         vers = _unite((0.18, 0.98, 0.0))
         prise = BC.sub((0.0, 22.5, z + 0.6), tuple(v * (L - bk - 1) for v in vers))
         return prise, _rot_vers(axe, plat_poing, vers, (0.0, 0.0, 1.0))
-    a = _m.radians(28 if L > 45 else 38)
+    if f == "arc":
+        a = _m.radians(35)
+        return (0.0, 18.5, z), _rot_vers(axe, plat_poing, (_m.sin(a), _m.cos(a), 0.0), (0.0, 0.0, 1.0))
+    a = _m.radians(28 if L > 40 and f not in ("lance", "hast") else 38)
     haut = (_m.sin(a), _m.cos(a), 0.0)
     lc = L * _m.cos(a)
     y_bas = 17 - lc / 2 if lc <= 20 else max(8.0, 17 - lc / 2)
     if f == "espadon":
         y_bas = max(3.0, 30 - lc)
+    if f in ("lance", "hast"):
+        y_bas = 2.0
     if f in TETE_EN_HAUT and L <= 30:
         y_bas = 16.0
     x_bas = 6.5 + _m.tan(a) * (y_bas - 28)
     bas = (x_bas, y_bas, z)
-    if f in TETE_EN_HAUT or f == "arc":
+    if f in TETE_EN_HAUT:
         vers, prise = haut, BC.add(bas, tuple(v * bk for v in haut))
     else:
         vers, prise = tuple(-v for v in haut), BC.add(bas, tuple(v * (L - bk) for v in haut))
@@ -639,6 +866,38 @@ def _ik(cote, main, pole, corps_haut):
     return globals()["bras"](cote, main, pole, (0, 0, 0), corps_haut)
 
 
+
+# (1.26.0, Antoine : « le bâton […] il est tenu mal, il est tenu dans le bras », « le sceptre est toujours mal tenu ») : le
+# bras porte le bâton devant lui, coude plié, le bâton debout comme une canne de marche (le pied au-dessus du sol), le sceptre
+# levé devant la poitrine, la tête penchée vers l'avant
+MAGIE_POSE = {"baton": ((-42.0, 0.0, 0.0), (-28.0, 0.0, 0.0), (0.0, 0.996, -0.087)),
+              "focus": ((-30.0, 0.0, 0.0), (-45.0, 0.0, 0.0), (0.0, 0.9, -0.44))}
+
+
+def pose_magie(f):
+    """Clés (rotation, position) du bras droit et du poing pour tenir un bâton ou un sceptre debout, ou None."""
+    if f not in MAGIE_POSE or f not in BOUTS:
+        return None
+    haut, bas, voulu = MAGIE_POSE[f]
+    pts = BOUTS[f]
+    tete = [p for p in pts if p[2] < -2.0]
+    pied = [p for p in pts if p[2] >= -2.0]
+    moy = lambda l: tuple(sum(p[i] for p in l) / len(l) for i in range(3))
+    d = _unite(BC.sub(moy(tete), moy(pied)))
+    Rb = BC.mm(BC.mat(haut), BC.mat(bas))
+    dw = BC.mv(Rb, d)
+    v = _unite(voulu)
+    ax = (dw[1] * v[2] - dw[2] * v[1], dw[2] * v[0] - dw[0] * v[2], dw[0] * v[1] - dw[1] * v[0])
+    n = _m.sqrt(sum(x * x for x in ax))
+    ang = _m.atan2(n, sum(a * b for a, b in zip(dw, v)))
+    Rm = _rot_axe(tuple(x / n for x in ax), ang) if n > 1e-9 else BC.mat((0.0, 0.0, 0.0))
+    Q = BC.mm(BC.tr(Rb), BC.mm(Rm, Rb))
+    C0_ = (0.0, 0.0, -2.0)
+    w = BC.sub(C0_, BC.mv(Q, C0_))
+    return {"bras_droit_haut": (haut, (0.0, 0.0, 0.0)), "bras_droit_bas": (bas, (0.0, 0.0, 0.0)),
+            "poing_droit": (BC.euler(Q), (-w[0], w[1], w[2]))}
+
+
 def repos_famille(f):
     """Clés des bras et poings de la pose de repos de la famille (fin du dégainer)."""
     F = ARMES.get(f, {})
@@ -647,7 +906,7 @@ def repos_famille(f):
         fixe, _ = _pose_bc_fixe(F["pose"], f)
         for o, v in fixe.items():
             k[o] = (tuple(v["rotation"]), tuple(v["position"]))
-        return k
+        return garde_sol(k, f)
     h, b = tenue_du_jeu("repos", 0.0, "droit", f)
     k["bras_droit_haut"] = (h, (0.0, 0.0, 0.0))
     k["bras_droit_bas"] = (b, (0.0, 0.0, 0.0))
@@ -655,6 +914,9 @@ def repos_famille(f):
     k["poing_droit"] = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)) if pr is None else (tuple(pr["rotation"]), tuple(pr["position"]))
     k["bras_gauche_haut"] = (_val("repos", "bras_gauche_haut", "rotation", 0.0), (0.0, 0.0, 0.0))
     k["bras_gauche_bas"] = (_val("repos", "bras_gauche_bas", "rotation", 0.0), (0.0, 0.0, 0.0))
+    pm = pose_magie(f)
+    if pm:
+        k.update(pm)
     return k
 
 
@@ -766,8 +1028,9 @@ def degainer_mods(f, lieu):
 
 def rengainer_mods(lieu):
     """La main droite (vide : l'arme est déjà rangée) va jusqu'à la poignée rangée, puis revient."""
-    T = 0.5
-    prise, Rs = rangement("epee" if lieu != "dos" else "hache", lieu)
+    # (1.26.0, Antoine : « faudrait faire un peu plus lentement rangée ») : 0,8 s au lieu de 0,5
+    T = 0.8
+    prise, Rs = rangement("epee" if lieu != "dos" else "lance", lieu)
     p0 = BC.sub(prise, BC.mv(Rs, (0.0, 0.0, -2.0)))
     tw = _tronc({"g": (6.0, 30.0, 0.0), "d": (4.0, -12.0, 0.0), "dos": (-5.0, -15.0, 0.0)}[lieu])
     pole = {"g": (0.4, -0.6, 0.7), "d": (0.9, -0.4, 0.3), "dos": (0.8, 0.2, 0.6)}[lieu]

@@ -1,5 +1,37 @@
 # Journal des changements
 
+## 1.26.0 (8 déc.) — mod 0.9.1
+
+5e retour d'Antoine du 8 déc. sur la 1.25.0 : « les directions des épées [j'aime bien], mais les directions du corps, je suis
+pas fan », « le bras il va trop loin, c'est pas logique », « fais pas que Better Combat pour les animations, regarde
+d'autres », « il faudrait vraiment que tu te bases sur les mouvements du corps humain ». Les **coups** viennent maintenant
+d'**Epic Fight 1.20.1 (GPL-3.0)**, lus tels quels (`outils/epic_fight.py`, licence : `outils/epic_fight/LICENCE.md`) : tout
+le corps travaille (pas, genoux pliés, hanches qui tournent), joués à leur vitesse, avec le fondu d'entrée d'Epic Fight
+puis un retour à la pose de repos de la famille ; les poses de repos (que tu aimais) ne changent pas.
+- **Combos** : épée = coupe verticale devant soi, diagonale, horizontale ; rapière = estocs ; épée à deux mains, grande
+  hache, maillet = coups lourds ; katana = coups d'uchigatana ; lance = piqués ; hallebarde = deux tailles et un piqué ; hache
+  et masse = coups de hache ; dague, katar, poings = coups rapides. Le corps n'avance plus (le bassin reste sur place).
+- **Rien dans le sol** : si un bout de l'arme passerait sous le sol (lance, hallebarde, katana), le poignet la relève juste
+  ce qu'il faut (bouts mesurés sur les modèles de la forge v3d).
+- **Impact et enchaînement** : chaque coup porte les événements « impact » et « enchainer » ; les dégâts tombent à
+  l'impact, le coup suivant part à la fin de la reprise (`Modeles.instantEvenement`).
+- **Première personne** (« je vois l'animation sur mon corps mais pas en première personne », « je vois mon bras bouger,
+  mais pas l'épée ») : les coups du combo se voient à la première personne, arme comprise ; dégainer et rengainer, eux, ne
+  s'y voient plus (« quand je switch […] je le vois ranger l'équipement, faut pas »).
+- **Saut avec les épées** (« il part en couille ») : les couches d'animation se fondent par le plus court chemin
+  (quaternions) ; un fondu angle par angle faisait faire un tour au poing quand deux animations écrivaient la même pose
+  autrement.
+- **Ranger** : rengainer plus lent (0,8 s) ; katana glissé dans la ceinture, presque à l'horizontale, tranchant en haut
+  (« faut le sortir comme si t'avais un katana ») ; hache barbue à la hanche, sortie comme l'épée (« c'est une petite
+  hache ») ; lance et hallebarde plus bas dans le dos ; arc en travers du milieu du dos (« faut vraiment qu'il soit accroché
+  au milieu du dos »). Longueurs des grandes armes à jour (forge v3d).
+- **Taper vers le sol** avec une arme (hallebarde…) : son combo, plus le geste à une main ; seuls les outils du jeu gardent
+  leur geste pour miner.
+- **Magie** (« tout ce qui est de magie, faut pas que tu puisses les taper au corps à corps ») : bâton, sceptre, orbe,
+  grimoire ne frappent plus (ni dégâts ni geste ; `armes.magie-sans-corps-a-corps`). Bâton tenu debout devant soi comme
+  une canne, sceptre levé devant la poitrine, grimoire levé devant soi et ouvert aussi à la première personne.
+- `SQUELETTES_ANCIENS` : empreinte du `pantin_mouvements.bbmodel` de la 1.25.0.
+
 ## 1.25.0 (8 déc.)
 
 4e retour d'Antoine du 8 déc. sur la 1.24.0 : « J'ai ma jambe qui est sur le côté en mode bizarre. Et le dégainage, il est

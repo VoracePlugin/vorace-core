@@ -486,14 +486,14 @@ public final class Pantins implements Listener {
     // ------------------------------------------------------------------ armes rangées (1.23.1)
 
     /** Inclinaison de l'arme dans le poing par famille (tenue2.py : « e ») : son axe y est (0, sin e, -cos e). */
-    static final Map<String, Integer> INCLINAISON = Map.ofEntries(Map.entry("lance", 62), Map.entry("baton", 62),
+    static final Map<String, Integer> INCLINAISON = Map.ofEntries(Map.entry("lance", 62), Map.entry("baton", 30),
         Map.entry("hache", 40), Map.entry("masse", 40), Map.entry("focus", 25), Map.entry("fronde", 25), Map.entry("arbalete", -90));
     /** Longueur de l'arme et ce qui dépasse derrière le poing (pixels, outils/mouvements_armes.py LONG). */
     static final Map<String, int[]> LONGUEUR = Map.ofEntries(Map.entry("epee", new int[]{26, 4}), Map.entry("rapiere", new int[]{29, 4}),
-        Map.entry("espadon", new int[]{42, 9}), Map.entry("katana", new int[]{33, 6}), Map.entry("lance", new int[]{50, 17}),
-        Map.entry("hast", new int[]{55, 17}), Map.entry("hache", new int[]{26, 5}), Map.entry("grandehache", new int[]{41, 15}),
-        Map.entry("masse", new int[]{22, 5}), Map.entry("maillet", new int[]{35, 12}), Map.entry("fleau", new int[]{14, 3}),
-        Map.entry("dague", new int[]{17, 3}), Map.entry("baton", new int[]{52, 19}), Map.entry("focus", new int[]{24, 4}),
+        Map.entry("espadon", new int[]{35, 8}), Map.entry("katana", new int[]{33, 6}), Map.entry("lance", new int[]{42, 15}),
+        Map.entry("hast", new int[]{46, 17}), Map.entry("hache", new int[]{26, 5}), Map.entry("grandehache", new int[]{33, 12}),
+        Map.entry("masse", new int[]{22, 5}), Map.entry("maillet", new int[]{28, 10}), Map.entry("fleau", new int[]{14, 3}),
+        Map.entry("dague", new int[]{17, 3}), Map.entry("baton", new int[]{42, 15}), Map.entry("focus", new int[]{24, 4}),
         Map.entry("fronde", new int[]{25, 4}), Map.entry("arc", new int[]{32, 16}), Map.entry("arbalete", new int[]{18, 4}),
         Map.entry("livre", new int[]{10, 5}), Map.entry("katar", new int[]{16, 3}));
     /**
@@ -501,9 +501,11 @@ public final class Pantins implements Listener {
      * le temps le dos », sceptres et bâtons aussi). Les autres familles de LONGUEUR vont à la hanche, sauf l'épée à deux
      * mains (poignée en haut), l'arc et l'arbalète (à plat sur le dos).
      */
-    static final java.util.Set<String> TETE_EN_HAUT = java.util.Set.of("lance", "hast", "baton", "grandehache", "maillet", "hache", "focus");
+    // (1.26.0) la hache barbue est une petite hache (Antoine : « c'est une petite hache […] et faut la récupérer d'une même
+    // manière ») : à la hanche, comme l'épée
+    static final java.util.Set<String> TETE_EN_HAUT = java.util.Set.of("lance", "hast", "baton", "grandehache", "maillet", "focus");
     static final java.util.Set<String> DANS_LE_DOS = java.util.Set.of("espadon", "lance", "hast", "grandehache", "maillet", "baton",
-        "hache", "focus", "arc", "arbalete");
+        "focus", "arc", "arbalete");
 
     /** Baguette, éventail : à la ceinture, même si leur famille (focus) va dans le dos. */
     static boolean petitFocus(ItemStack o) {
@@ -565,6 +567,16 @@ public final class Pantins implements Listener {
                 // grimoire pendu à la ceinture, à plat contre la cuisse
                 return poing(v(5.0 * c, 12.0, -0.5), axe, v(0.05 * c, -1, 0.2).normalize(), v(c, 0, 0), platPoing);
             }
+            if ("katana".equals(f)) {
+                // (1.26.0, Antoine : « faut le sortir comme si t'avais un katana ») : glissé dans la ceinture comme un sabre
+                // japonais, presque à l'horizontale, la poignée devant le ventre, le tranchant vers le haut, la lame qui part
+                // vers l'arrière le long de la hanche (la pointe du modèle se relève vers +y du poing : le dos de la lame)
+                return poing(v(3.2 * c, 14.6, -4.2), axe, v(0.32 * c, 0.02, 0.95).normalize(), v(0, -1, 0), v(0, 1, 0));
+            }
+            if ("hache".equals(f)) {
+                // (1.26.0) la hache barbue à la ceinture comme l'épée, le manche plus couché pour que le fer ne traîne pas au sol
+                return poing(v(4.6 * c, 13.6, -3.0), axe, v(0.12 * c, -0.3, 0.95).normalize(), v(c, 0, 0), platPoing);
+            }
             // à la hanche, devant : la poignée haute, garde et pommeau qui dépassent au-dessus de la ceinture, la lame qui
             // descend en biais vers l'arrière le long de la cuisse (Antoine, 8 déc. : « remonte-la un peu »)
             return poing(v(4.6 * c, 13.6, -3.0), axe, v(0.1 * c, -0.66, 0.74).normalize(), v(c, 0, 0), platPoing);
@@ -581,14 +593,22 @@ public final class Pantins implements Listener {
             prise = new org.joml.Vector3f(branches).sub(new org.joml.Vector3f(vers).mul(lg[0] - lg[1] - 1));
             return poing(prise, axe, vers, v(0, 0, 1), platPoing);
         }
-        boolean teteEnHaut = f != null && (TETE_EN_HAUT.contains(f) || "arc".equals(f));
-        double a = Math.toRadians(lg[0] > 45 ? 28 : 38);
+        if ("arc".equals(f)) {
+            // (1.26.0, Antoine : « faut vraiment qu'il soit accroché au milieu du dos ») : comme les archers d'autrefois, l'arc
+            // en travers du dos, la poignée au milieu entre les omoplates, le haut vers l'épaule droite
+            org.joml.Vector3f diag = v(Math.sin(Math.toRadians(35)), Math.cos(Math.toRadians(35)), 0);
+            return poing(v(0, 18.5, z), axe, diag, v(0, 0, 1), platPoing);
+        }
+        boolean teteEnHaut = f != null && TETE_EN_HAUT.contains(f);
+        double a = Math.toRadians(lg[0] > 40 && !"lance".equals(f) && !"hast".equals(f) ? 28 : 38);
         // ligne : x = 6,5 + tan(a) (y - 28) ; vers le haut, elle part à droite
         org.joml.Vector3f haut = v(Math.sin(a), Math.cos(a), 0);
         lc = lg[0] * Math.cos(a);
         // bas de l'arme : au milieu du dos pour une petite, à 8 px du sol au plus bas pour une longue (jambes qui balancent)
         double yBas = lc <= 20 ? 17 - lc / 2 : Math.max(8, 17 - lc / 2);
         if ("espadon".equals(f)) yBas = Math.max(3, 30 - lc);
+        // (1.26.0, Antoine : « la lance […] faut la baisser ») : lance et arme d'hast plus bas dans le dos
+        if ("lance".equals(f) || "hast".equals(f)) yBas = 2;
         // (1.24.0) hache, sceptre (courts, tête en haut) : plus hauts dans le dos, la poignée à portée de la main droite qui
         // vient les dégainer par-dessus l'épaule
         boolean teteEnHaut0 = f != null && TETE_EN_HAUT.contains(f);
@@ -959,8 +979,9 @@ public final class Pantins implements Listener {
     }
 
     /**
-     * (1.25.0) Temps de recharge d'un coup (secondes), par famille : celui des armes de Better Combat 1.20.1 (GPL-3.0) dont les
-     * coups sont repris (outils/armes_mods.py, ARMES[f]["recharge"]). Le coup porte au quart de ce temps.
+     * (1.25.0) Temps de recharge d'un coup (secondes), par famille. Depuis 1.26.0, les coups (repris d'Epic Fight) disent
+     * eux-mêmes quand ils portent et quand le suivant peut partir (événements « impact » et « enchainer ») : ces valeurs ne
+     * servent plus qu'à un modèle qui ne les a pas.
      */
     static double recharge(String famille) {
         return switch (famille == null ? "" : famille.replace("_ecu", "")) {
@@ -979,15 +1000,39 @@ public final class Pantins implements Listener {
         return (int) Math.max(2, Math.round(recharge(famille) * 20 * 0.25));
     }
 
+    /** (1.26.0) Tics jusqu'à l'impact de ce coup : son événement « impact », sinon le quart de la recharge de la famille. */
+    private static int impactCoup(Player p, Modeles m, String coup, String famille) {
+        double t = m.instantEvenement(p, coup, "impact");
+        return t >= 0 ? (int) Math.max(1, Math.round(t * 20)) : impactPrise(famille);
+    }
+
+    /** (1.26.0) Millisecondes après le début du coup avant que le suivant puisse partir (événement « enchainer »). */
+    private long enchainerMs(Player p, String famille, int k) {
+        Modeles m = plugin.modeles();
+        double t = m == null ? -1 : m.instantEvenement(p, "coup_" + famille + "_" + k, "enchainer");
+        return t >= 0 ? Math.round(t * 1000) : Math.round(recharge(famille) * 750);
+    }
+
+    /** (1.26.0) Armes de magie : elles ne frappent pas au corps à corps (Antoine : « tout ce qui est de magie, faut pas que tu
+     * puisses les taper au corps à corps avec ») ; leurs sorts viennent des classes. */
+    static final java.util.Set<String> MAGIE = java.util.Set.of("baton", "focus", "orbe", "livre");
+
+    /** (1.26.0) Vrai si l'objet est un outil du jeu (miner reste le geste du jeu) ; une arme frappe aussi vers un bloc. */
+    static boolean outilDuJeu(ItemStack o) {
+        if (o == null) return false;
+        String n = o.getType().name();
+        return n.endsWith("_PICKAXE") || n.endsWith("_SHOVEL") || n.endsWith("_HOE") || n.endsWith("_AXE");
+    }
+
     /**
-     * (1.25.0) Un nouveau clic ne relance pas le combo avant les trois quarts de la recharge du coup précédent (Better Combat
-     * attend la recharge) : sinon cliquer vite enchaînait les coups 1, 2, 3 en coupant chacun avant qu'il ne porte.
+     * (1.25.0) Un nouveau clic ne relance pas le combo avant la fin de la reprise du coup précédent (son événement
+     * « enchainer » en 1.26.0) : sinon cliquer vite enchaînait les coups 1, 2, 3 en coupant chacun avant qu'il ne porte.
      */
     private boolean comboTropTot(Player p) {
         String f = prise(p.getInventory().getItemInMainHand());
         Object[] c = combos.get(p.getUniqueId());
         if (f == null || c == null || !(f.equals(c[0]) || (f + "_ecu").equals(c[0]))) return false;
-        return System.currentTimeMillis() - (long) c[2] < recharge(f) * 750;
+        return System.currentTimeMillis() - (long) c[2] < enchainerMs(p, (String) c[0], (int) c[1]);
     }
 
     /** Combo en cours par joueur : {famille, numéro du dernier coup, heure du dernier coup (ms)}. */
@@ -1007,7 +1052,7 @@ public final class Pantins implements Listener {
         Object[] c = combos.get(p.getUniqueId());
         long maintenant = System.currentTimeMillis();
         int k = 1;
-        if (c != null && f.equals(c[0]) && maintenant - (long) c[2] <= COMBO_MS) {
+        if (c != null && f.equals(c[0]) && maintenant - (long) c[2] <= Math.max(COMBO_MS, enchainerMs(p, f, (int) c[1]) + 800)) {
             k = (int) c[1] + 1;
             if (!m.aGeste(p, "coup_" + f + "_" + k)) k = 1;
         }
@@ -1117,7 +1162,7 @@ public final class Pantins implements Listener {
         if (p == null || m == null || !permanent(p) || gestes.containsKey(p.getUniqueId())) return 0;
         // (1.23.0) combo de l'arme tenue
         String combo = prochainCoup(p, m, false);
-        if (combo != null) return m.ticsAvantImpact(p, combo, impactPrise(prise(p.getInventory().getItemInMainHand())));
+        if (combo != null) return m.ticsAvantImpact(p, combo, impactCoup(p, m, combo, prise(p.getInventory().getItemInMainHand())));
         String coup = coup(p.getInventory().getItemInMainHand());
         if (!m.aGeste(p, coup)) coup = "geste_main";
         if (!m.aGeste(p, coup)) return 0;
@@ -1136,8 +1181,14 @@ public final class Pantins implements Listener {
         // pas pendant un geste d'utilisation (manger, viser...)
         if (plugin.modeles() == null || gestes.containsKey(p.getUniqueId())) return;
         Modeles m = plugin.modeles();
-        // (1.23.0) une arme qui a sa famille : son combo (coup 1, 2, 3, puis il reprend), pas pendant qu'on mine un bloc
-        if (!gauche && !(p.getTargetBlockExact(5) != null && p.getTargetEntity(5) == null)) {
+        ItemStack tenu = p.getInventory().getItemInMainHand();
+        String famille = prise(tenu);
+        // (1.26.0) arme de magie : pas de coup de bras du tout (elle ne frappe pas au corps à corps)
+        if (!gauche && famille != null && MAGIE.contains(famille) && plugin.getConfig().getBoolean("armes.magie-sans-corps-a-corps", true)) return;
+        // (1.23.0) une arme qui a sa famille : son combo (coup 1, 2, 3, puis il reprend). (1.26.0) Aussi vers un bloc (Antoine :
+        // « quand je tape sur le sol […] ça fait une animation à une main ») ; seuls les outils du jeu gardent leur geste pour miner
+        boolean versBloc = p.getTargetBlockExact(5) != null && p.getTargetEntity(5) == null;
+        if (!gauche && (!versBloc || (famille != null && !outilDuJeu(tenu)))) {
             if (comboTropTot(p) && m.aGeste(p, "coup_" + prise(p.getInventory().getItemInMainHand()) + "_1")) return;
             String combo = prochainCoup(p, m, true);
             if (combo != null && m.gesteJoueur(p, combo, false)) return;
@@ -1146,6 +1197,14 @@ public final class Pantins implements Listener {
         String coup = coup(gauche ? p.getInventory().getItemInOffHand() : p.getInventory().getItemInMainHand());
         if (!coup.equals("geste_main") && m.gesteJoueur(p, gauche ? coup + "_gauche" : coup, false)) return;
         if (!(gauche && m.gesteJoueur(p, "geste_main_gauche", false))) m.gesteJoueur(p, "geste_main", false);
+    }
+
+    /** (1.26.0) Les armes de magie ne frappent pas au corps à corps (config armes.magie-sans-corps-a-corps, vrai par défaut). */
+    @EventHandler(priority = org.bukkit.event.EventPriority.HIGH, ignoreCancelled = true)
+    public void coupDeMagie(io.papermc.paper.event.player.PrePlayerAttackEntityEvent e) {
+        if (!plugin.getConfig().getBoolean("armes.magie-sans-corps-a-corps", true)) return;
+        String f = prise(e.getPlayer().getInventory().getItemInMainHand());
+        if (f != null && MAGIE.contains(f)) e.setCancelled(true);
     }
 
     // ------------------------------------------------------------------ coups temporaires (sans pantin permanent)

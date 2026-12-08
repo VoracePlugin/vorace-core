@@ -330,17 +330,28 @@ public final class Lecteur {
         return mieux;
     }
 
-    /** (1.23.0) Coup du combo d'une arme (« coup_epee_2 », « coup_lance_ecu_1 ») : un coup du jeu, comme « coup_arme ». */
+    /** (1.23.0) Coup du combo d'une arme (« coup_epee_2 », « coup_lance_ecu_1_haut »). */
     static boolean coupArme(String n) {
-        return n.startsWith("coup_") && n.matches("coup_[a-z]+(_ecu)?_[0-9]+");
+        return n.startsWith("coup_") && n.matches("coup_[a-z]+(_ecu)?_[0-9]+(_haut)?");
+    }
+
+    /**
+     * (1.26.0, retour d'Antoine du 8 déc. : « les animations quand tu switches en première personne entre armé et pas armé, faut
+     * les enlever ») : sortir ou ranger son arme se voit en F5, mais à la première personne c'est la main du jeu.
+     */
+    static boolean rangerArme(String n) {
+        return n.startsWith("degainer_") || n.startsWith("rengainer_");
     }
 
     /** Vrai si cette animation est un mouvement de tous les jours (voir {@link #MOUVEMENTS}) ; « _gauche » et postures compris. */
-    static boolean mouvement(String nom) {
+    public static boolean mouvement(String nom) {
         if (nom == null) return true;
         String n = nom.toLowerCase(java.util.Locale.ROOT);
         if (n.endsWith("_gauche") && !n.equals("pas_gauche")) n = n.substring(0, n.length() - 7);
-        if (MOUVEMENTS.contains(n) || n.startsWith("tenir_deux_mains") || coupArme(n)) return true;
+        // (1.26.0, Antoine : « quand je clique avec l'épée, je vois l'animation sur mon corps, mais pas en première personne »)
+        // les coups du combo d'une arme ne sont plus des mouvements : on les voit à la première personne, arme comprise
+        if (coupArme(n)) return false;
+        if (MOUVEMENTS.contains(n) || n.startsWith("tenir_deux_mains") || rangerArme(n)) return true;
         // variante de posture ou d'arme : « marche_combat », « repos_blesse », « marche_lance_ecu », « mort_espadon »...
         return racine(n) != null;
     }

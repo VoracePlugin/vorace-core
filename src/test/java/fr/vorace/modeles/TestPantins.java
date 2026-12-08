@@ -2,6 +2,8 @@ package fr.vorace.modeles;
 
 import fr.vorace.ConfigBlocs;
 
+import org.joml.Quaternionf;
+
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +28,15 @@ public final class TestPantins {
 
     public static void main(String[] args) throws Exception {
         // squelette : 11 os « peau_ » d'un cube, tailles du joueur
+        // (1.26.0) fondu de deux couches par quaternions : la même pose écrite avec d'autres angles ne fait plus de tour
+        {
+            double[] e = {154, 29, -178};
+            double[] r = Animateur.angles(Animateur.quat(e));
+            Quaternionf q0 = Animateur.quat(e), q1 = Animateur.quat(r);
+            verifier(Math.abs(Math.abs(q0.dot(q1)) - 1) < 1e-4, "Animateur : angles ↔ quaternion aller-retour");
+            Quaternionf a = Animateur.quat(new double[]{154, 29, -178}), b = Animateur.quat(new double[]{-206, 29, -178});
+            verifier(Math.abs(Math.abs(a.dot(b)) - 1) < 1e-4, "Animateur : (154 ; 29 ; -178) et (-206 ; 29 ; -178) sont la même pose");
+        }
         ModeleBB j = lire("joueur");
         long peaux = j.parties().stream().filter(p -> p.nom() != null && p.nom().startsWith("peau_") && p.cubes().size() == 1).count();
         verifier(peaux == 11, "joueur : 11 os peau_ d'un seul cube (tête + 10 morceaux), trouvé " + peaux);

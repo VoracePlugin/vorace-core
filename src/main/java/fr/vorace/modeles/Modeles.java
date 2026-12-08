@@ -664,6 +664,21 @@ public final class Modeles {
         return impact;
     }
 
+    /**
+     * (1.26.0) Instant (secondes) d'un événement « timeline » d'une animation du pantin permanent du joueur (les coups des
+     * armes portent « impact » et « enchainer »), ou -1.
+     */
+    public double instantEvenement(Player joueur, String animation, String script) {
+        Instance i = instances.get(joueur.getUniqueId());
+        if (i == null || !i.pantin) return -1;
+        Animation a = i.trouver(animation);
+        if (a == null) return -1;
+        for (ModeleBB.Evenement e : a.evenements()) {
+            if ("timeline".equals(e.type()) && script.equalsIgnoreCase(e.valeur())) return e.temps();
+        }
+        return -1;
+    }
+
     /** Pantin permanent : arrête le geste en cours (s'il en joue un). */
     public void finGesteJoueur(Player joueur, String geste) {
         Instance i = instances.get(joueur.getUniqueId());
@@ -3230,7 +3245,10 @@ public final class Modeles {
                 if (a < armuresSoi.length && armuresSoi[a] != null) {
                     // vue « main-du-jeu », hors animation demandée : l'arme de sa copie disparaît (il garde celle du jeu à la
                     // première personne). Vue « pantin » (défaut) : sa copie tient l'arme, la main du jeu est cachée.
-                    boolean sansArme = (main(a) == 1 || main(a) == 2) && permanent && !animationDemandee() && mainDuJeu();
+                    // (1.26.0) un coup du combo se voit à la première personne avec son arme (Antoine : « je vois mon bras bouger,
+                    // mais pas l'épée ») : seuls les mouvements de tous les jours (Lecteur.mouvement) gardent la main du jeu
+                    boolean sansArme = (main(a) == 1 || main(a) == 2) && permanent && !animationDemandee() && mainDuJeu()
+                        && (forcee == null || fr.vorace.mod.Lecteur.mouvement(forcee));
                     // toute sa copie est marquée : le shader du pack l'efface à la première personne, on la voit en F5
                     if (mod) lierMod(armuresSoi[a], k, p, new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite, porteA, true,
                         main(a) != 0 && main(a) != 3 && main(a) < 5 || MarqueSoi.bras(modele, k), siege, recul);
@@ -3529,7 +3547,9 @@ public final class Modeles {
         // 1.23.2 / 1.23.3
         "d87461a4b06d6e3edc789b388665ff1a2dc0f1c4e33bfb69b67ecf5072698ad4",
         // 1.24.0
-        "aa85b8b63b8e877533469e6a3dd9881b1b8b5978a82d15cf25da42f8c2a96b69");
+        "aa85b8b63b8e877533469e6a3dd9881b1b8b5978a82d15cf25da42f8c2a96b69",
+        // 1.25.0
+        "eb1956c7c6477ce1b26ceb8c82a7e58dc2708db608ef0b7473098c781e665eeb");
 
     static String empreinte(byte[] octets) {
         try {

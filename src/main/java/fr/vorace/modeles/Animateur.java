@@ -110,7 +110,7 @@ public final class Animateur {
                 if (ca == null && co.partielle()) continue;
                 if (c == geste && ca != null && ca.rotation() != null && !ca.rotation().isEmpty()) poidsGeste = w;
                 melanger(dp, ca == null ? null : ca.position(), ts[c], 0, w, co.partielle());
-                melanger(dr, ca == null ? null : ca.rotation(), ts[c], 0, w, co.partielle());
+                melangerRotation(dr, ca == null ? null : ca.rotation(), ts[c], w, co.partielle());
                 melanger(ds, ca == null ? null : ca.echelle(), ts[c], 1, w, co.partielle());
             }
             if (tete != null && tete[i]) {
@@ -160,6 +160,53 @@ public final class Animateur {
         if (vide && partielle) return;
         double[] cible = vide ? new double[]{defaut, defaut, defaut} : echantillon(canal, t, defaut);
         for (int k = 0; k < 3; k++) v[k] += (cible[k] - v[k]) * w;
+    }
+
+    /**
+     * (1.26.0) Fondu d'une rotation vers celle d'une couche, par le plus court chemin (quaternions). Un fondu des angles un à
+     * un passait par un tour complet quand deux animations écrivent la même pose avec d'autres angles (le poing du sabre à
+     * (154 ; 29 ; -178) d'un côté, à (-206 ; 29 ; -178) de l'autre) : « quand je saute avec le sabre, il part en couille ».
+     */
+    private static void melangerRotation(double[] v, List<Cle> canal, double t, float w, boolean partielle) {
+        boolean vide = canal == null || canal.isEmpty();
+        if (vide && partielle) return;
+        double[] cible = vide ? new double[3] : echantillon(canal, t, 0);
+        if (w >= 1f) { System.arraycopy(cible, 0, v, 0, 3); return; }
+        double[] lin = new double[3];
+        for (int k = 0; k < 3; k++) lin[k] = v[k] + (cible[k] - v[k]) * w;
+        Quaternionf a = quat(v), b = quat(cible);
+        if (a.dot(b) < 0) b.mul(-1f);
+        Quaternionf q = new Quaternionf(a).slerp(b, w);
+        double[] e = angles(q);
+        // la même rotation écrite au plus près du fondu des angles (la suite, regard de la tête compris, reste continue)
+        double[] autre = {e[0] + 180, 180 - e[1], e[2] + 180};
+        double meilleur = Double.MAX_VALUE;
+        for (double[] c : new double[][]{e, autre}) {
+            double[] r = new double[3];
+            double d = 0;
+            for (int k = 0; k < 3; k++) {
+                r[k] = c[k] + 360 * Math.round((lin[k] - c[k]) / 360);
+                d += Math.abs(r[k] - lin[k]);
+            }
+            if (d < meilleur) { meilleur = d; System.arraycopy(r, 0, v, 0, 3); }
+        }
+    }
+
+    /** Clé de rotation de Blockbench (degrés) → quaternion, dans l'ordre du pantin (z, puis -y, puis -x). */
+    static Quaternionf quat(double[] e) {
+        return new Quaternionf().rotateZ((float) Math.toRadians(e[2])).rotateY((float) Math.toRadians(-e[1]))
+            .rotateX((float) Math.toRadians(-e[0]));
+    }
+
+    /** Inverse de {@link #quat}. */
+    static double[] angles(Quaternionf q) {
+        org.joml.Matrix3f m = new org.joml.Matrix3f().set(q);
+        // m.mRC : ligne R, colonne C (joml : m[colonne][ligne])
+        double m20 = m.m02, m21 = m.m12, m22 = m.m22, m10 = m.m01, m00 = m.m00;
+        double b = Math.asin(Math.max(-1, Math.min(1, -m20)));
+        double a = Math.atan2(m21, m22);
+        double c = Math.atan2(m10, m00);
+        return new double[]{-Math.toDegrees(a), -Math.toDegrees(b), Math.toDegrees(c)};
     }
 
     /**

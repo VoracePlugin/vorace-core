@@ -305,6 +305,11 @@ pantin:
   # dès que le coude plie. Exemple : [babel:fer]
   armures-manches-courtes: []
 
+# (1.26.0) armes tenues par le corps animé
+armes:
+  # bâtons, sceptres, orbes, grimoires : pas de coup au corps à corps (ni dégâts ni geste de frappe) ; leurs sorts viennent des classes
+  magie-sans-corps-a-corps: true
+
 surveillance:
   # Reconstruit le pack tout seul quand un pack source ou un objet change (par exemple après /meg reload).
   actif: true

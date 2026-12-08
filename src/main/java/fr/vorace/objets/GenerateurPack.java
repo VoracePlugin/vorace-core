@@ -160,7 +160,22 @@ public final class GenerateurPack {
             c.addProperty("index", OUVERT);
             c.add("on_true", o);
             c.add("on_false", repos);
-            return c;
+            // (1.26.0, Antoine : « il faudrait que je le voie en première personne ouvert aussi ») : la main du jeu, à la
+            // première personne, le tient ouvert elle aussi
+            JsonObject choix = new JsonObject();
+            choix.addProperty("type", "minecraft:select");
+            choix.addProperty("property", "minecraft:display_context");
+            JsonArray cas = new JsonArray();
+            JsonObject premiere = new JsonObject();
+            JsonArray quand = new JsonArray();
+            quand.add("firstperson_righthand");
+            quand.add("firstperson_lefthand");
+            premiere.add("when", quand);
+            premiere.add("model", o.deepCopy());
+            cas.add(premiere);
+            choix.add("cases", cas);
+            choix.add("fallback", c);
+            return choix;
         }
         if (!Files.isRegularFile(modeles.resolve(base + "_tension_0.json"))) return repos;
         JsonObject[] t = new JsonObject[3];
