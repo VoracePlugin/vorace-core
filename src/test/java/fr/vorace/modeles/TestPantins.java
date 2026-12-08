@@ -183,12 +183,12 @@ public final class TestPantins {
             if ("poing_droit".equals(mv.parties().get(k).nom())) poingD = k;
             if ("poing_gauche".equals(mv.parties().get(k).nom())) poingG = k;
         }
-        // arc bandé : la main de l'arc en (4,4 ; 23,2 ; -9,6) pixels, celle de la corde sous la mâchoire en (-5,4 ; 22,8 ; -3,0) ;
-        // un modèle au yaw 0 regarde vers +z : x et z changent de signe
+        // arc bandé (1.23.2, corps de profil) : la main de l'arc en (-2 ; 23,4 ; -11,6) pixels, celle de la corde devant le
+        // menton en (-2 ; 23,4 ; -4,6), sur la ligne de visée ; un modèle au yaw 0 regarde vers +z : x et z changent de signe
         List<Animateur.Couche> bande = List.of(new Animateur.Couche(mv.animations().get("viser_arc"), 1.0, 1f, true));
         Animateur.Pose[] arc = Animateur.posesCompletes(mv, bande, 0f, 1f, 0f, 0f);
-        verifier(arc[poingD].translation().distance(-4.4f / 16, 23.2f / 16, 9.6f / 16) < 0.01f
-                && arc[poingG].translation().distance(5.4f / 16, 22.8f / 16, 3.0f / 16) < 0.01f,
+        verifier(arc[poingD].translation().distance(2.0f / 16, 23.4f / 16, 11.6f / 16) < 0.01f
+                && arc[poingG].translation().distance(2.0f / 16, 23.4f / 16, 4.6f / 16) < 0.01f,
             "arc bandé : les mains là où le script les pose (même calcul que Blockbench)");
         // l'arc bandé qui respire (viser_arc_tenu) commence sur la dernière pose de la traction : pas de saut entre les deux,
         // et sa boucle se referme
@@ -200,9 +200,10 @@ public final class TestPantins {
                 && t1[poingD].translation().distance(t0[poingD].translation()) < 1e-4f && t1[poingG].translation().distance(t0[poingG].translation()) < 1e-4f,
             "arc bandé tenu : il part de la fin de la traction et sa boucle se referme");
         // visée : regard 30° vers le bas, la main de l'arc descend ; 30° vers le haut, elle monte ; sans geste, rien ne bouge
+        // (1.23.2 : de profil, l'épaule de l'arc est devant, la main n'est plus qu'à 7 px devant elle : 3 px de course)
         Animateur.Pose[] bas = Animateur.posesCompletes(mv, bande, 0f, 1f, 0f, 0f, 30f), haut = Animateur.posesCompletes(mv, bande, 0f, 1f, 0f, 0f, -30f);
         Animateur.Pose[] sans = Animateur.posesCompletes(mv, List.of(), 0f, 1f, 0f, 0f, 30f), nu = Animateur.posesCompletes(mv, List.of(), 0f, 1f, 0f, 0f);
-        verifier(bas[poingD].translation().y < arc[poingD].translation().y - 0.2f && haut[poingD].translation().y > arc[poingD].translation().y + 0.2f
+        verifier(bas[poingD].translation().y < arc[poingD].translation().y - 0.15f && haut[poingD].translation().y > arc[poingD].translation().y + 0.15f
                 && sans[poingD].translation().distance(nu[poingD].translation()) < 1e-5f,
             "visée : les bras du geste suivent le regard vers le haut et le bas");
         verifier(ArmuresPantin.couches(java.util.Map.of("CHEST", "minecraft:diamond", "HEAD", "minecraft:turtle_scute")).size() == 5
