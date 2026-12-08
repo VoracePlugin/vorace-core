@@ -340,8 +340,26 @@ public final class Pantins implements Listener {
                 if (!m.aGeste(p, nom) && nom.endsWith("_droite")) nom = nom.substring(0, nom.length() - 7);
                 if (!m.aGeste(p, nom)) continue;
                 if (!m.gesteJoueur(p, nom, false)) return;
+                if (nom.startsWith("degainer_")) {
+                    // (1.26.2, Antoine : « faut gérer le truc » entre l'animation et l'arme) : l'arme reste rangée pendant que
+                    // la main va la chercher ; elle passe dans la main à l'événement « prendre » du geste
+                    double t = m.instantEvenement(p, nom, "prendre");
+                    if (t > 0) {
+                        long tics = Math.max(1, Math.round(t * 20));
+                        degaines.put(p.getUniqueId(), new long[]{apres, System.currentTimeMillis() + tics * 50});
+                        porter(p);
+                        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                            long[] dg = degaines.get(p.getUniqueId());
+                            if (dg != null && System.currentTimeMillis() >= dg[1] - 60) degaines.remove(p.getUniqueId());
+                            if (permanent(p)) porter(p);
+                        }, tics);
+                    }
+                    return;
+                }
                 if (nom.startsWith("rengainer_") && !nom.matches("rengainer_(g|d|dos)") && rangee != null) {
-                    double d = m.dureeAnimation(p, nom);
+                    // l'arme reste dans la main jusqu'à l'événement « ranger » (la main au fourreau), puis la main revient vide
+                    double d = m.instantEvenement(p, nom, "ranger");
+                    if (d <= 0) d = m.dureeAnimation(p, nom);
                     long tics = Math.max(1, Math.round(d * 20));
                     rengaines.put(p.getUniqueId(), new Object[]{rangee, avant, System.currentTimeMillis() + tics * 50});
                     porter(p);
@@ -358,6 +376,20 @@ public final class Pantins implements Listener {
 
     /** (1.26.1) Arme en train d'être rengainée : {objet, emplacement de la barre, fin (ms)}. Gardée en main jusqu'à la fin. */
     private final Map<UUID, Object[]> rengaines = new ConcurrentHashMap<>();
+
+    /** (1.26.2) Arme qu'on dégaine et que la main n'a pas encore prise : {emplacement de la barre, fin (ms)}. */
+    private final Map<UUID, long[]> degaines = new ConcurrentHashMap<>();
+
+    /** Emplacement de l'arme encore rangée pendant le début du dégainer, ou -1. */
+    private int degaine(Player p) {
+        long[] d = degaines.get(p.getUniqueId());
+        if (d == null) return -1;
+        if (System.currentTimeMillis() > d[1] || p.getInventory().getHeldItemSlot() != (int) d[0]) {
+            degaines.remove(p.getUniqueId());
+            return -1;
+        }
+        return (int) d[0];
+    }
 
     /** L'arme que le joueur rengaine en ce moment, ou null. */
     private Object[] rengaine(Player p) {
@@ -516,9 +548,9 @@ public final class Pantins implements Listener {
     /** Inclinaison de l'arme dans le poing par famille (tenue2.py : « e ») : son axe y est (0, sin e, -cos e). */
     static final Map<String, Integer> INCLINAISON = Map.ofEntries(Map.entry("lance", 62), Map.entry("baton", 30),
         Map.entry("hache", 40), Map.entry("masse", 40), Map.entry("focus", 30), Map.entry("fronde", 25), Map.entry("arbalete", -90));
-    /** Longueur de l'arme et ce qui dépasse derrière le poing (pixels, mesurés sur la forge v3e du 8 déc.). */
+    /** Longueur de l'arme et ce qui dépasse derrière le poing (pixels, mesurés sur la forge v3f du 8 déc.). */
     static final Map<String, int[]> LONGUEUR = Map.ofEntries(Map.entry("epee", new int[]{26, 4}), Map.entry("rapiere", new int[]{29, 4}),
-        Map.entry("espadon", new int[]{34, 8}), Map.entry("katana", new int[]{33, 6}), Map.entry("lance", new int[]{50, 18}),
+        Map.entry("espadon", new int[]{34, 8}), Map.entry("katana", new int[]{33, 6}), Map.entry("lance", new int[]{56, 9}),
         Map.entry("hast", new int[]{50, 19}), Map.entry("hache", new int[]{26, 5}), Map.entry("grandehache", new int[]{33, 14}),
         Map.entry("masse", new int[]{22, 5}), Map.entry("maillet", new int[]{28, 12}), Map.entry("fleau", new int[]{14, 3}),
         Map.entry("dague", new int[]{17, 3}), Map.entry("baton", new int[]{30, 11}), Map.entry("focus", new int[]{24, 5}),
@@ -530,9 +562,8 @@ public final class Pantins implements Listener {
      * mains (poignée en haut), l'arc et l'arbalète (à plat sur le dos).
      */
     // (1.26.1, Antoine : « la hache, elle doit être dans le dos, je t'ai dit. Au milieu du dos ») : la hache barbue revient
-    // dans le dos, au milieu, en travers comme l'arc, le fer en haut vers l'épaule droite
-    static final java.util.Set<String> TETE_EN_HAUT = java.util.Set.of("lance", "hast", "baton", "grandehache", "maillet", "focus",
-        "hache");
+    // dans le dos, au milieu, en travers comme l'arc (1.26.2 : le fer en bas)
+    static final java.util.Set<String> TETE_EN_HAUT = java.util.Set.of("lance", "hast", "baton", "grandehache", "maillet", "focus");
     static final java.util.Set<String> DANS_LE_DOS = java.util.Set.of("espadon", "lance", "hast", "grandehache", "maillet", "baton",
         "focus", "arc", "arbalete", "hache");
 
@@ -559,7 +590,7 @@ public final class Pantins implements Listener {
         int tenu = p.getInventory().getHeldItemSlot();
         Object[] rg = rengaine(p);
         for (int k = 0; k < 9; k++) {
-            if (k == tenu || (rg != null && k == (int) rg[1])) continue;
+            if ((k == tenu && degaine(p) != k) || (rg != null && k == (int) rg[1])) continue;
             ItemStack o = p.getInventory().getItem(k);
             String f = prise(o);
             if (f == null || !LONGUEUR.containsKey(f)) continue;
@@ -622,14 +653,17 @@ public final class Pantins implements Listener {
         if ("arc".equals(f)) {
             // (1.26.0, Antoine : « faut vraiment qu'il soit accroché au milieu du dos ») : comme les archers d'autrefois, l'arc
             // en travers du dos, la poignée au milieu entre les omoplates, le haut vers l'épaule droite
-            org.joml.Vector3f diag = v(Math.sin(Math.toRadians(35)), Math.cos(Math.toRadians(35)), 0);
-            return poing(v(0, 18.5, z), axe, diag, v(0, 0, 1), platPoing);
+            // (1.26.2, Antoine : « faut juste qu'il flotte au niveau de derrière le dos […] là il tape le sol ») : plus haut (la
+            // prise de l'arc n'est pas en son milieu), centré sur le dos, à 40°, un pixel plus loin du dos : rien sous y = 4
+            org.joml.Vector3f diag = v(Math.sin(Math.toRadians(40)), Math.cos(Math.toRadians(40)), 0);
+            return poing(v(-4, 26.5, z + 1), axe, diag, v(0, 0, 1), platPoing);
         }
         if ("hache".equals(f)) {
-            // milieu de la hache au milieu du dos (y 16,5), en travers à 35°, le fer en haut vers l'épaule droite
+            // milieu de la hache au milieu du dos (y 16,5), en travers à 35° ; (1.26.2, Antoine : « mets la tête vers le bas
+            // pour que ce soit plus logique ») le manche en haut vers l'épaule droite, le fer en bas à gauche
             org.joml.Vector3f diag = v(Math.sin(Math.toRadians(35)), Math.cos(Math.toRadians(35)), 0);
-            prise = v(0, 16.5, z).sub(new org.joml.Vector3f(diag).mul(lg[0] / 2f - lg[1]));
-            return poing(prise, axe, diag, v(0, 0, 1), platPoing);
+            prise = v(0, 16.5, z).add(new org.joml.Vector3f(diag).mul(lg[0] / 2f - lg[1]));
+            return poing(prise, axe, new org.joml.Vector3f(diag).negate(), v(0, 0, 1), platPoing);
         }
         boolean teteEnHaut = f != null && TETE_EN_HAUT.contains(f);
         double a = Math.toRadians(lg[0] > 40 && !"lance".equals(f) && !"hast".equals(f) ? 28 : 38);
@@ -1485,6 +1519,8 @@ public final class Pantins implements Listener {
         // (1.26.1) arme qu'on rengaine : encore dans la main jusqu'à ce que le geste la pose au fourreau
         Object[] rg = toujours ? rengaine(p) : null;
         if (rg != null && prise(droite) == null) { droite = (ItemStack) rg[0]; d = true; }
+        // (1.26.2) arme qu'on dégaine : encore rangée tant que la main ne l'a pas prise
+        if (toujours && d && degaine(p) == p.getInventory().getHeldItemSlot()) { droite = new ItemStack(Material.AIR); d = false; }
         // arc que le joueur bande : dessiné tendu dans la main de son pantin (un affichage d'objet reste sinon au repos)
         if (p.isHandRaised() && p.getActiveItem().getType() == Material.BOW) {
             if (p.getActiveItemHand() == EquipmentSlot.OFF_HAND) { if (g) gauche = ObjetsCaches.tendu(gauche); }

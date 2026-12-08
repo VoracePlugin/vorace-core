@@ -3216,10 +3216,16 @@ public final class Modeles {
                     // la rotation voulue au final est Ry(-90°), donc Ry(+90°) ici, et le (-0,5, -0,5, -0,5) du jeu se compense
                     // dans ce repère retourné. Avant, la compensation s'ajoutait au lieu de s'annuler : l'écu flottait à
                     // près d'un bloc et demi du bras (retour d'Antoine du 8 déc.).
+                    // 1.26.1 (Antoine, captures du 8 déc. 15 h 31 : l'écu à un bloc du bras, couché au sol en bloquant) : la
+                    // compensation de la 1.23.2 supposait un demi-tour de l'affichage qui n'existe pas dans ce repère (les objets
+                    // tenus, posés par TENUE, le prouvent) : l'erreur valait 16 px dehors et 16 px le long du poing. L'écu est
+                    // maintenant tenu exactement comme le bouclier du jeu dans la main gauche : prise du jeu (TENUE), puis le
+                    // réglage « troisième personne, main gauche » du jeu, retourné comme le jeu le retourne pour la main
+                    // gauche (rotation y -90°, translation (-10, 6, 12)) ; le décalage (-0,5) du jeu reste celui des objets tenus.
                     float e = ech.x;
-                    rot = new Quaternionf(p.rotation()).rotateY((float) (Math.PI / 2));
-                    tr.add(new Quaternionf(p.rotation()).transform(bout(a).add(-3f, 4f, 0).div(16f).mul(e)));
-                    tr.add(new Quaternionf(rot).rotateY((float) Math.PI).transform(new Vector3f(0.5f, 0.5f, 0.5f).mul(e)));
+                    rot = new Quaternionf(p.rotation()).mul(TENUE).rotateY((float) (-Math.PI / 2));
+                    tr.add(new Quaternionf(p.rotation()).transform(bout(a).add(0, 0, -2f).div(16f).mul(e)));
+                    tr.add(new Quaternionf(p.rotation()).mul(TENUE).transform(new Vector3f(-10f, 6f, 12f).div(16f).mul(e)));
                 } else if (main(a) == 8) {
                     // orbe : tourne autour du haut du corps (un tour en 4 s), à hauteur d'épaule, en montant et descendant
                     // doucement ; elle tourne aussi sur elle-même
@@ -3228,9 +3234,15 @@ public final class Modeles {
                     // (1.26.1, Antoine : « que quand elle tourne, ce soit un peu plus smooth […] et la faire un peu plus grande ») :
                     // un tour en 12 s (les pas d'une image à l'autre se voient deux fois moins), à peine de montée, 1,3 fois
                     // plus grande
-                    double ang = (System.currentTimeMillis() % 12000L) / 12000.0 * Math.PI * 2;
-                    float ox = 12f + (float) Math.cos(ang) * 0.3f, oz = -5f + (float) Math.sin(ang) * 0.3f;
-                    float oy = 24.5f + (float) Math.sin(ang * 2) * 0.5f;
+                    // (1.26.2, Antoine : « faut pas qu'elle bouge en rond, faut qu'elle flotte vraiment autour de moi et
+                    // qu'elle fasse des petits va-et-vient un peu partout », « des fois elle passe dans mon bras ») : une
+                    // dérive lente faite de sinus de périodes sans multiple commun (elle ne refait jamais le même chemin), plus
+                    // loin du bras droit (centre à 15 px, au plus 2 px vers lui)
+                    long ms = System.currentTimeMillis();
+                    double ang = (ms % 12000L) / 12000.0 * Math.PI * 2, s = (ms % 3_600_000L) / 1000.0;
+                    float ox = 15f + (float) (1.5 * Math.sin(0.53 * s) + 0.5 * Math.sin(1.37 * s + 1));
+                    float oy = 24.5f + (float) (1.2 * Math.sin(0.71 * s + 2) + 0.4 * Math.sin(1.9 * s));
+                    float oz = -4f + (float) (2.0 * Math.sin(0.37 * s + 0.5) + 0.6 * Math.sin(1.13 * s + 3));
                     double[] pv = modele.parties().get(k).pivot();
                     Vector3f piv = pv == null ? new Vector3f() : new Vector3f((float) pv[0], (float) pv[1], (float) pv[2]);
                     tr.add(new Quaternionf(p.rotation()).transform(new Vector3f(ox, oy, oz).sub(piv).div(16f).mul(ech)));
@@ -3565,7 +3577,9 @@ public final class Modeles {
         // 1.25.0
         "eb1956c7c6477ce1b26ceb8c82a7e58dc2708db608ef0b7473098c781e665eeb",
         // 1.26.0
-        "4c46ca4791f4ffafc1e2c61e7fd13bf257ad461619654bfa670ec5cc4208f6fc");
+        "4c46ca4791f4ffafc1e2c61e7fd13bf257ad461619654bfa670ec5cc4208f6fc",
+        // 1.26.1
+        "3b1b8bbc04c17a77d97f03b229ea178a0b92e0e43d42bb4acf7476522bc24224");
 
     static String empreinte(byte[] octets) {
         try {

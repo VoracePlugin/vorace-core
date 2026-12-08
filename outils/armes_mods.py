@@ -271,12 +271,31 @@ def gestes_tir_mods():
         Rc = BC.mm(BC.mm(BC.mat(EFK["racine"]["rotation"]), BC.mat(EFK["corps_bas"]["rotation"])),
                    BC.mat(EFK["corps_haut"]["rotation"]))
         corps = lambda v: BC.mv(BC.tr(Rc), v)
-        bras["bras_droit_haut"] = dict(EFK["bras_droit_haut"])
+        # (1.26.2, Antoine : « je fais un angle droit un peu chelou ») : le corps tourne deux fois moins qu'Epic Fight, et le
+        # bras de l'arc est recalculé pour viser droit devant (la flèche passe juste à gauche du visage)
+        TOUR = float(_os.environ.get("ARC_TOUR", "1.7"))
+        for o in ("racine", "corps_bas", "corps_haut", "tete"):
+            EFK[o]["rotation"] = tuple(TOUR * v for v in EFK[o]["rotation"])
+        VX = float(_os.environ.get("ARC_VX", "0.0"))
+        Rc = BC.mm(BC.mm(BC.mat(EFK["racine"]["rotation"]), BC.mat(EFK["corps_bas"]["rotation"])),
+                   BC.mat(EFK["corps_haut"]["rotation"]))
+        corps = lambda v: BC.mv(BC.tr(Rc), v)
+        vise = corps(_unite((VX, 0.06, -1.0)))
+        meilleur = None
+        for xr in range(-130, -49, 1):
+            for yr in range(-60, 61, 1):
+                d_ = direction_main((float(xr), float(yr), 0.0))
+                sc = sum(p_ * q_ for p_, q_ in zip(d_, vise))
+                if meilleur is None or sc > meilleur[0]:
+                    meilleur = (sc, xr, yr)
+        bras["bras_droit_haut"] = {"rotation": (float(meilleur[1]), float(meilleur[2]), 0.0),
+                                   "position": EFK["bras_droit_haut"]["position"]}
         arc = poing_oriente("arc", bras["bras_droit_haut"]["rotation"], corps(HAUT), corps((0.0, 0.0, 1.0)))
     # (Antoine : « voir l'arc devant et vraiment tirer la corde ») : la main gauche va chercher l'encoche de la flèche
     # (modèle _tension_2), coude plié et levé vers l'arrière, comme un archer
     encoche = point_objet("arc", bras["bras_droit_haut"], arc, (23.6, 9.75, 8.0))
-    g_haut, g_bas = globals()["bras"]("gauche", encoche, corps(_unite((-0.7, 0.35, 0.6))))
+    # coude gauche en arrière et à peine levé (plus d'angle droit en l'air)
+    g_haut, g_bas = globals()["bras"]("gauche", encoche, corps(_unite((-0.55, -0.05, 0.85))))
     bras["bras_gauche_haut"] = {"rotation": g_haut, "position": (0.0, 0.0, 0.0)}
     bras["bras_gauche_bas"] = {"rotation": g_bas, "position": (0.0, 0.0, 0.0)}
 
@@ -601,10 +620,10 @@ def _effets(evts):
 BOUTS = {
     'epee': ((0.4, 4.4, -21.3), (-0.2, -0.1, -21.0), (-0.4, 4.4, -21.3), (0.7, 1.8, 4.7), (0.7, -5.1, 1.8), (0.7, 3.0, 4.6), (-0.7, 1.8, 4.7), (-0.7, -5.3, 0.2), (-0.7, -5.1, 1.8), (-1.8, 1.3, -2.4), (-0.7, 8.8, -6.0), (-0.7, 4.0, 3.7), (0.7, 8.8, -6.0), (0.7, 4.0, 3.7), (0.2, -0.1, -21.0), (0.7, -5.3, 0.2), (1.8, 1.3, -2.4)),
     'rapiere': ((0.5, 2.0, 4.5), (0.5, 2.8, 4.5), (-0.5, 2.0, 4.5), (0.2, 0.0, -25.1), (-0.2, -0.4, -25.1), (-0.2, 0.0, -25.1), (-0.5, -5.2, -2.5), (-0.5, -5.2, -2.1), (-1.2, 1.3, -2.8), (-0.5, 8.7, -3.3), (-0.5, 3.6, 3.7), (0.5, -5.2, -2.1), (0.5, 8.7, -3.3), (0.5, 3.6, 3.7), (0.2, -0.4, -25.1), (0.5, -5.2, -2.5), (1.2, 1.3, -2.8)),
-    'espadon': ((1.9, 3.3, 6.3), (1.9, 4.7, 5.4), (1.9, 0.3, 5.8), (-1.9, 3.3, 6.3), (-0.5, -0.7, -27.6), (0.5, -0.1, -27.6), (0.5, -0.7, -27.6), (-0.5, -4.8, -24.3), (-1.8, -9.8, -1.9), (-1.8, -9.8, -1.6), (-0.5, -0.1, -27.6), (-3.2, 1.1, -2.1), (-2.9, 1.7, 5.7), (-0.5, 4.5, -25.2), (-1.8, 13.3, -3.6), (-1.9, 4.7, 5.4), (1.8, -9.8, -1.6), (1.9, 1.8, 6.4), (0.5, 4.5, -25.2), (1.8, 13.3, -3.6), (0.5, -4.8, -24.3), (1.8, -9.8, -1.9), (3.2, 1.1, -2.1), (2.9, 1.7, 5.7)),
-    'katana': ((0.5, 1.4, 6.1), (0.5, 0.9, 5.7), (0.5, 3.6, 5.9), (-2.4, 1.2, 5.6), (2.4, 1.2, 5.6), (0.4, 3.8, -29.2), (-0.1, 3.6, -29.2), (1.8, 5.0, -28.8), (-1.8, 5.0, -28.8), (-0.4, 3.7, -29.2), (-9.9, 1.1, -2.9), (-2.4, 0.5, 5.3), (-9.9, 1.1, -2.1), (-2.8, 1.8, 5.2), (-9.9, 2.5, -2.2), (-2.4, 4.4, 5.0), (-0.1, 3.1, -28.7), (-0.0, -2.5, -2.6), (0.0, 6.0, -2.6), (0.5, 4.1, 5.5), (0.4, 3.7, -29.2), (9.9, 1.1, -2.9), (2.4, 0.5, 5.3), (9.9, 1.1, -2.1), (2.9, 1.8, 5.2), (9.9, 2.5, -2.2), (2.4, 4.4, 5.0)),
-    'lance': ((0.3, -15.1, 9.5), (0.3, -15.5, 8.9), (-0.3, -15.1, 9.5), (-0.2, 29.4, -15.0), (0.2, 29.7, -14.3), (0.2, 29.4, -15.0), (-0.9, -14.2, 6.9), (-0.9, -15.2, 8.3), (-0.9, -14.5, 9.6), (-0.3, 21.9, -16.9), (-1.5, 12.9, -6.2), (-0.2, 29.7, -14.3), (-0.3, 24.7, -4.1), (0.9, -14.2, 6.9), (0.9, -14.5, 9.6), (0.3, 24.7, -4.1), (0.9, -15.2, 8.3), (0.3, 21.9, -16.9), (1.5, 12.9, -6.2)),
-    'hast': ((0.2, -1.0, -39.1), (-0.2, -1.8, -39.0), (-0.2, -1.0, -39.1), (0.3, 3.3, 20.1), (0.3, 4.2, 20.0), (-0.3, 3.3, 20.1), (-0.2, -11.9, -29.0), (-0.7, -17.1, -19.4), (-1.0, 2.9, 19.5), (-1.8, -0.2, -15.6), (-0.3, 9.3, -21.4), (-1.0, 4.5, 19.4), (0.7, -17.1, -19.4), (0.3, 9.3, -21.4), (0.2, -11.9, -29.0), (1.0, 2.9, 19.5), (1.8, -0.2, -15.6), (1.0, 4.5, 19.4)),
+    'espadon': ((0.7, 3.1, 6.3), (0.7, 2.0, 6.4), (-0.7, 3.1, 6.3), (-0.2, -0.6, -27.6), (0.2, -0.2, -27.6), (0.2, -0.6, -27.6), (-0.2, -3.9, -24.4), (-0.7, -7.5, -2.1), (-0.7, -7.5, -1.8), (-0.2, -0.2, -27.6), (-1.3, 1.2, -2.1), (-0.7, 2.0, 6.4), (-0.2, 3.6, -25.1), (-0.7, 11.0, -3.4), (-0.7, 4.2, 5.5), (0.7, -7.5, -1.8), (0.2, 3.6, -25.1), (0.7, 11.0, -3.4), (0.7, 4.2, 5.5), (0.2, -3.9, -24.4), (0.7, -7.5, -2.1), (1.3, 1.2, -2.1)),
+    'katana': ((0.5, 1.4, 6.1), (0.5, 0.9, 5.7), (0.5, 3.6, 5.9), (-0.5, 1.4, 6.1), (0.4, 3.8, -29.2), (-0.1, 3.6, -29.2), (-0.4, 3.8, -29.2), (-0.4, 3.7, -29.2), (-0.0, -1.6, -2.7), (-0.7, 0.7, 5.4), (-1.8, 1.3, -2.1), (0.0, 5.2, -2.5), (-0.5, 4.1, 5.5), (-0.1, 3.1, -28.7), (0.5, 4.1, 5.5), (0.4, 3.7, -29.2), (0.7, 0.7, 5.4), (1.8, 1.3, -2.1)),
+    'lance': ((-0.2, 42.2, -21.9), (0.3, 42.6, -21.1), (-0.3, 42.2, -21.9), (0.3, 42.2, -21.9), (0.3, -13.3, 8.5), (0.3, -13.6, 7.9), (-0.3, -13.3, 8.5), (-0.9, -12.8, 6.3), (-0.9, -13.3, 7.4), (-0.9, -12.7, 8.6), (-0.3, 41.5, -22.0), (-1.6, 24.0, -12.2), (-0.9, -11.5, 8.8), (-0.3, 42.6, -21.1), (-0.4, 28.4, -6.6), (0.9, -12.8, 6.3), (0.9, -11.5, 8.8), (0.3, 42.3, -20.5), (0.9, -13.3, 7.4), (0.9, -12.7, 8.6), (0.3, 41.5, -22.0), (1.6, 24.0, -12.2), (0.4, 28.4, -6.6)),
+    'hast': ((-0.2, -1.8, -39.0), (-0.3, 44.2, -22.9), (0.2, -1.8, -39.0), (0.9, 4.2, 16.8), (0.9, 2.8, 16.9), (-0.9, 4.2, 16.8), (-0.2, -11.9, -29.0), (-0.7, -17.1, -19.4), (-0.9, 0.7, 15.7), (-0.2, -1.0, -39.1), (-1.8, -0.2, -15.6), (-0.9, 2.8, 16.9), (-0.3, 44.6, -22.1), (-0.3, 44.3, -21.4), (0.7, -17.1, -19.4), (0.9, 0.7, 15.7), (0.2, -1.0, -39.1), (0.3, 44.6, -22.1), (0.3, 44.3, -21.4), (0.2, -11.9, -29.0), (1.8, -0.2, -15.6), (0.3, 44.2, -22.9)),
     'hache': ((0.7, -0.6, 4.0), (0.7, 0.8, 4.1), (0.7, -1.5, 3.3), (-0.7, -0.6, 4.0), (-0.2, 7.3, -23.7), (1.1, 16.1, -14.2), (-0.2, 6.6, -23.8), (0.2, 7.3, -23.7), (-0.2, 5.2, -22.9), (-0.7, -1.8, 1.9), (-0.7, -1.5, 3.3), (-1.4, 12.2, -13.0), (-0.7, 0.8, 4.1), (-1.1, 16.1, -14.2), (-1.0, 16.8, -10.7), (-1.0, 16.3, -10.1), (0.7, -1.8, 1.9), (0.2, 8.1, -23.0), (1.0, 16.8, -10.7), (1.0, 16.3, -10.1), (0.2, 5.2, -22.9), (0.2, 6.6, -23.8), (1.4, 12.2, -13.0)),
     'grandehache': ((-0.2, -19.5, -19.3), (0.2, 15.1, -22.3), (0.2, -19.5, -19.3), (0.9, 4.6, 11.3), (0.9, 2.2, 11.9), (0.9, 6.1, 9.3), (-0.9, 4.6, 11.3), (-0.9, -0.4, 9.9), (-0.2, 15.1, -22.3), (-1.8, -0.2, -15.7), (-0.9, 2.2, 11.9), (-0.2, 16.5, -21.4), (-0.9, 17.2, -13.7), (0.2, -18.4, -7.7), (0.2, 16.5, -21.4), (0.2, 17.3, -12.7), (0.9, -0.4, 9.9), (1.8, -0.2, -15.7), (0.9, 17.2, -13.7)),
     'masse': ((-0.7, -0.7, 4.1), (-0.7, -1.6, 3.4), (0.7, -0.7, 4.1), (0.2, 13.8, -13.1), (-0.2, 12.8, -13.9), (-0.2, 13.8, -13.1), (-0.5, 6.6, -12.1), (-0.7, -2.0, 1.9), (-0.2, 12.1, -13.9), (-3.9, 9.5, -8.0), (-0.7, 0.8, 4.3), (-0.2, 14.0, -12.4), (-0.5, 12.3, -5.6), (0.2, 14.0, -12.4), (0.5, 12.3, -5.6), (0.5, 6.6, -12.1), (0.7, -2.0, 1.9), (0.7, -1.6, 3.4), (0.2, 12.1, -13.9), (3.9, 9.5, -8.0), (0.7, 0.8, 4.3)),
@@ -612,7 +631,7 @@ BOUTS = {
     'fleau': ((11.3, 2.0, 3.3), (11.3, 2.0, 2.9), (7.4, 2.2, 6.1), (10.3, -0.5, 3.5), (10.3, 5.0, 3.0), (-1.0, 2.7, -5.6), (-1.1, 3.1, 5.0), (-1.0, -0.2, -4.9), (-1.0, 3.3, -5.2), (-0.7, 0.7, 5.2), (-1.2, 1.1, -3.7), (-0.7, 1.9, 6.0), (-0.9, 4.1, 3.2), (-0.7, 4.2, 4.9), (6.8, -1.9, 3.2), (7.4, -1.9, 3.6), (1.0, 2.7, -5.6), (1.0, 3.3, -5.2), (6.8, 6.5, 2.9), (7.4, 0.5, -5.1), (10.3, -0.5, 3.1), (9.9, -0.9, 3.5), (7.4, 2.5, -5.3)),
     'dague': ((0.6, 1.9, 3.9), (0.6, 2.8, 3.8), (-0.6, 1.9, 3.9), (0.0, 0.9, -15.0), (-0.0, 0.5, -14.9), (-0.2, 0.7, -15.0), (0.2, 0.7, -15.0), (-0.6, -1.9, -2.1), (-0.6, 0.7, 3.1), (-1.8, 1.3, -2.1), (-0.5, 1.9, -14.1), (-0.6, 5.6, -2.0), (-0.6, 3.8, 2.9), (0.6, 0.7, 3.1), (0.5, 1.9, -14.1), (0.6, 5.6, -2.0), (0.6, 3.7, 3.0), (0.6, -1.9, -2.1), (1.8, 1.3, -2.1), (0.6, 3.8, 2.9)),
     'katar': ((-0.5, 4.2, -2.4), (-0.5, 4.2, 2.4), (0.5, 4.2, -2.4), (0.1, -12.1, -0.1), (-0.1, -12.1, 0.1), (0.4, -12.1, -0.1), (-0.4, -12.1, -0.1), (-0.4, -12.1, 0.1), (-0.7, -0.5, -0.4), (0.4, -12.1, 0.1), (0.7, -0.5, -0.4), (0.5, 3.6, 2.4), (0.5, 4.2, 2.4)),
-    'baton': ((-2.7, 12.1, -16.5), (-4.1, 11.9, -16.2), (1.1, 10.8, -16.7), (-2.7, 11.2, -17.0), (0.3, -3.6, 9.1), (-0.3, -3.1, 9.4), (0.3, -3.1, 9.4), (-5.5, 10.5, -15.8), (-0.7, -3.7, 8.5), (-0.3, -3.6, 9.1), (-5.6, 9.1, -11.4), (-0.7, -2.5, 9.2), (-5.5, 11.4, -15.3), (0.6, 10.4, -16.4), (0.7, -3.7, 8.5), (-2.3, 11.2, -17.0), (-2.3, 12.1, -16.5), (0.7, -2.5, 9.2), (5.6, 8.8, -12.6), (5.0, 9.5, -13.8), (1.1, 12.0, -15.9), (5.0, 10.2, -13.4)),
+    'baton': ((-8.2, 12.3, -15.9), (-11.0, 11.8, -15.1), (1.1, 10.8, -16.7), (-8.2, 10.7, -16.9), (0.6, -3.8, 9.0), (-0.6, -2.9, 9.5), (1.4, -4.2, 8.2), (1.4, -2.0, 9.5), (-11.0, 10.1, -16.0), (-1.4, -4.2, 8.2), (-11.0, 10.6, -13.0), (-1.4, -2.0, 9.5), (-4.6, 9.2, -16.1), (-4.6, 10.8, -17.2), (0.6, -2.9, 9.5), (-4.6, 12.5, -16.2), (5.6, 8.8, -12.6), (5.0, 9.5, -13.8), (1.1, 12.0, -15.9), (5.0, 10.2, -13.4)),
     'focus': ((-0.5, 0.3, 4.2), (0.5, 0.3, 4.2), (-0.5, -0.8, 3.5), (0.5, 10.9, -17.1), (-0.5, 10.9, -17.1), (0.5, 12.4, -16.3), (-4.6, 8.6, -13.5), (-1.6, -0.4, 2.9), (-2.1, 9.9, -16.3), (-4.6, 9.8, -11.9), (-1.6, 0.7, 3.5), (-2.1, 12.1, -15.0), (-4.6, 10.4, -12.5), (2.1, 9.9, -16.3), (0.5, -0.8, 3.5), (0.4, 0.9, 3.9), (4.6, 8.6, -13.5), (1.6, -0.4, 2.9), (4.6, 9.8, -11.9), (1.6, 0.7, 3.5), (2.1, 12.1, -15.0), (4.6, 10.4, -12.5)),
 }
 SOL_MIN = 1.0
@@ -681,6 +700,107 @@ def garde_sol(k, f):
         loc = BC.sub(BC.mv(BC.tr(Rb), BC.sub(pos, Pb)), BC.sub(BC.PIVOT["poing_droit"], BC.PIVOT["bras_droit_bas"]))
         k["poing_droit"] = (BC.euler(Q), (-loc[0], loc[1], loc[2]))
     return k
+
+# (1.26.2, Antoine : « essaye vraiment qu'à chaque fois quand on rengaine, dégaine, ça ne rentre pas dans le corps ») : boîtes
+# du corps (repère de chaque os, pixels, un demi-pixel de marge) et correction de l'arme tenue qui les traverse
+_CORPS = {"corps_bas": ((-4.5, 12.0, -2.5), (4.5, 18.0, 2.5)), "corps_haut": ((-4.5, 17.5, -2.5), (4.5, 24.0, 2.5)),
+          "tete": ((-4.5, 24.0, -4.5), (4.5, 32.5, 4.5)),
+          "jambe_droite_haut": ((-0.5, 0.0, -2.5), (4.5, 12.0, 2.5)), "jambe_gauche_haut": ((-4.5, 0.0, -2.5), (0.5, 12.0, 2.5))}
+
+
+def _echantillons(f):
+    """Points de l'arme dans le repère du poing : ses bouts et des points vers eux depuis la prise."""
+    G = (0.0, 0.0, -2.0)
+    pts = []
+    for e in BOUTS.get(f, ()):
+        for u in (0.35, 0.6, 0.8, 1.0):
+            pts.append(tuple(g + (x - g) * u for g, x in zip(G, e)))
+    return pts
+
+
+def _dans_corps(k, pts_monde):
+    n = 0
+    for o, (lo, hi) in _CORPS.items():
+        if o.startswith("jambe"):
+            P, R = _monde(k, "racine")
+            piv, ppar = BC.PIVOT[o], (0.0, 0.0, 0.0)
+            base = BC.add(P, BC.mv(R, piv))
+        else:
+            base, R = _monde(k, o)
+            piv = BC.PIVOT[o]
+        for q in pts_monde:
+            l = BC.add(BC.mv(BC.tr(R), BC.sub(q, base)), piv)
+            if all(a_ < x < b_ for a_, x, b_ in zip(lo, l, hi)):
+                n += 1
+    return n
+
+
+_AXES_HC = [_unite(v) for v in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1), (1, 1, 0), (-1, 1, 0),
+                                (1, -1, 0), (-1, -1, 0), (0, 1, 1), (0, 1, -1), (0, -1, 1), (0, -1, -1), (1, 0, 1),
+                                (-1, 0, 1), (1, 0, -1), (-1, 0, -1))]
+
+
+def _poser_arme(k, R2, G):
+    """Poing droit tourné (monde R2) autour de la prise G (monde), comme garde_sol."""
+    Pb, Rb = _monde(k, "bras_droit_bas")
+    Q = BC.mm(BC.tr(Rb), R2)
+    pos = BC.sub(G, BC.mv(R2, (0.0, 0.0, -2.0)))
+    loc = BC.sub(BC.mv(BC.tr(Rb), BC.sub(pos, Pb)), BC.sub(BC.PIVOT["poing_droit"], BC.PIVOT["bras_droit_bas"]))
+    k["poing_droit"] = (BC.euler(Q), (-loc[0], loc[1], loc[2]))
+
+
+def hors_corps(images, f):
+    """Sort l'arme tenue du corps image par image (rotation la plus petite autour de la prise), puis lisse les corrections."""
+    pts = _echantillons(f)
+    if not pts:
+        return images
+    corr = []
+    prec = None
+    for t, k in images:
+        Pp, Rp = _monde(k, "poing_droit")
+        G = BC.add(Pp, BC.mv(Rp, (0.0, 0.0, -2.0)))
+        monde = lambda R_: [BC.add(Pp, BC.mv(R_, q)) for q in pts]
+        if _dans_corps(k, monde(Rp)) == 0:
+            corr.append((0.0, 0.0, 0.0))
+            prec = None
+            continue
+        meilleur = None
+        for ang in range(10, 181, 10):
+            cands = sorted(_AXES_HC, key=lambda ax: -sum(a_ * b_ for a_, b_ in zip(ax, prec)) if prec else 0)
+            for ax in cands:
+                R2 = BC.mm(_rot_axe(ax, _m.radians(ang)), Rp)
+                Pq = BC.sub(G, BC.mv(R2, (0.0, 0.0, -2.0)))
+                if _dans_corps(k, [BC.add(Pq, BC.mv(R2, q)) for q in pts]) == 0:
+                    meilleur = tuple(a_ * _m.radians(ang) for a_ in ax)
+                    break
+            if meilleur:
+                break
+        corr.append(meilleur or (0.0, 0.0, 0.0))
+        prec = _unite(meilleur) if meilleur else None
+    # la première image (l'arme à sa place de rangement) ne bouge pas : l'arme rangée y est dessinée telle quelle
+    corr[0] = (0.0, 0.0, 0.0)
+    # lissage (fenêtre de ±3 images) : pas de saut d'une image à l'autre
+    n = len(corr)
+    lisse = []
+    for i in range(n):
+        acc, w = [0.0, 0.0, 0.0], 0.0
+        for j in range(max(0, i - 3), min(n, i + 4)):
+            c = 1.0 / (1 + abs(i - j))
+            acc = [a_ + c * b_ for a_, b_ in zip(acc, corr[j])]
+            w += c
+        v = tuple(a_ / w for a_ in acc)
+        if sum(x * x for x in corr[i]) > sum(x * x for x in v):
+            v = corr[i]
+        lisse.append(v)
+    for (t, k), v in zip(images, lisse):
+        a_ = _m.sqrt(sum(x * x for x in v))
+        if a_ < 1e-6:
+            continue
+        Pp, Rp = _monde(k, "poing_droit")
+        G = BC.add(Pp, BC.mv(Rp, (0.0, 0.0, -2.0)))
+        _poser_arme(k, BC.mm(_rot_axe(tuple(x / a_ for x in v), a_), Rp), G)
+    return images
+
 
 def coup_ef(nom, f, anim, haut, ecu=False):
     """Coup d'Epic Fight : fondu depuis la pose de repos (convertTime), l'animation à sa vitesse, retour au repos.
@@ -774,11 +894,11 @@ def generer_mods():
 # l'extérieur), l'arme sort dans son axe puis passe devant et finit dans la pose de repos de la famille.
 
 INCLINAISON = {"lance": 62, "baton": 30, "hache": 40, "masse": 40, "focus": 30, "fronde": 25, "arbalete": -90}
-LONGUEUR = {"epee": (26, 4), "rapiere": (29, 4), "espadon": (34, 8), "katana": (33, 6), "lance": (50, 18), "hast": (50, 19),
+LONGUEUR = {"epee": (26, 4), "rapiere": (29, 4), "espadon": (34, 8), "katana": (33, 6), "lance": (56, 9), "hast": (50, 19),
             "hache": (26, 5), "grandehache": (33, 14), "masse": (22, 5), "maillet": (28, 12), "fleau": (14, 3),
             "dague": (17, 3), "baton": (30, 11), "focus": (24, 5), "fronde": (25, 4), "arc": (32, 16), "arbalete": (18, 4),
             "livre": (10, 5), "katar": (16, 3)}
-TETE_EN_HAUT = ("lance", "hast", "baton", "grandehache", "maillet", "focus", "hache")
+TETE_EN_HAUT = ("lance", "hast", "baton", "grandehache", "maillet", "focus")
 DANS_LE_DOS = ("espadon", "lance", "hast", "grandehache", "maillet", "baton", "focus", "arc", "arbalete", "hache")
 
 
@@ -795,6 +915,9 @@ def rangement(f, lieu):
     plat_poing = (0.0, 0.0, -1.0) if f == "arbalete" else _unite((-0.816, -0.572, 0.05)) if f == "arc" else (1.0, 0.0, 0.0)
     if lieu in ("g", "d"):
         c = -1.0 if lieu == "g" else 1.0
+        if f == "livre":
+            # grimoire pendu à la ceinture, à plat contre la cuisse (Pantins.rangement)
+            return (5.0 * c, 12.0, -0.5), _rot_vers(axe, plat_poing, _unite((0.05 * c, -1.0, 0.2)), (c, 0.0, 0.0))
         if f == "katana":
             return (3.2 * c, 14.6, -4.2), _rot_vers(axe, (0.0, 1.0, 0.0), _unite((0.32 * c, 0.02, 0.95)), (0.0, -1.0, 0.0))
         return (4.6 * c, 13.6, -3.0), _rot_vers(axe, plat_poing, _unite((0.1 * c, -0.66, 0.74)), (c, 0.0, 0.0))
@@ -804,12 +927,17 @@ def rangement(f, lieu):
         prise = BC.sub((0.0, 22.5, z + 0.6), tuple(v * (L - bk - 1) for v in vers))
         return prise, _rot_vers(axe, plat_poing, vers, (0.0, 0.0, 1.0))
     if f == "arc":
-        a = _m.radians(35)
-        return (0.0, 18.5, z), _rot_vers(axe, plat_poing, (_m.sin(a), _m.cos(a), 0.0), (0.0, 0.0, 1.0))
+        # (1.26.2, Antoine : « faut juste qu'il flotte au niveau de derrière le dos […] là il tape le sol ») : plus haut (la prise
+        # de l'arc n'est pas en son milieu), centré sur le dos, à 40°, un pixel plus loin du dos : rien sous y = 4
+        a = _m.radians(40)
+        return (-4.0, 26.5, z + 1.0), _rot_vers(axe, plat_poing, (_m.sin(a), _m.cos(a), 0.0), (0.0, 0.0, 1.0))
     if f == "hache":
+        # (1.26.2, Antoine : « mets la tête vers le bas pour que ce soit plus logique ») : le manche en haut vers l'épaule
+        # droite, à portée de main, le fer en bas à gauche
         a = _m.radians(35)
         haut = (_m.sin(a), _m.cos(a), 0.0)
-        return BC.sub((0.0, 16.5, z), tuple(v * (L / 2 - bk) for v in haut)), _rot_vers(axe, plat_poing, haut, (0.0, 0.0, 1.0))
+        return BC.add((0.0, 16.5, z), tuple(v * (L / 2 - bk) for v in haut)), \
+            _rot_vers(axe, plat_poing, tuple(-v for v in haut), (0.0, 0.0, 1.0))
     a = _m.radians(28 if L > 40 and f not in ("lance", "hast") else 38)
     haut = (_m.sin(a), _m.cos(a), 0.0)
     lc = L * _m.cos(a)
@@ -1022,7 +1150,9 @@ def degainer_mods(f, lieu):
         main0 = BC.add(prise, tuple(v * lam for v in vers))
         p0 = BC.sub(main0, BC.mv(Rs, (0.0, 0.0, -2.0)))
         tw = [(0.0, (-4.0, -16.0, 0.0)), (0.3, (-3.0, -10.0, 0.0)), (0.6, (0.0, -2.0, 0.0)), (1.0, (0.0, 0.0, 0.0))]
-        mains = [(0.0, p0), (0.3, (7.5, 28.0, -1.0)), (0.6, (6.5, 22.0, -8.5))]
+        # (1.26.2, Antoine : « le bras, il fait un truc chelou […] pour les armes qui se rangent dans le dos ») : la main reste
+        # près de l'épaule (au-dessus, puis devant le haut de la poitrine) au lieu de partir loin devant, bras tendu
+        mains = [(0.0, p0), (0.3, (8.0, 28.5, 0.5)), (0.6, (7.5, 24.0, -5.0))]
         pole = (0.9, 0.3, 0.3)
     # l'arme : dans l'axe du fourreau au début, qui sort en glissant (même rotation), puis tourne vers la pose de repos
     # arme rangée pointe en bas dans le dos (épée à deux mains) : elle sort pointe en l'air avant de passer devant (sans
@@ -1092,18 +1222,53 @@ def degainer_mods(f, lieu):
         images.append((t, k))
     if hasattr(degainer_mods, "_cache"):
         del degainer_mods._cache
+    hors_corps(images, f)
     pistes = {}
     for o in images[0][1]:
         pistes[o] = {"rotation": Lin((t, k[o][0]) for t, k in images), "position": Lin((t, k[o][1]) for t, k in images)}
     nom = "degainer_%s%s" % (f, "_droite" if lieu == "d" else "")
-    # (1.26.1) rengainer = le même geste à l'envers, un peu plus lent : l'arme reste dans la main (Pantins la garde) et finit
-    # au fourreau, dans l'axe où elle y est rangée (Antoine : « l'épée est déjà dans son fourreau, faudrait basculer le truc »)
-    LENT = 1.35
-    TR = round(T * LENT, 3)
-    inverse = {o: {c: Lin((round(TR - t * LENT, 4), v) for t, v in reversed(list(tr))) for c, tr in canaux.items()}
-               for o, canaux in pistes.items()}
-    _remplacer(_animation_mods("rengainer_%s%s" % (f, "_droite" if lieu == "d" else ""), TR, "once", inverse))
-    return _remplacer(_animation_mods(nom, T, "once", pistes))
+    # (1.26.2, Antoine : « à la dernière seconde, elle fait de la merde […] accompagne le mouvement jusqu'à la fin », « elles
+    # font pas le même temps quand tu ranges et quand tu la mets, il faut gérer le truc ») : sortir et ranger sont le même
+    # chemin, à la même vitesse, chacun avec sa main vide :
+    #   dégainer = la main vide va jusqu'à l'arme rangée (le chemin du geste, à l'envers), « prendre », puis le geste ;
+    #   rengainer = le geste à l'envers jusqu'au fourreau, « ranger », puis la main vide revient par le même chemin.
+    # Pantins garde l'arme rangée jusqu'à « prendre » et dans la main jusqu'à « ranger ».
+    A = 0.35
+    pas = 0.025
+    n = len(images) - 1
+
+    def cle(s_):
+        """Clés du geste à la fraction s_ (0 : main sur l'arme rangée, 1 : repos), entre deux images."""
+        x = max(0.0, min(1.0, s_)) * n
+        i = min(n - 1, int(x))
+        u = x - i
+        k0, k1 = images[i][1], images[i + 1][1]
+        return {o: tuple(tuple(a_ + (b_ - a_) * u for a_, b_ in zip(k0[o][c], k1[o][c])) for c in (0, 1)) for o in k0}
+
+    gauche0 = {o: images[0][1][o] for o in ("bras_gauche_haut", "bras_gauche_bas")}
+
+    def main_vide(s_):
+        k = cle(s_)
+        k.update(gauche0)
+        return k
+
+    def ecrire(nom_, morceaux, evt):
+        imgs = []
+        t0 = 0.0
+        for duree, f_ in morceaux:
+            m_ = int(round(duree / pas))
+            for i in range(m_ + (1 if f_ is morceaux[-1][1] else 0)):
+                imgs.append((round(t0 + i * pas, 4), f_(i / m_)))
+            t0 = round(t0 + m_ * pas, 4)
+        p_ = {o: {"rotation": Lin((t, k[o][0]) for t, k in imgs), "position": Lin((t, k[o][1]) for t, k in imgs)}
+              for o in imgs[0][1]}
+        an = _animation_mods(nom_, t0, "once", p_)
+        an["animators"]["effects"] = _effets([evt])
+        return _remplacer(an)
+
+    ecrire("rengainer_%s%s" % (f, "_droite" if lieu == "d" else ""),
+           [(T, lambda u: cle(1.0 - u)), (A, lambda u: main_vide(u))], (T, "ranger"))
+    return ecrire(nom, [(A, lambda u: main_vide(1.0 - u)), (T, lambda u: cle(u))], (A, "prendre"))
 
 
 def rengainer_mods(lieu):
@@ -1131,7 +1296,7 @@ def rengainer_mods(lieu):
 
 def degainer_tous_mods(seules=()):
     for f in LONGUEUR:
-        if f not in ARMES or (seules and f not in seules) or f in ("livre", "katar"):
+        if f not in ARMES or (seules and f not in seules) or f == "katar":
             continue
         if f in DANS_LE_DOS:
             degainer_mods(f, "dos")

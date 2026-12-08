@@ -1,5 +1,30 @@
 # Journal des changements
 
+## 1.26.2 (8 déc.) — mod 0.9.2 (inchangé)
+
+7e retour d'Antoine du 8 déc. sur la 1.26.1 :
+- **Écu** (« il est encore pire, il est plus loin maintenant », captures : à un bloc du bras, couché au sol en bloquant) : la
+  compensation de la 1.23.2 supposait un demi-tour qui n'existe pas ; l'erreur valait 16 px dehors et 16 px le long du
+  poing. L'écu est maintenant tenu exactement comme le bouclier du jeu en main gauche (prise du jeu, réglage main gauche du
+  jeu retourné comme le jeu le fait).
+- **Sortir et ranger** (« à la dernière seconde, elle fait de la merde […] accompagne le mouvement jusqu'à la fin », « elles
+  font pas le même temps quand tu ranges et quand tu la mets ») : même chemin, même vitesse dans les deux sens. Pour sortir,
+  la main vide va chercher l'arme rangée (l'arme reste à sa place jusqu'à l'événement « prendre »), puis la sort ; pour
+  ranger, l'arme rentre au fourreau (« ranger »), puis la main vide revient.
+- **Rien dans le corps** (« essaye vraiment qu'à chaque fois quand on rengaine, dégaine, ça ne rentre pas dans le corps ») :
+  à chaque image du geste, l'arme qui traverserait le tronc, la tête ou les jambes tourne autour de la prise juste ce qu'il
+  faut, en douceur.
+- **Dans le dos** (« le bras il fait un truc chelou ») : la main reste près de l'épaule au lieu de partir loin devant.
+- **Hache barbue** (« mets la tête vers le bas ») : le manche en haut vers l'épaule droite, le fer en bas.
+- **Grimoire** (« garder le livre en main, le fermer et le mettre à ta ceinture ») : il a son geste pour sortir et ranger.
+- **Orbe** (« faut pas qu'elle bouge en rond, faut qu'elle flotte vraiment autour de moi », « des fois elle passe dans mon
+  bras ») : elle dérive lentement sans jamais refaire le même chemin, plus loin du bras droit.
+- **Arc dans le dos** (« il tape le sol ») : plus haut, centré, à 40° : rien sous 4 px.
+- **Arc bandé** (« la ficelle [ne doit pas passer] à travers le corps », « un angle droit un peu chelou ») : le corps se met
+  de profil comme un archer, la corde et la flèche passent à gauche de la tête ; le coude qui tire reste en arrière, à peine
+  levé.
+- **Lances** (forge v3f, prise vers le talon) : longueur 56 px, la longueur est devant.
+
 ## 1.26.1 (8 déc.) — mod 0.9.2
 
 6e retour d'Antoine du 8 déc. sur la 1.26.0 : « les animations […] sont trop bien », mais :
