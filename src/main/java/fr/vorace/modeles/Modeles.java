@@ -664,6 +664,14 @@ public final class Modeles {
         return impact;
     }
 
+    /** (1.26.1) Durée (secondes) d'une animation du pantin permanent du joueur, ou 0. */
+    public double dureeAnimation(Player joueur, String animation) {
+        Instance i = instances.get(joueur.getUniqueId());
+        if (i == null || !i.pantin) return 0;
+        Animation a = i.trouver(animation);
+        return a == null ? 0 : a.duree();
+    }
+
     /**
      * (1.26.0) Instant (secondes) d'un événement « timeline » d'une animation du pantin permanent du joueur (les coups des
      * armes portent « impact » et « enchainer »), ou -1.
@@ -3166,7 +3174,7 @@ public final class Modeles {
                     Transformation trSoi = new Transformation(new Vector3f(tr.getTranslation()).add(recul), tr.getLeftRotation(), tr.getScale(),
                         tr.getRightRotation());
                     if (mod) lierMod(partiesSoi[k], k, p, trSoi.getTranslation(), trSoi.getLeftRotation(), trSoi.getScale(), trSoi.getRightRotation(),
-                        porteK, true, MarqueSoi.bras(modele, k), siege, recul);
+                        porteK, true, false, siege, recul);
                     envoyer(partiesSoi[k], cachee(trSoi), envoyeesSoi, k, premiere || veille ? 0 : intervalle);
                 }
                 tr = cachee(tr);
@@ -3217,12 +3225,16 @@ public final class Modeles {
                     // doucement ; elle tourne aussi sur elle-même
                     // 1.23.2 (Antoine, 8 déc. : « qu'elle flotte près de moi sans trop bouger ») : elle reste devant l'épaule
                     // droite, hors du corps et du bras, monte et descend d'un pixel et dérive à peine ; elle tourne sur elle-même
-                    double ang = (System.currentTimeMillis() % 6000L) / 6000.0 * Math.PI * 2;
-                    float ox = 11.5f + (float) Math.cos(ang) * 0.6f, oz = -5f + (float) Math.sin(ang) * 0.6f;
-                    float oy = 24f + (float) Math.sin(ang * 2) * 1.0f;
+                    // (1.26.1, Antoine : « que quand elle tourne, ce soit un peu plus smooth […] et la faire un peu plus grande ») :
+                    // un tour en 12 s (les pas d'une image à l'autre se voient deux fois moins), à peine de montée, 1,3 fois
+                    // plus grande
+                    double ang = (System.currentTimeMillis() % 12000L) / 12000.0 * Math.PI * 2;
+                    float ox = 12f + (float) Math.cos(ang) * 0.3f, oz = -5f + (float) Math.sin(ang) * 0.3f;
+                    float oy = 24.5f + (float) Math.sin(ang * 2) * 0.5f;
                     double[] pv = modele.parties().get(k).pivot();
                     Vector3f piv = pv == null ? new Vector3f() : new Vector3f((float) pv[0], (float) pv[1], (float) pv[2]);
                     tr.add(new Quaternionf(p.rotation()).transform(new Vector3f(ox, oy, oz).sub(piv).div(16f).mul(ech)));
+                    ech = new Vector3f(ech).mul(1.3f);
                     rot = new Quaternionf(p.rotation()).rotateY((float) ang).mul(TENUE);
                 } else if (main(a) >= 5) {
                     // arme rangée : un poing invisible la tient dans le dos ou à la hanche (Pantins.rangement)
@@ -3250,8 +3262,10 @@ public final class Modeles {
                     boolean sansArme = (main(a) == 1 || main(a) == 2) && permanent && !animationDemandee() && mainDuJeu()
                         && (forcee == null || fr.vorace.mod.Lecteur.mouvement(forcee));
                     // toute sa copie est marquée : le shader du pack l'efface à la première personne, on la voit en F5
+                    // (1.26.1, Antoine : « on voit 0 main, on voit juste l'arme qui se bouge ») : le mod ne dessine à la
+                    // première personne que les objets tenus, ni les bras ni ce qu'ils portent
                     if (mod) lierMod(armuresSoi[a], k, p, new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite, porteA, true,
-                        main(a) != 0 && main(a) != 3 && main(a) < 5 || MarqueSoi.bras(modele, k), siege, recul);
+                        main(a) == 1 || main(a) == 2, siege, recul);
                     envoyer(armuresSoi[a], cachee(new Transformation(new Vector3f(tr).add(recul), rot, sansArme ? new Vector3f() : ech, droite)),
                         armuresEnvoyeesSoi, a, premiere || veille ? 0 : intervalle);
                 }
@@ -3549,7 +3563,9 @@ public final class Modeles {
         // 1.24.0
         "aa85b8b63b8e877533469e6a3dd9881b1b8b5978a82d15cf25da42f8c2a96b69",
         // 1.25.0
-        "eb1956c7c6477ce1b26ceb8c82a7e58dc2708db608ef0b7473098c781e665eeb");
+        "eb1956c7c6477ce1b26ceb8c82a7e58dc2708db608ef0b7473098c781e665eeb",
+        // 1.26.0
+        "4c46ca4791f4ffafc1e2c61e7fd13bf257ad461619654bfa670ec5cc4208f6fc");
 
     static String empreinte(byte[] octets) {
         try {

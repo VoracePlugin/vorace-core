@@ -340,8 +340,9 @@ public final class VoraceClient implements ClientModInitializer {
                 if (peau == null || squelette == null) continue;
                 PlayerSkin skin = joueur.getSkin();
                 boolean soi = c.base() == moi && premierePersonne;
-                // à la première personne, hors compétence : la main du jeu, rien du corps animé
-                if (soi && !brasDuCorps) continue;
+                // à la première personne : rien du corps animé (0.9.2, Antoine : « on voit 0 main, on voit juste l'arme qui se
+                // bouge ») ; pendant un coup ou une compétence, seuls les objets tenus suivent les gestes (dessiner)
+                if (soi) continue;
                 Vec3 pieds = c.place() == null ? joueur.getPosition(partiel) : new Vec3(c.place()[0], c.place()[1], c.place()[2]);
                 int lumiere = LevelRenderer.getLightColor(monde, BlockPos.containing(pieds.x, pieds.y + joueur.getEyeHeight(), pieds.z));
                 int voile = c.teinte() == 2 ? OverlayTexture.pack(OverlayTexture.u(0f), OverlayTexture.v(true))

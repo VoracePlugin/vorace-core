@@ -1,5 +1,31 @@
 # Journal des changements
 
+## 1.26.1 (8 déc.) — mod 0.9.2
+
+6e retour d'Antoine du 8 déc. sur la 1.26.0 : « les animations […] sont trop bien », mais :
+- **Rengainer** (« l'épée est déjà dans son fourreau ») : l'arme reste dans la main jusqu'à la fin du geste de rengainer,
+  puis seulement va à sa place ; chaque famille a son rengainer (le dégainer joué à l'envers, plus lent).
+- **Katana** (« je veux qu'il soit tout le temps dégainé quand on l'a dans la main ») : en main, il est tenu à deux mains en
+  garde, la lame devant, d'après la garde d'Epic Fight (`hold_longsword`).
+- **Dory et lances** (« il faut aussi qu'il ait des attaques de lance ») : le premier coup est un estoc (trident d'Epic
+  Fight), puis les deux coups de lance à deux mains.
+- **Haches** (« fallait que ce soit sur toutes les armes, pas juste sur la barbe ») : la grande hache frappe comme la hache
+  barbue, plus un coup lourd.
+- **Hache barbue** (« elle doit être dans le dos […] au milieu du dos ») : en travers du milieu du dos, le fer en haut vers
+  l'épaule droite.
+- **Première personne** (« on voit 0 main, on voit juste l'arme qui se bouge ») : le mod ne dessine plus ni les bras ni le
+  corps à la première personne ; pendant un coup, seule l'arme suit le geste.
+- **Écu** (« ça n'a pas changé du tout ») : la pose « objet en main gauche » du jeu tournait l'avant-bras de 32° par-dessus
+  les mouvements de l'écu ; elle n'est plus jouée quand la main gauche tient un écu : la plaque reste le long de l'avant-bras.
+- **Bâton** (« des pieds à la tête », « un peu plus bas ») et **sceptre** (« à peu près tenu comme le bâton ») : longueurs de
+  la forge v3e, bâton plus bas dans le dos, sceptre tenu debout comme le bâton.
+- **Orbe** (« un peu plus smooth […] un peu plus grande ») : un tour en 12 s au lieu de 6, presque sans montée, 1,3 fois plus
+  grande.
+- **Arc bandé** (« dégueulasse comme avant ») : la visée d'Epic Fight (`bow_aim_mid`, en miroir : l'arc dans la main
+  droite), bras de l'arc tendu vers la cible, corps tourné d'un tiers, la main gauche à l'encoche.
+- Longueurs des lances et des armes d'hast à jour (forge v3e) ; plus de bouts mesurés sur chaque arme : la hallebarde ne
+  touche plus le sol pendant ses coups, le maillet non plus.
+
 ## 1.26.0 (8 déc.) — mod 0.9.1
 
 5e retour d'Antoine du 8 déc. sur la 1.25.0 : « les directions des épées [j'aime bien], mais les directions du corps, je suis

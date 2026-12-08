@@ -326,17 +326,45 @@ public final class Pantins implements Listener {
             geste = "degainer_" + fn + ("d".equals(lieu) ? "_droite" : "");
         } else if (fa != null && LONGUEUR.containsKey(fa)) {
             String lieu = lieuRangee(p, apres, avant);
-            if (lieu != null) geste = "rengainer_" + lieu;
+            // (1.26.1) l'arme elle-même retourne au fourreau (« rengainer_epee », le dégainer à l'envers) : elle reste dans la
+            // main jusqu'à la fin du geste (Antoine : « l'animation qui rengaine, mais l'épée est déjà dans son fourreau »)
+            if (lieu != null) geste = "rengainer_" + fa + ("d".equals(lieu) ? "_droite" : "") + "|rengainer_" + lieu;
         }
         if (geste == null) return;
         final String g = geste;
+        final ItemStack rangee = ancien == null ? null : ancien.clone();
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             Modeles m = plugin.modeles();
             if (m == null || !p.isOnline() || gestes.containsKey(p.getUniqueId())) return;
-            String nom = g;
-            if (!m.aGeste(p, nom) && nom.endsWith("_droite")) nom = nom.substring(0, nom.length() - 7);
-            if (m.aGeste(p, nom)) m.gesteJoueur(p, nom, false);
+            for (String nom : g.split("\\|")) {
+                if (!m.aGeste(p, nom) && nom.endsWith("_droite")) nom = nom.substring(0, nom.length() - 7);
+                if (!m.aGeste(p, nom)) continue;
+                if (!m.gesteJoueur(p, nom, false)) return;
+                if (nom.startsWith("rengainer_") && !nom.matches("rengainer_(g|d|dos)") && rangee != null) {
+                    double d = m.dureeAnimation(p, nom);
+                    long tics = Math.max(1, Math.round(d * 20));
+                    rengaines.put(p.getUniqueId(), new Object[]{rangee, avant, System.currentTimeMillis() + tics * 50});
+                    porter(p);
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                        Object[] r = rengaines.get(p.getUniqueId());
+                        if (r != null && System.currentTimeMillis() >= (long) r[2] - 60) rengaines.remove(p.getUniqueId());
+                        if (permanent(p)) porter(p);
+                    }, tics);
+                }
+                return;
+            }
         }, 1);
+    }
+
+    /** (1.26.1) Arme en train d'être rengainée : {objet, emplacement de la barre, fin (ms)}. Gardée en main jusqu'à la fin. */
+    private final Map<UUID, Object[]> rengaines = new ConcurrentHashMap<>();
+
+    /** L'arme que le joueur rengaine en ce moment, ou null. */
+    private Object[] rengaine(Player p) {
+        Object[] r = rengaines.get(p.getUniqueId());
+        if (r == null) return null;
+        if (System.currentTimeMillis() > (long) r[2]) { rengaines.remove(p.getUniqueId()); return null; }
+        return r;
     }
 
     @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
@@ -487,13 +515,13 @@ public final class Pantins implements Listener {
 
     /** Inclinaison de l'arme dans le poing par famille (tenue2.py : « e ») : son axe y est (0, sin e, -cos e). */
     static final Map<String, Integer> INCLINAISON = Map.ofEntries(Map.entry("lance", 62), Map.entry("baton", 30),
-        Map.entry("hache", 40), Map.entry("masse", 40), Map.entry("focus", 25), Map.entry("fronde", 25), Map.entry("arbalete", -90));
-    /** Longueur de l'arme et ce qui dépasse derrière le poing (pixels, outils/mouvements_armes.py LONG). */
+        Map.entry("hache", 40), Map.entry("masse", 40), Map.entry("focus", 30), Map.entry("fronde", 25), Map.entry("arbalete", -90));
+    /** Longueur de l'arme et ce qui dépasse derrière le poing (pixels, mesurés sur la forge v3e du 8 déc.). */
     static final Map<String, int[]> LONGUEUR = Map.ofEntries(Map.entry("epee", new int[]{26, 4}), Map.entry("rapiere", new int[]{29, 4}),
-        Map.entry("espadon", new int[]{35, 8}), Map.entry("katana", new int[]{33, 6}), Map.entry("lance", new int[]{42, 15}),
-        Map.entry("hast", new int[]{46, 17}), Map.entry("hache", new int[]{26, 5}), Map.entry("grandehache", new int[]{33, 12}),
-        Map.entry("masse", new int[]{22, 5}), Map.entry("maillet", new int[]{28, 10}), Map.entry("fleau", new int[]{14, 3}),
-        Map.entry("dague", new int[]{17, 3}), Map.entry("baton", new int[]{42, 15}), Map.entry("focus", new int[]{24, 4}),
+        Map.entry("espadon", new int[]{34, 8}), Map.entry("katana", new int[]{33, 6}), Map.entry("lance", new int[]{50, 18}),
+        Map.entry("hast", new int[]{50, 19}), Map.entry("hache", new int[]{26, 5}), Map.entry("grandehache", new int[]{33, 14}),
+        Map.entry("masse", new int[]{22, 5}), Map.entry("maillet", new int[]{28, 12}), Map.entry("fleau", new int[]{14, 3}),
+        Map.entry("dague", new int[]{17, 3}), Map.entry("baton", new int[]{30, 11}), Map.entry("focus", new int[]{24, 5}),
         Map.entry("fronde", new int[]{25, 4}), Map.entry("arc", new int[]{32, 16}), Map.entry("arbalete", new int[]{18, 4}),
         Map.entry("livre", new int[]{10, 5}), Map.entry("katar", new int[]{16, 3}));
     /**
@@ -501,11 +529,12 @@ public final class Pantins implements Listener {
      * le temps le dos », sceptres et bâtons aussi). Les autres familles de LONGUEUR vont à la hanche, sauf l'épée à deux
      * mains (poignée en haut), l'arc et l'arbalète (à plat sur le dos).
      */
-    // (1.26.0) la hache barbue est une petite hache (Antoine : « c'est une petite hache […] et faut la récupérer d'une même
-    // manière ») : à la hanche, comme l'épée
-    static final java.util.Set<String> TETE_EN_HAUT = java.util.Set.of("lance", "hast", "baton", "grandehache", "maillet", "focus");
+    // (1.26.1, Antoine : « la hache, elle doit être dans le dos, je t'ai dit. Au milieu du dos ») : la hache barbue revient
+    // dans le dos, au milieu, en travers comme l'arc, le fer en haut vers l'épaule droite
+    static final java.util.Set<String> TETE_EN_HAUT = java.util.Set.of("lance", "hast", "baton", "grandehache", "maillet", "focus",
+        "hache");
     static final java.util.Set<String> DANS_LE_DOS = java.util.Set.of("espadon", "lance", "hast", "grandehache", "maillet", "baton",
-        "focus", "arc", "arbalete");
+        "focus", "arc", "arbalete", "hache");
 
     /** Baguette, éventail : à la ceinture, même si leur famille (focus) va dans le dos. */
     static boolean petitFocus(ItemStack o) {
@@ -528,8 +557,9 @@ public final class Pantins implements Listener {
         if (!permanent(p) || !plugin.getConfig().getBoolean("pantin.armes-rangees", true)) return l;
         ItemStack dos = null, g = null, d = null;
         int tenu = p.getInventory().getHeldItemSlot();
+        Object[] rg = rengaine(p);
         for (int k = 0; k < 9; k++) {
-            if (k == tenu) continue;
+            if (k == tenu || (rg != null && k == (int) rg[1])) continue;
             ItemStack o = p.getInventory().getItem(k);
             String f = prise(o);
             if (f == null || !LONGUEUR.containsKey(f)) continue;
@@ -573,10 +603,6 @@ public final class Pantins implements Listener {
                 // vers l'arrière le long de la hanche (la pointe du modèle se relève vers +y du poing : le dos de la lame)
                 return poing(v(3.2 * c, 14.6, -4.2), axe, v(0.32 * c, 0.02, 0.95).normalize(), v(0, -1, 0), v(0, 1, 0));
             }
-            if ("hache".equals(f)) {
-                // (1.26.0) la hache barbue à la ceinture comme l'épée, le manche plus couché pour que le fer ne traîne pas au sol
-                return poing(v(4.6 * c, 13.6, -3.0), axe, v(0.12 * c, -0.3, 0.95).normalize(), v(c, 0, 0), platPoing);
-            }
             // à la hanche, devant : la poignée haute, garde et pommeau qui dépassent au-dessus de la ceinture, la lame qui
             // descend en biais vers l'arrière le long de la cuisse (Antoine, 8 déc. : « remonte-la un peu »)
             return poing(v(4.6 * c, 13.6, -3.0), axe, v(0.1 * c, -0.66, 0.74).normalize(), v(c, 0, 0), platPoing);
@@ -599,6 +625,12 @@ public final class Pantins implements Listener {
             org.joml.Vector3f diag = v(Math.sin(Math.toRadians(35)), Math.cos(Math.toRadians(35)), 0);
             return poing(v(0, 18.5, z), axe, diag, v(0, 0, 1), platPoing);
         }
+        if ("hache".equals(f)) {
+            // milieu de la hache au milieu du dos (y 16,5), en travers à 35°, le fer en haut vers l'épaule droite
+            org.joml.Vector3f diag = v(Math.sin(Math.toRadians(35)), Math.cos(Math.toRadians(35)), 0);
+            prise = v(0, 16.5, z).sub(new org.joml.Vector3f(diag).mul(lg[0] / 2f - lg[1]));
+            return poing(prise, axe, diag, v(0, 0, 1), platPoing);
+        }
         boolean teteEnHaut = f != null && TETE_EN_HAUT.contains(f);
         double a = Math.toRadians(lg[0] > 40 && !"lance".equals(f) && !"hast".equals(f) ? 28 : 38);
         // ligne : x = 6,5 + tan(a) (y - 28) ; vers le haut, elle part à droite
@@ -612,7 +644,9 @@ public final class Pantins implements Listener {
         // (1.24.0) hache, sceptre (courts, tête en haut) : plus hauts dans le dos, la poignée à portée de la main droite qui
         // vient les dégainer par-dessus l'épaule
         boolean teteEnHaut0 = f != null && TETE_EN_HAUT.contains(f);
-        if (teteEnHaut0 && lg[0] <= 30) yBas = 16;
+        if (teteEnHaut0 && lg[0] <= 30 && !"baton".equals(f)) yBas = 16;
+        // (1.26.1, Antoine : « il faut le mettre un peu plus bas ») : le bâton de mage (30 px, des pieds à la tête) plus bas
+        if ("baton".equals(f)) yBas = 5;
         double xBas = 6.5 + Math.tan(a) * (yBas - 28);
         org.joml.Vector3f bas = v(xBas, yBas, z);
         if (teteEnHaut) {
@@ -881,6 +915,10 @@ public final class Pantins implements Listener {
      */
     private static String fond(Player p, Modeles m, ItemStack droite, ItemStack gauche) {
         boolean d = droite != null && !droite.getType().isAir(), g = gauche != null && !gauche.getType().isAir();
+        // (1.26.1, Antoine : « l'écu a toujours le même problème ») : l'écu est posé par les mouvements de sa famille
+        // (repos_epee_ecu, repos_ecu...) ; la pose « objet en main gauche » du jeu tournait l'avant-bras de 32° par-dessus et
+        // la plaque partait loin du corps, la face vers l'arrière
+        if (g && "ecu".equals(prise(gauche))) g = false;
         if (!d && !g) return null;
         // (1.22.5) arme à deux mains (clé vorace:deux_mains, pixels entre les poings) : les deux mains sur la poignée
         if (d && !g) {
@@ -1444,6 +1482,9 @@ public final class Pantins implements Listener {
         // pantin permanent : les deux mains ont toujours leur objet (de l'air si elles sont vides), pour que changer d'objet
         // ne fasse que changer l'objet affiché, sans refaire tout le pantin (il disparaissait un instant)
         boolean toujours = permanent(p);
+        // (1.26.1) arme qu'on rengaine : encore dans la main jusqu'à ce que le geste la pose au fourreau
+        Object[] rg = toujours ? rengaine(p) : null;
+        if (rg != null && prise(droite) == null) { droite = (ItemStack) rg[0]; d = true; }
         // arc que le joueur bande : dessiné tendu dans la main de son pantin (un affichage d'objet reste sinon au repos)
         if (p.isHandRaised() && p.getActiveItem().getType() == Material.BOW) {
             if (p.getActiveItemHand() == EquipmentSlot.OFF_HAND) { if (g) gauche = ObjetsCaches.tendu(gauche); }

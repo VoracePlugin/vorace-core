@@ -50,7 +50,7 @@ ARMES = {
                    mains="dg"),
     "baton": dict(recharge=0.75, affichage=(-150.0, 0.0, -180.0), coups=[J("two_handed_slash_horizontal_right"), J("two_handed_slash_horizontal_left"),
                                         J("two_handed_slam")]),
-    "focus": dict(recharge=0.625, affichage=(-155.0, 0.0, -180.0), coups=[J("one_handed_stab"), J("one_handed_slash_horizontal_right"), J("one_handed_stab")]),
+    "focus": dict(recharge=0.625, affichage=(-150.0, 0.0, -180.0), coups=[J("one_handed_stab"), J("one_handed_slash_horizontal_right"), J("one_handed_stab")]),
     "orbe": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_uppercut_right")],
                  mains=""),
     "livre": dict(recharge=0.625, bras=(-48.0, -38.0), coups=[J("one_handed_punch", True), J("one_handed_punch"), J("one_handed_uppercut_right")]),
@@ -201,6 +201,15 @@ def point_objet(objet, bras_k, poing_k, p_modele, cote="droit"):
     return BC.add(poing, BC.mv(Ra, BC.mv(Q, BC.add((0.0, 0.0, -2.0), BC.mv(BC.TENUE, v)))))
 
 
+def _miroir_cles(k):
+    """Clés {os: {canal: valeur}} pour l'autre côté (comme mouvements-pantin.miroir)."""
+    def autre(o):
+        return o.replace("droite", "\0").replace("gauche", "droite").replace("\0", "gauche") if "jambe" in o else \
+            o.replace("droit", "\0").replace("gauche", "droit").replace("\0", "gauche")
+    return {autre(o): {c: ((v[0], -v[1], -v[2]) if c == "rotation" else (-v[0], v[1], v[2])) for c, v in cs.items()}
+            for o, cs in k.items()}
+
+
 def bras_jeu(droit, gauche):
     """Bras droits du jeu (xRot, yRot, zRot en radians, pivots par défaut) → clés du pantin des bras."""
     p = {"head": [0, 0, 0, 0, 0, 0], "body": [0, 0, 0, 0, 0, 0], "rightLeg": [-1.9, 12, 0.1, 0, 0, 0],
@@ -249,6 +258,21 @@ def gestes_tir_mods():
     repos_gb = _val("repos", "bras_gauche_bas", "rotation", 0.0)
     # au repos : l'arc pend devant la hanche, le haut penché vers l'avant (rien ne touche le sol)
     arc0 = poing_oriente("arc", repos_d, _unite((0.0, 0.75, -0.66)), _unite((0.0, 0.66, 0.75)))
+    # (1.26.1, Antoine : « l'arc bandé est dégueulasse comme avant ») : la visée d'Epic Fight (biped/combat/bow_aim_mid,
+    # GPL-3.0) passée en miroir (Epic Fight tient l'arc de la main gauche, le pantin de la droite) : le bras de l'arc tendu
+    # vers la cible, le corps tourné d'un tiers, la tête vers la cible ; l'arc debout dans le poing, la main gauche à
+    # l'encoche comme avant
+    EFK = None
+    if _os.environ.get("ARC_EF", "1") == "1":
+        import epic_fight as _EF
+        a_ef = _EF.Anim("bow_aim_mid")
+        k_ef = _EF.vers_pantin(a_ef.monde(a_ef.duree), haut_seul=True)
+        EFK = _miroir_cles({o: {"rotation": tuple(v["rotation"]), "position": tuple(v["position"])} for o, v in k_ef.items()})
+        Rc = BC.mm(BC.mm(BC.mat(EFK["racine"]["rotation"]), BC.mat(EFK["corps_bas"]["rotation"])),
+                   BC.mat(EFK["corps_haut"]["rotation"]))
+        corps = lambda v: BC.mv(BC.tr(Rc), v)
+        bras["bras_droit_haut"] = dict(EFK["bras_droit_haut"])
+        arc = poing_oriente("arc", bras["bras_droit_haut"]["rotation"], corps(HAUT), corps((0.0, 0.0, 1.0)))
     # (Antoine : « voir l'arc devant et vraiment tirer la corde ») : la main gauche va chercher l'encoche de la flèche
     # (modèle _tension_2), coude plié et levé vers l'arrière, comme un archer
     encoche = point_objet("arc", bras["bras_droit_haut"], arc, (23.6, 9.75, 8.0))
@@ -275,8 +299,12 @@ def gestes_tir_mods():
         r["bras_gauche_bas"] = {"rotation": melange(repos_gb, bras["bras_gauche_bas"]["rotation"], u_bras)}
         r["poing_droit"] = {"rotation": melange(arc0["rotation"], arc["rotation"], u_bras),
                             "position": melange(arc0["position"], arc["position"], u_bras)}
-        r["racine"] = {"rotation": (0.0, PROFIL * u_bras, 0.0)}
-        r["tete"] = {"rotation": (0.0, -PROFIL * u_bras, 0.0)}
+        if EFK is None:
+            r["racine"] = {"rotation": (0.0, PROFIL * u_bras, 0.0)}
+            r["tete"] = {"rotation": (0.0, -PROFIL * u_bras, 0.0)}
+            return r
+        for o in ("racine", "corps_bas", "corps_haut", "tete"):
+            r[o] = {"rotation": melange((0.0, 0.0, 0.0), EFK[o]["rotation"], u_bras)}
         return r
 
     def ecrire(nom, T, boucle, f):
@@ -370,7 +398,9 @@ def variante_mods(mv_, nom, f, ecu=False, mains=None):
     mains = mains_de(f, ecu) if mains is None else mains
     if pose:
         fixe, _ = _pose_bc_fixe(pose, f)
-        kk = garde_sol({o: (k["rotation"], k["position"]) for o, k in fixe.items()}, f)
+        kk = {o: (k["rotation"], k["position"]) for o, k in fixe.items()}
+        kk.update(pose_garde(f) or {})
+        kk = garde_sol(kk, f)
         for o, k in kk.items():
             pistes[o] = {"rotation": k[0], "position": k[1]}
     else:
@@ -508,10 +538,12 @@ EF_COMBOS = {
     "rapiere": ["dagger_auto1", "sword_auto2", "spear_onehand_auto"],
     "espadon": ["greatsword_auto1", "greatsword_auto2"],
     "katana": ["uchigatana_auto1", "uchigatana_auto2", "uchigatana_auto3"],
-    "lance": ["spear_twohand_auto1", "spear_twohand_auto2"],
+    # (1.26.1, Antoine : « le dory […] il faut aussi qu'il ait des attaques de lance ») : un vrai piqué à deux mains d'abord
+    "lance": ["trident_auto1", "spear_twohand_auto1", "spear_twohand_auto2"],
     "hast": ["longsword_auto1", "longsword_auto2", "spear_twohand_auto1"],
     "hache": ["axe_auto1", "axe_auto2"],
-    "grandehache": ["greatsword_auto1", "greatsword_auto2"],
+    # (1.26.1, Antoine : les coups de la hache barbue « sur toutes les armes » : toutes les haches frappent comme elle)
+    "grandehache": ["axe_auto1", "axe_auto2", "greatsword_auto2"],
     "masse": ["axe_auto1", "axe_auto2", "sword_auto4"],
     "maillet": ["greatsword_auto1", "greatsword_auto2"],
     "fleau": ["axe_auto1", "axe_auto2", "sword_auto4"],
@@ -567,21 +599,21 @@ def _effets(evts):
 # l'arme (mesurés sur les modèles de la forge v3d, repère du poing : poignée en (0, 0, -2)) restent au-dessus du sol ; sinon le
 # poignet relève l'arme autour de la poignée, juste ce qu'il faut
 BOUTS = {
-    'epee': ((0.4, 4.4, -21.3), (-0.2, -0.1, -21.0), (-0.4, 4.4, -21.3), (0.7, 1.8, 4.7), (0.7, -5.1, 1.8), (0.7, 3.0, 4.6), (-0.7, 1.8, 4.7)),
-    'rapiere': ((0.5, 2.0, 4.5), (0.5, 2.8, 4.5), (-0.5, 2.0, 4.5), (0.2, 0.0, -25.1), (-0.2, -0.4, -25.1), (-0.2, 0.0, -25.1)),
-    'espadon': ((1.2, 3.5, 6.3), (1.2, 5.3, 5.4), (1.2, -0.3, 5.9), (-1.2, 3.5, 6.3), (-0.3, -0.8, -27.6), (0.4, 5.9, -25.3), (-0.4, -6.3, -24.2), (0.3, -0.8, -27.6)),
-    'katana': ((0.5, 1.4, 6.1), (0.7, -0.1, 5.4), (0.5, 3.6, 5.9), (-0.5, 1.4, 6.1), (0.4, 3.8, -29.2), (-0.1, 3.6, -29.2), (0.5, 6.6, -29.0), (-0.5, 6.6, -29.0)),
-    'lance': ((0.3, -12.6, 7.3), (0.3, -12.2, 8.0), (-0.3, -12.6, 7.3), (0.2, 25.2, -11.9), (-0.2, 24.8, -12.6), (-0.2, 25.2, -11.9)),
-    'hast': ((-0.3, -1.4, -33.9), (-0.2, -15.0, -24.3), (0.3, -0.5, -34.0), (0.3, -1.4, -33.9), (0.3, 3.9, 16.6), (0.3, 3.0, 16.7), (-0.3, 3.9, 16.6)),
-    'hache': ((0.7, -0.6, 4.0), (0.7, 0.8, 4.1), (0.7, -1.5, 3.3), (-0.7, -0.6, 4.0), (-0.2, 7.3, -23.7), (1.1, 16.1, -14.2), (-0.2, 6.6, -23.8), (0.2, 7.3, -23.7)),
-    'grandehache': ((-0.2, -19.5, -19.3), (0.2, 15.1, -22.3), (0.2, -19.5, -19.3), (0.9, 4.6, 11.3), (0.9, 2.2, 11.9), (0.9, 6.1, 9.3), (-0.9, 4.6, 11.3)),
-    'masse': ((-0.7, -0.7, 4.1), (-0.7, -1.6, 3.4), (0.7, -0.7, 4.1), (0.2, 13.8, -13.1), (-0.2, 12.8, -13.9), (-0.2, 13.8, -13.1)),
-    'maillet': ((1.1, 3.8, 10.0), (1.1, 5.5, 9.0), (-1.1, 0.1, 9.5), (-1.1, 3.8, 10.0), (-4.2, -2.3, -17.6), (4.2, 13.2, -18.6), (-4.2, -12.3, -16.3), (4.2, -2.3, -17.6)),
-    'fleau': ((11.3, 2.0, 3.3), (11.3, 2.0, 2.9), (7.4, 2.2, 6.1), (10.3, -0.5, 3.5), (10.3, 5.0, 3.0), (-1.0, 2.7, -5.6), (-1.1, 3.1, 5.0), (-1.0, -0.2, -4.9), (-1.0, 3.3, -5.2)),
-    'dague': ((0.6, 1.9, 3.9), (0.6, 2.8, 3.8), (-0.6, 1.9, 3.9), (0.0, 0.9, -15.0), (-0.0, 0.5, -14.9), (-0.2, 0.7, -15.0), (0.2, 0.7, -15.0)),
-    'katar': ((-0.5, 4.2, -2.4), (-0.5, 4.2, 2.4), (0.5, 4.2, -2.4), (0.1, -12.1, -0.1), (-0.1, -12.1, 0.1), (0.4, -12.1, -0.1), (-0.4, -12.1, -0.1)),
-    'baton': ((-3.8, 14.9, -23.8), (-7.7, 15.2, -21.4), (-1.3, 14.7, -23.3), (-3.8, 16.1, -23.0), (0.4, -5.1, 13.2), (-0.4, -5.1, 13.2), (0.4, -5.9, 12.8)),
-    'focus': ((-0.5, 0.7, 4.3), (0.5, 0.7, 4.3), (-0.5, -0.5, 3.8), (0.5, 9.4, -17.8), (-0.5, 9.4, -17.8), (0.5, 10.9, -17.1)),
+    'epee': ((0.4, 4.4, -21.3), (-0.2, -0.1, -21.0), (-0.4, 4.4, -21.3), (0.7, 1.8, 4.7), (0.7, -5.1, 1.8), (0.7, 3.0, 4.6), (-0.7, 1.8, 4.7), (-0.7, -5.3, 0.2), (-0.7, -5.1, 1.8), (-1.8, 1.3, -2.4), (-0.7, 8.8, -6.0), (-0.7, 4.0, 3.7), (0.7, 8.8, -6.0), (0.7, 4.0, 3.7), (0.2, -0.1, -21.0), (0.7, -5.3, 0.2), (1.8, 1.3, -2.4)),
+    'rapiere': ((0.5, 2.0, 4.5), (0.5, 2.8, 4.5), (-0.5, 2.0, 4.5), (0.2, 0.0, -25.1), (-0.2, -0.4, -25.1), (-0.2, 0.0, -25.1), (-0.5, -5.2, -2.5), (-0.5, -5.2, -2.1), (-1.2, 1.3, -2.8), (-0.5, 8.7, -3.3), (-0.5, 3.6, 3.7), (0.5, -5.2, -2.1), (0.5, 8.7, -3.3), (0.5, 3.6, 3.7), (0.2, -0.4, -25.1), (0.5, -5.2, -2.5), (1.2, 1.3, -2.8)),
+    'espadon': ((1.9, 3.3, 6.3), (1.9, 4.7, 5.4), (1.9, 0.3, 5.8), (-1.9, 3.3, 6.3), (-0.5, -0.7, -27.6), (0.5, -0.1, -27.6), (0.5, -0.7, -27.6), (-0.5, -4.8, -24.3), (-1.8, -9.8, -1.9), (-1.8, -9.8, -1.6), (-0.5, -0.1, -27.6), (-3.2, 1.1, -2.1), (-2.9, 1.7, 5.7), (-0.5, 4.5, -25.2), (-1.8, 13.3, -3.6), (-1.9, 4.7, 5.4), (1.8, -9.8, -1.6), (1.9, 1.8, 6.4), (0.5, 4.5, -25.2), (1.8, 13.3, -3.6), (0.5, -4.8, -24.3), (1.8, -9.8, -1.9), (3.2, 1.1, -2.1), (2.9, 1.7, 5.7)),
+    'katana': ((0.5, 1.4, 6.1), (0.5, 0.9, 5.7), (0.5, 3.6, 5.9), (-2.4, 1.2, 5.6), (2.4, 1.2, 5.6), (0.4, 3.8, -29.2), (-0.1, 3.6, -29.2), (1.8, 5.0, -28.8), (-1.8, 5.0, -28.8), (-0.4, 3.7, -29.2), (-9.9, 1.1, -2.9), (-2.4, 0.5, 5.3), (-9.9, 1.1, -2.1), (-2.8, 1.8, 5.2), (-9.9, 2.5, -2.2), (-2.4, 4.4, 5.0), (-0.1, 3.1, -28.7), (-0.0, -2.5, -2.6), (0.0, 6.0, -2.6), (0.5, 4.1, 5.5), (0.4, 3.7, -29.2), (9.9, 1.1, -2.9), (2.4, 0.5, 5.3), (9.9, 1.1, -2.1), (2.9, 1.8, 5.2), (9.9, 2.5, -2.2), (2.4, 4.4, 5.0)),
+    'lance': ((0.3, -15.1, 9.5), (0.3, -15.5, 8.9), (-0.3, -15.1, 9.5), (-0.2, 29.4, -15.0), (0.2, 29.7, -14.3), (0.2, 29.4, -15.0), (-0.9, -14.2, 6.9), (-0.9, -15.2, 8.3), (-0.9, -14.5, 9.6), (-0.3, 21.9, -16.9), (-1.5, 12.9, -6.2), (-0.2, 29.7, -14.3), (-0.3, 24.7, -4.1), (0.9, -14.2, 6.9), (0.9, -14.5, 9.6), (0.3, 24.7, -4.1), (0.9, -15.2, 8.3), (0.3, 21.9, -16.9), (1.5, 12.9, -6.2)),
+    'hast': ((0.2, -1.0, -39.1), (-0.2, -1.8, -39.0), (-0.2, -1.0, -39.1), (0.3, 3.3, 20.1), (0.3, 4.2, 20.0), (-0.3, 3.3, 20.1), (-0.2, -11.9, -29.0), (-0.7, -17.1, -19.4), (-1.0, 2.9, 19.5), (-1.8, -0.2, -15.6), (-0.3, 9.3, -21.4), (-1.0, 4.5, 19.4), (0.7, -17.1, -19.4), (0.3, 9.3, -21.4), (0.2, -11.9, -29.0), (1.0, 2.9, 19.5), (1.8, -0.2, -15.6), (1.0, 4.5, 19.4)),
+    'hache': ((0.7, -0.6, 4.0), (0.7, 0.8, 4.1), (0.7, -1.5, 3.3), (-0.7, -0.6, 4.0), (-0.2, 7.3, -23.7), (1.1, 16.1, -14.2), (-0.2, 6.6, -23.8), (0.2, 7.3, -23.7), (-0.2, 5.2, -22.9), (-0.7, -1.8, 1.9), (-0.7, -1.5, 3.3), (-1.4, 12.2, -13.0), (-0.7, 0.8, 4.1), (-1.1, 16.1, -14.2), (-1.0, 16.8, -10.7), (-1.0, 16.3, -10.1), (0.7, -1.8, 1.9), (0.2, 8.1, -23.0), (1.0, 16.8, -10.7), (1.0, 16.3, -10.1), (0.2, 5.2, -22.9), (0.2, 6.6, -23.8), (1.4, 12.2, -13.0)),
+    'grandehache': ((-0.2, -19.5, -19.3), (0.2, 15.1, -22.3), (0.2, -19.5, -19.3), (0.9, 4.6, 11.3), (0.9, 2.2, 11.9), (0.9, 6.1, 9.3), (-0.9, 4.6, 11.3), (-0.9, -0.4, 9.9), (-0.2, 15.1, -22.3), (-1.8, -0.2, -15.7), (-0.9, 2.2, 11.9), (-0.2, 16.5, -21.4), (-0.9, 17.2, -13.7), (0.2, -18.4, -7.7), (0.2, 16.5, -21.4), (0.2, 17.3, -12.7), (0.9, -0.4, 9.9), (1.8, -0.2, -15.7), (0.9, 17.2, -13.7)),
+    'masse': ((-0.7, -0.7, 4.1), (-0.7, -1.6, 3.4), (0.7, -0.7, 4.1), (0.2, 13.8, -13.1), (-0.2, 12.8, -13.9), (-0.2, 13.8, -13.1), (-0.5, 6.6, -12.1), (-0.7, -2.0, 1.9), (-0.2, 12.1, -13.9), (-3.9, 9.5, -8.0), (-0.7, 0.8, 4.3), (-0.2, 14.0, -12.4), (-0.5, 12.3, -5.6), (0.2, 14.0, -12.4), (0.5, 12.3, -5.6), (0.5, 6.6, -12.1), (0.7, -2.0, 1.9), (0.7, -1.6, 3.4), (0.2, 12.1, -13.9), (3.9, 9.5, -8.0), (0.7, 0.8, 4.3)),
+    'maillet': ((1.1, 3.8, 10.0), (1.1, 5.5, 9.0), (-1.1, 0.1, 9.5), (-1.1, 3.8, 10.0), (-4.2, -2.3, -17.6), (4.2, 13.2, -18.6), (-4.2, -12.3, -16.3), (4.2, -2.3, -17.6), (-4.7, -13.1, -15.4), (-4.2, 13.2, -18.6), (-7.1, 0.5, -12.6), (-1.1, 2.0, 10.1), (-4.7, 14.2, -17.8), (-4.7, 14.4, -15.3), (-1.1, 5.5, 9.0), (-3.7, -12.3, -16.3), (-3.7, -13.1, -15.4), (1.1, 0.1, 9.5), (3.7, 13.2, -18.6), (1.1, 2.0, 10.1), (3.7, 14.2, -17.8), (3.7, 14.4, -15.3), (4.7, -13.1, -15.4), (7.1, 0.5, -12.6), (4.7, 14.2, -17.8), (4.7, 14.4, -15.3)),
+    'fleau': ((11.3, 2.0, 3.3), (11.3, 2.0, 2.9), (7.4, 2.2, 6.1), (10.3, -0.5, 3.5), (10.3, 5.0, 3.0), (-1.0, 2.7, -5.6), (-1.1, 3.1, 5.0), (-1.0, -0.2, -4.9), (-1.0, 3.3, -5.2), (-0.7, 0.7, 5.2), (-1.2, 1.1, -3.7), (-0.7, 1.9, 6.0), (-0.9, 4.1, 3.2), (-0.7, 4.2, 4.9), (6.8, -1.9, 3.2), (7.4, -1.9, 3.6), (1.0, 2.7, -5.6), (1.0, 3.3, -5.2), (6.8, 6.5, 2.9), (7.4, 0.5, -5.1), (10.3, -0.5, 3.1), (9.9, -0.9, 3.5), (7.4, 2.5, -5.3)),
+    'dague': ((0.6, 1.9, 3.9), (0.6, 2.8, 3.8), (-0.6, 1.9, 3.9), (0.0, 0.9, -15.0), (-0.0, 0.5, -14.9), (-0.2, 0.7, -15.0), (0.2, 0.7, -15.0), (-0.6, -1.9, -2.1), (-0.6, 0.7, 3.1), (-1.8, 1.3, -2.1), (-0.5, 1.9, -14.1), (-0.6, 5.6, -2.0), (-0.6, 3.8, 2.9), (0.6, 0.7, 3.1), (0.5, 1.9, -14.1), (0.6, 5.6, -2.0), (0.6, 3.7, 3.0), (0.6, -1.9, -2.1), (1.8, 1.3, -2.1), (0.6, 3.8, 2.9)),
+    'katar': ((-0.5, 4.2, -2.4), (-0.5, 4.2, 2.4), (0.5, 4.2, -2.4), (0.1, -12.1, -0.1), (-0.1, -12.1, 0.1), (0.4, -12.1, -0.1), (-0.4, -12.1, -0.1), (-0.4, -12.1, 0.1), (-0.7, -0.5, -0.4), (0.4, -12.1, 0.1), (0.7, -0.5, -0.4), (0.5, 3.6, 2.4), (0.5, 4.2, 2.4)),
+    'baton': ((-2.7, 12.1, -16.5), (-4.1, 11.9, -16.2), (1.1, 10.8, -16.7), (-2.7, 11.2, -17.0), (0.3, -3.6, 9.1), (-0.3, -3.1, 9.4), (0.3, -3.1, 9.4), (-5.5, 10.5, -15.8), (-0.7, -3.7, 8.5), (-0.3, -3.6, 9.1), (-5.6, 9.1, -11.4), (-0.7, -2.5, 9.2), (-5.5, 11.4, -15.3), (0.6, 10.4, -16.4), (0.7, -3.7, 8.5), (-2.3, 11.2, -17.0), (-2.3, 12.1, -16.5), (0.7, -2.5, 9.2), (5.6, 8.8, -12.6), (5.0, 9.5, -13.8), (1.1, 12.0, -15.9), (5.0, 10.2, -13.4)),
+    'focus': ((-0.5, 0.3, 4.2), (0.5, 0.3, 4.2), (-0.5, -0.8, 3.5), (0.5, 10.9, -17.1), (-0.5, 10.9, -17.1), (0.5, 12.4, -16.3), (-4.6, 8.6, -13.5), (-1.6, -0.4, 2.9), (-2.1, 9.9, -16.3), (-4.6, 9.8, -11.9), (-1.6, 0.7, 3.5), (-2.1, 12.1, -15.0), (-4.6, 10.4, -12.5), (2.1, 9.9, -16.3), (0.5, -0.8, 3.5), (0.4, 0.9, 3.9), (4.6, 8.6, -13.5), (1.6, -0.4, 2.9), (4.6, 9.8, -11.9), (1.6, 0.7, 3.5), (2.1, 12.1, -15.0), (4.6, 10.4, -12.5)),
 }
 SOL_MIN = 1.0
 _PARENT_OS = {"racine": None, "corps_bas": "racine", "corps_haut": "corps_bas", "tete": "corps_haut",
@@ -741,13 +773,13 @@ def generer_mods():
 # (mêmes calculs que Pantins.rangement), le buste tourne pour qu'elle y arrive sans tordre le bras (coude vers le bas et
 # l'extérieur), l'arme sort dans son axe puis passe devant et finit dans la pose de repos de la famille.
 
-INCLINAISON = {"lance": 62, "baton": 30, "hache": 40, "masse": 40, "focus": 25, "fronde": 25, "arbalete": -90}
-LONGUEUR = {"epee": (26, 4), "rapiere": (29, 4), "espadon": (35, 8), "katana": (33, 6), "lance": (42, 15), "hast": (46, 17),
-            "hache": (26, 5), "grandehache": (33, 12), "masse": (22, 5), "maillet": (28, 10), "fleau": (14, 3),
-            "dague": (17, 3), "baton": (42, 15), "focus": (24, 4), "fronde": (25, 4), "arc": (32, 16), "arbalete": (18, 4),
+INCLINAISON = {"lance": 62, "baton": 30, "hache": 40, "masse": 40, "focus": 30, "fronde": 25, "arbalete": -90}
+LONGUEUR = {"epee": (26, 4), "rapiere": (29, 4), "espadon": (34, 8), "katana": (33, 6), "lance": (50, 18), "hast": (50, 19),
+            "hache": (26, 5), "grandehache": (33, 14), "masse": (22, 5), "maillet": (28, 12), "fleau": (14, 3),
+            "dague": (17, 3), "baton": (30, 11), "focus": (24, 5), "fronde": (25, 4), "arc": (32, 16), "arbalete": (18, 4),
             "livre": (10, 5), "katar": (16, 3)}
-TETE_EN_HAUT = ("lance", "hast", "baton", "grandehache", "maillet", "focus")
-DANS_LE_DOS = ("espadon", "lance", "hast", "grandehache", "maillet", "baton", "focus", "arc", "arbalete")
+TETE_EN_HAUT = ("lance", "hast", "baton", "grandehache", "maillet", "focus", "hache")
+DANS_LE_DOS = ("espadon", "lance", "hast", "grandehache", "maillet", "baton", "focus", "arc", "arbalete", "hache")
 
 
 def _rot_vers(axe, plat_poing, vers, plat):
@@ -765,8 +797,6 @@ def rangement(f, lieu):
         c = -1.0 if lieu == "g" else 1.0
         if f == "katana":
             return (3.2 * c, 14.6, -4.2), _rot_vers(axe, (0.0, 1.0, 0.0), _unite((0.32 * c, 0.02, 0.95)), (0.0, -1.0, 0.0))
-        if f == "hache":
-            return (4.6 * c, 13.6, -3.0), _rot_vers(axe, plat_poing, _unite((0.12 * c, -0.3, 0.95)), (c, 0.0, 0.0))
         return (4.6 * c, 13.6, -3.0), _rot_vers(axe, plat_poing, _unite((0.1 * c, -0.66, 0.74)), (c, 0.0, 0.0))
     z = 4.3
     if f == "arbalete":
@@ -776,6 +806,10 @@ def rangement(f, lieu):
     if f == "arc":
         a = _m.radians(35)
         return (0.0, 18.5, z), _rot_vers(axe, plat_poing, (_m.sin(a), _m.cos(a), 0.0), (0.0, 0.0, 1.0))
+    if f == "hache":
+        a = _m.radians(35)
+        haut = (_m.sin(a), _m.cos(a), 0.0)
+        return BC.sub((0.0, 16.5, z), tuple(v * (L / 2 - bk) for v in haut)), _rot_vers(axe, plat_poing, haut, (0.0, 0.0, 1.0))
     a = _m.radians(28 if L > 40 and f not in ("lance", "hast") else 38)
     haut = (_m.sin(a), _m.cos(a), 0.0)
     lc = L * _m.cos(a)
@@ -784,8 +818,10 @@ def rangement(f, lieu):
         y_bas = max(3.0, 30 - lc)
     if f in ("lance", "hast"):
         y_bas = 2.0
-    if f in TETE_EN_HAUT and L <= 30:
+    if f in TETE_EN_HAUT and L <= 30 and f != "baton":
         y_bas = 16.0
+    if f == "baton":
+        y_bas = 5.0
     x_bas = 6.5 + _m.tan(a) * (y_bas - 28)
     bas = (x_bas, y_bas, z)
     if f in TETE_EN_HAUT:
@@ -871,7 +907,8 @@ def _ik(cote, main, pole, corps_haut):
 # bras porte le bâton devant lui, coude plié, le bâton debout comme une canne de marche (le pied au-dessus du sol), le sceptre
 # levé devant la poitrine, la tête penchée vers l'avant
 MAGIE_POSE = {"baton": ((-42.0, 0.0, 0.0), (-28.0, 0.0, 0.0), (0.0, 0.996, -0.087)),
-              "focus": ((-30.0, 0.0, 0.0), (-45.0, 0.0, 0.0), (0.0, 0.9, -0.44))}
+              # (1.26.1, Antoine : « le sceptre […] il faut que ce soit à peu près tenu comme le bâton »)
+              "focus": ((-42.0, 0.0, 0.0), (-28.0, 0.0, 0.0), (0.0, 0.996, -0.087))}
 
 
 def pose_magie(f):
@@ -898,6 +935,41 @@ def pose_magie(f):
             "poing_droit": (BC.euler(Q), (-w[0], w[1], w[2]))}
 
 
+
+# (1.26.1, Antoine : « le katana […] quand je le laisse dans ma main, il est pas en position attaque, il est en position
+# rengainée ») : le katana se tient à deux mains en garde (bras de « hold_longsword » d'Epic Fight), la lame pointée devant,
+# vers la gorge de l'adversaire (garde du milieu)
+GARDE = {"katana": ("hold_longsword", (-0.12, 0.42, -0.9))}
+
+
+def pose_garde(f):
+    if f not in GARDE or f not in BOUTS:
+        return None
+    anim, voulu = GARDE[f]
+    p = EF.vers_pantin(EF.Anim(anim).monde(0.0))
+    k = {o: (tuple(p[o]["rotation"]), tuple(p[o]["position"])) for o in
+         ("bras_droit_haut", "bras_droit_bas", "bras_gauche_haut", "bras_gauche_bas", "poing_droit", "poing_gauche")}
+    pts = BOUTS[f]
+    pointe = [q for q in pts if q[2] < -2.0]
+    d = _unite(BC.sub(tuple(sum(q[i] for q in pointe) / len(pointe) for i in range(3)), (0.0, 0.0, -2.0)))
+    Pp, Rp = _monde(k, "poing_droit")
+    dw = BC.mv(Rp, d)
+    v = _unite(voulu)
+    ax = (dw[1] * v[2] - dw[2] * v[1], dw[2] * v[0] - dw[0] * v[2], dw[0] * v[1] - dw[1] * v[0])
+    n = _m.sqrt(sum(x * x for x in ax))
+    if n > 1e-9:
+        R2 = BC.mm(_rot_axe(tuple(x / n for x in ax), _m.atan2(n, sum(a * b for a, b in zip(dw, v)))), Rp)
+        G = BC.add(Pp, BC.mv(Rp, (0.0, 0.0, -2.0)))
+        Pb, Rb = _monde(k, "bras_droit_bas")
+        pos = BC.sub(G, BC.mv(R2, (0.0, 0.0, -2.0)))
+        loc = BC.sub(BC.mv(BC.tr(Rb), BC.sub(pos, Pb)), BC.sub(BC.PIVOT["poing_droit"], BC.PIVOT["bras_droit_bas"]))
+        k["poing_droit"] = (BC.euler(BC.mm(BC.tr(Rb), R2)), (-loc[0], loc[1], loc[2]))
+    return k
+
+
+def pose_speciale(f):
+    return pose_magie(f) or pose_garde(f)
+
 def repos_famille(f):
     """Clés des bras et poings de la pose de repos de la famille (fin du dégainer)."""
     F = ARMES.get(f, {})
@@ -906,6 +978,7 @@ def repos_famille(f):
         fixe, _ = _pose_bc_fixe(F["pose"], f)
         for o, v in fixe.items():
             k[o] = (tuple(v["rotation"]), tuple(v["position"]))
+        k.update(pose_garde(f) or {})
         return garde_sol(k, f)
     h, b = tenue_du_jeu("repos", 0.0, "droit", f)
     k["bras_droit_haut"] = (h, (0.0, 0.0, 0.0))
@@ -914,7 +987,7 @@ def repos_famille(f):
     k["poing_droit"] = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)) if pr is None else (tuple(pr["rotation"]), tuple(pr["position"]))
     k["bras_gauche_haut"] = (_val("repos", "bras_gauche_haut", "rotation", 0.0), (0.0, 0.0, 0.0))
     k["bras_gauche_bas"] = (_val("repos", "bras_gauche_bas", "rotation", 0.0), (0.0, 0.0, 0.0))
-    pm = pose_magie(f)
+    pm = pose_speciale(f)
     if pm:
         k.update(pm)
     return k
@@ -1023,6 +1096,13 @@ def degainer_mods(f, lieu):
     for o in images[0][1]:
         pistes[o] = {"rotation": Lin((t, k[o][0]) for t, k in images), "position": Lin((t, k[o][1]) for t, k in images)}
     nom = "degainer_%s%s" % (f, "_droite" if lieu == "d" else "")
+    # (1.26.1) rengainer = le même geste à l'envers, un peu plus lent : l'arme reste dans la main (Pantins la garde) et finit
+    # au fourreau, dans l'axe où elle y est rangée (Antoine : « l'épée est déjà dans son fourreau, faudrait basculer le truc »)
+    LENT = 1.35
+    TR = round(T * LENT, 3)
+    inverse = {o: {c: Lin((round(TR - t * LENT, 4), v) for t, v in reversed(list(tr))) for c, tr in canaux.items()}
+               for o, canaux in pistes.items()}
+    _remplacer(_animation_mods("rengainer_%s%s" % (f, "_droite" if lieu == "d" else ""), TR, "once", inverse))
     return _remplacer(_animation_mods(nom, T, "once", pistes))
 
 
