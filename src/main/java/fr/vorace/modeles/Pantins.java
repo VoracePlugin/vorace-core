@@ -283,7 +283,61 @@ public final class Pantins implements Listener {
     }
 
     @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
-    public void paireMain(org.bukkit.event.player.PlayerItemHeldEvent e) { plusTard(e.getPlayer()); }
+    public void paireMain(org.bukkit.event.player.PlayerItemHeldEvent e) {
+        plusTard(e.getPlayer());
+        if (!e.isCancelled()) degainer(e.getPlayer(), e.getPreviousSlot(), e.getNewSlot());
+    }
+
+    /**
+     * (1.24.0) Où l'arme de l'emplacement {@code k} de la barre est dessinée rangée quand le joueur tient l'emplacement
+     * {@code tenu} : « dos », « g » (hanche gauche), « d » (hanche droite), ou null (pas dessinée). Même ordre que rangees().
+     */
+    private String lieuRangee(Player p, int tenu, int k) {
+        boolean dos = false;
+        int petites = 0;
+        for (int j = 0; j < 9; j++) {
+            if (j == tenu) continue;
+            ItemStack o = p.getInventory().getItem(j);
+            String f = prise(o);
+            if (f == null || !LONGUEUR.containsKey(f)) continue;
+            if (auDos(f, o)) {
+                if (!dos) { dos = true; if (j == k) return "dos"; }
+            } else {
+                petites++;
+                if (j == k) return petites == 1 ? "g" : petites == 2 ? "d" : null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * (1.24.0, Antoine, 8 déc. : « une vraie animation de dégainage, pas l'arme qui apparaît dans la main ») En changeant
+     * d'objet : l'arme prise sort de là où elle était rangée (« degainer_epee », « degainer_epee_droite » depuis la hanche
+     * droite, « degainer_hache » depuis le dos) ; l'arme lâchée pour une main vide ou un autre objet est rengainée (la main
+     * va jusqu'à son fourreau : « rengainer_g », « rengainer_d », « rengainer_dos »).
+     */
+    private void degainer(Player p, int avant, int apres) {
+        if (!plugin.getConfig().getBoolean("pantin.degainer", true) || !permanent(p)) return;
+        ItemStack nouveau = p.getInventory().getItem(apres), ancien = p.getInventory().getItem(avant);
+        String fn = prise(nouveau), fa = prise(ancien);
+        String geste = null;
+        if (fn != null && LONGUEUR.containsKey(fn)) {
+            String lieu = lieuRangee(p, avant, apres);
+            geste = "degainer_" + fn + ("d".equals(lieu) ? "_droite" : "");
+        } else if (fa != null && LONGUEUR.containsKey(fa)) {
+            String lieu = lieuRangee(p, apres, avant);
+            if (lieu != null) geste = "rengainer_" + lieu;
+        }
+        if (geste == null) return;
+        final String g = geste;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            Modeles m = plugin.modeles();
+            if (m == null || !p.isOnline() || gestes.containsKey(p.getUniqueId())) return;
+            String nom = g;
+            if (!m.aGeste(p, nom) && nom.endsWith("_droite")) nom = nom.substring(0, nom.length() - 7);
+            if (m.aGeste(p, nom)) m.gesteJoueur(p, nom, false);
+        }, 1);
+    }
 
     @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
     public void paireEchange(org.bukkit.event.player.PlayerSwapHandItemsEvent e) { plusTard(e.getPlayer()); }
@@ -535,6 +589,10 @@ public final class Pantins implements Listener {
         // bas de l'arme : au milieu du dos pour une petite, à 8 px du sol au plus bas pour une longue (jambes qui balancent)
         double yBas = lc <= 20 ? 17 - lc / 2 : Math.max(8, 17 - lc / 2);
         if ("espadon".equals(f)) yBas = Math.max(3, 30 - lc);
+        // (1.24.0) hache, sceptre (courts, tête en haut) : plus hauts dans le dos, la poignée à portée de la main droite qui
+        // vient les dégainer par-dessus l'épaule
+        boolean teteEnHaut0 = f != null && TETE_EN_HAUT.contains(f);
+        if (teteEnHaut0 && lg[0] <= 30) yBas = 16;
         double xBas = 6.5 + Math.tan(a) * (yBas - 28);
         org.joml.Vector3f bas = v(xBas, yBas, z);
         if (teteEnHaut) {
@@ -931,7 +989,10 @@ public final class Pantins implements Listener {
             if (!m.aGeste(p, "coup_" + f + "_" + k)) k = 1;
         }
         if (avancer) combos.put(p.getUniqueId(), new Object[]{f, k, maintenant});
-        return "coup_" + f + "_" + k;
+        // (1.24.0) en marchant ou en courant : le haut du corps seulement (le coup entier fait un pas, les pieds plantés)
+        String nom = "coup_" + f + "_" + k;
+        if (m.enMouvement(p) && m.aGeste(p, nom + "_haut")) return nom + "_haut";
+        return nom;
     }
 
     /** Clé posée sur une arme tenue à deux mains (objets Vorace : « deux-mains: <pixels> »). */

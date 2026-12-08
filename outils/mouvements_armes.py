@@ -601,7 +601,7 @@ def variante(mouv, nom, F, ecu=False):
         main0, axe0 = F["ecu_garde"]
     piv = 0 if ecu else F["pivot"] * (0.5 if cle in ("course", "air") else 1.0)
     lourd = F["poids"] == "lourd"
-    deux_mains = F["deux"] is not None and not ecu
+    deux_mains = F["deux"] is not None and not ecu and F.get("deux_mvt", True)
     a_plat = mouv in ("vol", "planer_avance")
     accroupi = mouv in ("accroupi", "accroupi_marche")
     if accroupi:
@@ -625,7 +625,8 @@ def variante(mouv, nom, F, ecu=False):
     # et revenait dans la main », l'arbalète tremblait, les mains gigotaient)
     b0, h0 = tronc0(0.0)
     m_fixe = a_portee(main0, "droit")
-    axe_fixe = degage(m_fixe, axe0, F["long"], b0, h0)
+    # (8 déc.) l'arme lourde posée SUR l'épaule la touche par définition : pas d'écart
+    axe_fixe = axe0 if F.get("sur_epaule") else degage(m_fixe, axe0, F["long"], b0, h0)
     if not a_plat and mouv not in ("planer",):
         ry = -2.0 if accroupi else (-(F["flechi"] * 0.12) if mouv == "repos" else 0.0)
         axe_fixe = hors_du_sol(m_fixe, axe_fixe, F["long"], b0, h0, racine_y=ry)
@@ -1350,6 +1351,12 @@ COUPS = {"epee": coups_epee, "rapiere": coups_rapiere, "espadon": coups_espadon,
          "orbe": lambda: coups_focus("orbe"), "livre": coups_livre, "arc": lambda: coups_distance("arc"),
          "arbalete": lambda: coups_distance("arbalete"), "fronde": lambda: coups_distance("fronde")}
 
+# (8 déc., 3e retour) gardes, coups et dégainage refaits d'après Epic Fight et Better Combat : corps_armes.py
+import runpy as _runpy
+SPECIAUX = {}      # (mouvement, famille) → fonction qui écrit l'animation à la place de variante()
+_CA = _runpy.run_path(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "corps_armes.py"),
+                init_globals=globals())
+
 avant = len(A)
 import os as _os
 _SEULES = set(filter(None, _os.environ.get("ARMES_SEULES", "").split(",")))
@@ -1357,7 +1364,10 @@ for nom, F in FAMILLES.items():
     if _SEULES and nom not in _SEULES:
         continue
     for mv_ in MOUVEMENTS:
-        variante(mv_, nom, F)
+        if (mv_, nom) in SPECIAUX:
+            SPECIAUX[(mv_, nom)]()
+        else:
+            variante(mv_, nom, F)
     mort(nom, F)
     COUPS[nom]()
     if F["ecu"]:
@@ -1365,6 +1375,8 @@ for nom, F in FAMILLES.items():
             variante(mv_, nom + "_ecu", F, ecu=True)
 if not _SEULES or "arc" in _SEULES or "arbalete" in _SEULES:
     gestes_tir()
+# (8 déc.) dégainer (de la hanche ou du dos) et rengainer
+_CA["_degainer_tous"]()
 # l'écu seul (main droite vide) : la main droite pend, l'écu devant
 FAMILLES["ecu"] = dict(FAMILLES["poings"], e=None, gauche=None, penche=(2, 0, 0), flechi=4,
                        repos=((6.8, 12.8, -1.6), None), marche=((7.0, 13.0, -1.4), None), course=((7.2, 13.6, 0.6), None),

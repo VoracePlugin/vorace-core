@@ -1,5 +1,24 @@
 # Journal des changements
 
+## 1.24.0 (8 déc.)
+
+3e retour d'Antoine du 8 déc. (« la position de base, pourquoi on est comme ça ? regarde comment font les mods ; le coup de
+base bien droit ; une vraie animation de dégainage »). Postures et coups refaits d'après les mesures des animations
+d'Epic Fight (idle, hold_longsword, hold_greatsword, hold_spear, walk/run, sword/longsword/greatsword/axe/spear/tachi auto)
+et de Better Combat : nouveau générateur `outils/corps_armes.py` (poses du corps entier données dans le monde, jambes en
+cinématique inverse : les pieds restent plantés).
+- **Repos** : l'arme n'est plus tenue en garde devant le ventre ; le bras pend presque tendu, l'arme basse, la pointe
+  vers l'avant et le bas, le corps de trois quarts, les pieds écartés l'un devant l'autre, les genoux souples, l'autre bras
+  détendu. Épée à deux mains, grande hache, maillet : sur l'épaule. Lance : basse le long du corps, la pointe haute.
+  Hallebarde : debout à côté de soi.
+- **Coups** (12 familles) : armé, un pas en avant (le pied gauche avance, le bassin descend), le coup (les hanches d'abord,
+  l'arme en dernier), la fin tenue, le retour. Coup 1 = coupe droite (l'arme monte derrière la tête et descend droit devant,
+  dans un plan vertical) ; coup 2 = taille de droite à gauche ; coup 3 = estoc en fente (lames), diagonale vers le bas
+  (deux mains), piqués (lance). Variante `coup_<famille>_<k>_haut` en marchant : le haut du corps seulement.
+- **Dégainer** : `degainer_<famille>` (hanche gauche, en travers), `degainer_<famille>_droite` (hanche droite),
+  `degainer_<famille>` depuis le dos ; `rengainer_g|d|dos` quand on lâche une arme. Config `pantin.degainer`.
+- Hache et sceptre rangés plus haut dans le dos (la poignée à portée de main).
+
 ## 1.23.3 (8 déc.)
 
 - **Correction** : plus aucune animation du corps en 1.23.2 dès qu'une case d'arme rangée était vide (Pantins.rangement :

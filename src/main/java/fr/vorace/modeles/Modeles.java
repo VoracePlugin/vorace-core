@@ -629,6 +629,17 @@ public final class Modeles {
         return i != null && i.posture != null;
     }
 
+    /**
+     * (1.24.0) Pantin permanent : se déplace-t-il (marche, course, recul, pas de côté, saut, chute) ? Ses coups prennent
+     * alors leur variante « _haut » (le haut du corps seulement : les jambes continuent de marcher).
+     */
+    public boolean enMouvement(Player joueur) {
+        Instance i = instances.get(joueur.getUniqueId());
+        if (i == null || !i.pantin || i.auto == null) return false;
+        String a = i.auto;
+        return !(a.startsWith("repos") || a.equals("accroupi") || a.startsWith("accroupi_") && !a.startsWith("accroupi_marche"));
+    }
+
     /** Pantin permanent : son modèle (ou celui des mouvements) a-t-il ce geste ? */
     public boolean aGeste(Player joueur, String geste) {
         Instance i = instances.get(joueur.getUniqueId());
@@ -3514,7 +3525,9 @@ public final class Modeles {
         // celui de la 1.23.0 (premiers mouvements par arme)
         "856b3445b57dabe8085d301d511f31acbeaa4a63367580b749ca523385a026f8",
         // celui de la 1.23.1 (gardes en mode attaque, armes rangées)
-        "3eb705fc36a4a10ba1a0bed6aaa93417a7c99b6a6bb46b1271589e4db1de935d");
+        "3eb705fc36a4a10ba1a0bed6aaa93417a7c99b6a6bb46b1271589e4db1de935d",
+        // 1.23.2 / 1.23.3
+        "d87461a4b06d6e3edc789b388665ff1a2dc0f1c4e33bfb69b67ecf5072698ad4");
 
     static String empreinte(byte[] octets) {
         try {

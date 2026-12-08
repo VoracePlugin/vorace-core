@@ -227,6 +227,8 @@ pantin:
   # gestes « coup_* » de pantin_mouvements), puis revient en fondu à la pose du joueur du jeu. Coupé par défaut depuis 1.8.2
   # (Babel : le pantin ne joue que les compétences, combos et actives ; un coup normal reste le coup du jeu).
   coups-temporaires: false
+  # (1.24.0) en changeant d'objet, l'arme prise sort de son fourreau (hanche, dos) et celle qu'on lâche y retourne
+  degainer: true
   # aussi en minant ou en posant un bloc (le bras se lève alors en boucle) ; false : seulement dans le vide ou sur une créature
   coups-temporaires-blocs: false
   # Pendant une compétence (combo, active), la tête du pantin suit le regard du joueur au lieu de rester figée par
