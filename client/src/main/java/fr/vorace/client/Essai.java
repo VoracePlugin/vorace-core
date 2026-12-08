@@ -35,6 +35,36 @@ final class Essai {
             }
             int t = tics[0]++;
             if (t == 0) JOURNAL.info("ESSAI EN JEU");
+            // (essai de l'écu) épée en main droite, bouclier du jeu puis écu de la forge en main gauche : de dos, de face,
+            // au repos et en bloquant
+            if (jeu.screen == null) {
+                if (t == 200) {
+                    jeu.player.connection.sendCommand("give Essai iron_sword");
+                    jeu.player.connection.sendCommand("item replace entity Essai weapon.offhand with shield");
+                }
+                if (t == 380) jeu.player.connection.sendCommand("vorace give Essai ecu_essai");
+                if (t == 390) jeu.player.connection.sendCommand("item replace entity Essai weapon.offhand from entity Essai container.1");
+                int u = t < 380 ? t - 200 : t - 380;
+                String quoi = t < 380 ? "vanille" : "forge";
+                if (t >= 200 && t < 560) {
+                    if (u == 10) { jeu.options.setCameraType(CameraType.THIRD_PERSON_BACK); jeu.player.setXRot(10f); }
+                    if (u == 70) jeu.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+                    if (u == 110) {
+                        jeu.options.keyUse.setDown(true);
+                        jeu.gameMode.useItem(jeu.player, net.minecraft.world.InteractionHand.OFF_HAND);
+                    }
+                    if (u == 145) jeu.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                    if (u == 175) jeu.options.keyUse.setDown(false);
+                    String vue = u == 60 ? "dos" : u == 100 ? "face" : u == 140 ? "bloque_face" : u == 170 ? "bloque_dos" : null;
+                    if (vue != null) {
+                        String nom = "ecu_" + quoi + "_" + vue + ".png";
+                        Screenshot.grab(jeu.gameDirectory, nom, jeu.getMainRenderTarget(), message -> JOURNAL.info("ESSAI CAPTURE {} bloque={} {}", nom,
+                            jeu.player.isBlocking(), mod.etat()));
+                    }
+                }
+                if (t == 580) jeu.stop();
+                if (t >= 200) return;
+            }
             // d'abord à la première personne (les bras de sa copie), puis de dos
             if (t == 420) jeu.options.setCameraType(CameraType.THIRD_PERSON_BACK);
             // de face un moment : le visage et le devant du skin

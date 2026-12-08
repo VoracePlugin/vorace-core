@@ -1,0 +1,5 @@
+ecu_essai:
+  materiau: SHIELD
+  nom: "Ecu d'essai"
+  modele: essai/ecu_essai
+  prise: ecu

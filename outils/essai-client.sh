@@ -13,6 +13,10 @@ mkdir -p "$RACINE/essai-client/plugins" && cd "$RACINE/essai-client"
 cp "$JAR" plugins/
 # coups normaux sur le pantin : c'est sur eux que l'essai vérifie les coups partis au clic (annonce, prédiction, confirmation)
 mkdir -p plugins/Vorace
+# (essai de l'écu) un écu de la même forme que ceux de la forge
+mkdir -p plugins/Vorace/objets plugins/Vorace/ressources/modeles/essai
+cp "$RACINE/outils/essai_ecu/essai.yml" plugins/Vorace/objets/
+cp "$RACINE/outils/essai_ecu/ecu_essai.json" plugins/Vorace/ressources/modeles/essai/
 # (aussi sur un bloc : à la première personne l'essai baisse le regard vers le sol pour avoir les bras du pantin dans l'image)
 # mod obligatoire et pantins dessinés par le mod : aucun morceau de pantin n'est envoyé au jeu comme entité
 # (1.22.0) VORACE_PERMANENT=true : le corps animé reste en permanence (repos, marche...) au lieu de redevenir le joueur du jeu
@@ -76,24 +80,7 @@ PY
   cmd "op Essai"
   cmd "gamemode creative Essai"
   cmd "tp Essai -1.5 -60 -1.5 0 5"
-  sleep 1
-  cmd "vorace modele poser golem_rubis"
-  sleep 1
-  cmd "vorace modele anim marche boucle"
-  # une carte dans la main gauche pendant les animations : elle doit rester dessinée à la première personne
-  cmd "item replace entity Essai weapon.offhand with filled_map"
-  for k in $(seq 1 16); do
-    # « croix » (bras en croix) et « salut » : des poses qu'on reconnaît sur une capture
-    if [ $((k % 2)) -eq 0 ]; then cmd "vorace pantin jouer Essai croix"; else cmd "vorace pantin jouer Essai salut"; fi
-    sleep 1.5
-    [ $((k % 4)) -eq 0 ] && cmd "vorace mod"
-    [ $((k % 5)) -eq 0 ] && cmd "vorace modele anim attaque"
-  done
-  # ensuite le jeu d'essai lève le bras tout seul (coups au clic) : d'abord au poing, puis à l'épée
-  sleep 16
-  cmd "item replace entity Essai weapon.offhand with air"
-  cmd "give Essai iron_sword"
-  for k in $(seq 1 6); do sleep 4; cmd "vorace mod"; done
+  # (essai de l'écu) le jeu d'essai donne lui-même l'épée et les écus (Essai.java)
 ) &
 SCENARIO=$!
 
