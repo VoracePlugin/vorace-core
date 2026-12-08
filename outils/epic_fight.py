@@ -1,6 +1,6 @@
 # Lecture des animations d'Epic Fight (armature « biped ») et passage sur le squelette du pantin.
 #
-# Les fichiers lus (outils/epic_fight/*.json) viennent d'Epic Fight 1.20.1 (Epic-Fight/epicfight, branche 1.20.1), sous
+# Les fichiers lus (outils/epic_fight/*.json) viennent d'Epic Fight 20.14.2 (Epic-Fight/epicfight, commit d4347c9), sous
 # licence GPL-3.0 : voir outils/epic_fight/LICENCE.md. Les animations du pantin qui en sont tirées gardent cette licence.
 #
 # Ce que fait Epic Fight (JsonAssetLoader, RenderItemBase), reproduit ici :
