@@ -1,5 +1,12 @@
 # Journal des changements
 
+## 1.26.3 (8 déc.) — mod 0.9.2 (inchangé)
+
+8e retour d'Antoine du 8 déc. (20 h 05) sur la 1.26.2 :
+- **Bâton** (« le bâton, tu peux le remettre comme de base, s'il te plaît, parce que là, il est vraiment dégueulasse ») :
+  les modèles de la forge sont revenus au bâton d'origine (42 px, tenu à 15 px du pied, incliné à 62°) ; le pantin reprend
+  ces mesures pour le tenir debout comme une canne, le ranger dans le dos et le sortir.
+
 ## 1.26.2 (8 déc.) — mod 0.9.2 (inchangé)
 
 7e retour d'Antoine du 8 déc. sur la 1.26.1 :
