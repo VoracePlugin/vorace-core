@@ -1,5 +1,10 @@
 # Journal des changements
 
+## 1.23.3 (8 déc.)
+
+- **Correction** : plus aucune animation du corps en 1.23.2 dès qu'une case d'arme rangée était vide (Pantins.rangement :
+  `Set.contains(null)` levait une exception à chaque tic).
+
 ## 1.23.2 (8 déc.)
 
 Retours d'Antoine du 8 déc. sur la 1.23.1.

@@ -527,7 +527,7 @@ public final class Pantins implements Listener {
             prise = new org.joml.Vector3f(branches).sub(new org.joml.Vector3f(vers).mul(lg[0] - lg[1] - 1));
             return poing(prise, axe, vers, v(0, 0, 1), platPoing);
         }
-        boolean teteEnHaut = TETE_EN_HAUT.contains(f) || "arc".equals(f);
+        boolean teteEnHaut = f != null && (TETE_EN_HAUT.contains(f) || "arc".equals(f));
         double a = Math.toRadians(lg[0] > 45 ? 28 : 38);
         // ligne : x = 6,5 + tan(a) (y - 28) ; vers le haut, elle part à droite
         org.joml.Vector3f haut = v(Math.sin(a), Math.cos(a), 0);
