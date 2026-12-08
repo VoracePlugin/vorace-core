@@ -9,3 +9,4 @@ outils/node_modules/
 outils/package.json
 outils/package-lock.json
 essai-serveur/
+__pycache__/
