@@ -149,6 +149,19 @@ public final class GenerateurPack {
      */
     static JsonObject etats(Visuel v, JsonObject repos, Path modeles, Path textures, Map<String, byte[]> sortie, Journal journal) {
         String base = v.modele().endsWith(".json") ? v.modele().substring(0, v.modele().length() - 5) : v.modele();
+        String ouvert = cheminOuvert(base, modeles);
+        if (ouvert != null) {
+            // livre (grimoire, codex) : dessiné ouvert dans la main du pantin (drapeau 6, voir ObjetsCaches.OUVERT)
+            JsonObject o = modeleEtat(v, ouvert, "", "_ouvert", modeles, textures, sortie, journal);
+            if (o == null) return repos;
+            JsonObject c = new JsonObject();
+            c.addProperty("type", "minecraft:condition");
+            c.addProperty("property", "minecraft:custom_model_data");
+            c.addProperty("index", OUVERT);
+            c.add("on_true", o);
+            c.add("on_false", repos);
+            return c;
+        }
         if (!Files.isRegularFile(modeles.resolve(base + "_tension_0.json"))) return repos;
         JsonObject[] t = new JsonObject[3];
         for (int i = 0; i < 3; i++) {
@@ -210,7 +223,31 @@ public final class GenerateurPack {
         return tendu;
     }
 
+    /** Drapeau 6 de custom_model_data, « ouvert » : livre tenu par le pantin (ObjetsCaches.OUVERT). */
+    private static final int OUVERT = 6;
+
+    /**
+     * Modèle « ouvert » d'un livre : &lt;modele&gt;_ouvert, ou le dossier voisin de la forge
+     * (babel/forge/grimoire/grimoire_acier : babel/forge/grimoire_ouvert/grimoire_ouvert_acier). Null s'il n'y en a pas.
+     */
+    static String cheminOuvert(String base, Path modeles) {
+        if (Files.isRegularFile(modeles.resolve(base + "_ouvert.json"))) return base + "_ouvert";
+        int i = base.lastIndexOf('/');
+        if (i <= 0) return null;
+        String dossier = base.substring(0, i), nom = base.substring(i + 1);
+        int j = dossier.lastIndexOf('/');
+        String d = dossier.substring(j + 1);
+        if (!nom.startsWith(d + "_") || d.endsWith("_ouvert")) return null;
+        String autre = dossier + "_ouvert/" + d + "_ouvert" + nom.substring(d.length());
+        return Files.isRegularFile(modeles.resolve(autre + ".json")) ? autre : null;
+    }
+
     private static JsonObject modeleEtat(Visuel v, String base, String suffixe, Path modeles, Path textures, Map<String, byte[]> sortie, Journal journal) {
+        return modeleEtat(v, base, suffixe, suffixe, modeles, textures, sortie, journal);
+    }
+
+    private static JsonObject modeleEtat(Visuel v, String base, String suffixe, String sortieSuffixe, Path modeles, Path textures,
+                                         Map<String, byte[]> sortie, Journal journal) {
         JsonElement lu = lire(modeles.resolve(base + suffixe + ".json"));
         if (lu == null || !lu.isJsonObject()) {
             journal.erreur("Objet " + v.id() + " : modèle d'état illisible (ressources/modeles/" + base + suffixe + ".json)");
@@ -218,10 +255,10 @@ public final class GenerateurPack {
         }
         JsonObject mod = lu.getAsJsonObject();
         remapperTextures(mod, textures, sortie, journal, v.id());
-        sortie.put("assets/" + NS + "/models/item/" + v.id() + suffixe + ".json", mod.toString().getBytes(StandardCharsets.UTF_8));
+        sortie.put("assets/" + NS + "/models/item/" + v.id() + sortieSuffixe + ".json", mod.toString().getBytes(StandardCharsets.UTF_8));
         JsonObject r = new JsonObject();
         r.addProperty("type", "minecraft:model");
-        r.addProperty("model", NS + ":item/" + v.id() + suffixe);
+        r.addProperty("model", NS + ":item/" + v.id() + sortieSuffixe);
         return r;
     }
 

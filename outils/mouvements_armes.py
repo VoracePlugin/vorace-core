@@ -101,8 +101,8 @@ PAR_ANIM = []
 
 # (7 déc. soir) longueur de l'arme et ce qui dépasse derrière le poing (pommeau, bas de hampe), en pixels : tailles de
 # tenue2.py × 1,25 (les armes ont été agrandies). Sert à ce que l'arme ne traverse ni le corps, ni la tête, ni les jambes.
-LONG = {"epee": (29, 4), "rapiere": (32, 4), "espadon": (42, 9), "katana": (33, 8), "lance": (50, 17), "hast": (55, 17),
-        "hache": (26, 2), "grandehache": (41, 14), "masse": (22, 2), "maillet": (35, 12), "fleau": (14, 3), "dague": (17, 3),
+LONG = {"epee": (26, 4), "rapiere": (29, 4), "espadon": (42, 9), "katana": (33, 6), "lance": (50, 17), "hast": (55, 17),
+        "hache": (26, 5), "grandehache": (41, 15), "masse": (22, 5), "maillet": (35, 12), "fleau": (22, 6), "dague": (17, 3),
         "baton": (52, 19), "focus": (24, 4), "fronde": (25, 7), "arc": (32, 16), "arbalete": (18, 4)}
 
 
@@ -163,6 +163,28 @@ def degage(main, axe, lon, bas=(0, 0, 0), haut=(0, 0, 0)):
                 cands.append((-dot(d_, dehors), c))
         if cands:
             return min(cands)[1]
+    return axe
+
+
+def hors_du_sol(main, axe, lon, bas=(0, 0, 0), haut=(0, 0, 0), sol=0.3, racine_y=0.0):
+    """(1.23.2) Le bout de l'arme ne s'enfonce pas dans le sol (la lance, le bâton « vont dans le sol ») : s'il passe sous
+    les pieds, l'axe se relève (vers l'horizontale, dans le même plan vertical) juste assez."""
+    if lon is None or axe is None:
+        return axe
+    L, dos = lon
+
+    def plus_bas(a):
+        return min(_monde(bas, haut, add(main, mul(a, L - dos)))[1], _monde(bas, haut, add(main, mul(a, -dos)))[1]) + racine_y
+
+    if plus_bas(axe) >= sol:
+        return axe
+    # on relève : vers le haut si la pointe descend, vers le bas si c'est le talon (le bas de la hampe) qui touche
+    pointe = _monde(bas, haut, add(main, mul(axe, L - dos)))[1] <= _monde(bas, haut, add(main, mul(axe, -dos)))[1]
+    cible = (0.0, 1.0, 0.0) if pointe else (0.0, -1.0, 0.0)
+    for k in range(1, 41):
+        a = unite(mix(axe, cible, k / 40.0))
+        if plus_bas(a) >= sol:
+            return a
     return axe
 
 
@@ -304,10 +326,24 @@ def poser(f, T, boucle, base=None, garde_base=()):
                 # l'arme peut tourner sur son axe sans changer de direction : on garde le poignet le plus proche de
                 # celui de l'image d'avant (sinon il se retourne d'un coup) ; à la première image, le plus naturel
                 avant = etat["avant"] if t > 1e-6 else ID
+                # (1.23.2) roulis voulu : un côté de l'arme (le tranchant, la corde de l'arc, le dessus de l'arbalète, la
+                # crosse du bâton), donné dans le repère du poing, tourné vers une direction du buste (là où va le coup,
+                # vers l'adversaire...). Antoine, 8 déc. : « la hache tape du plat, il faut taper avec le tranchant ».
+                roulis = x.get("roulis")
+                poids_ = 1.0
+                if roulis is not None:
+                    cote_, vers_ = roulis[0], roulis[1]
+                    poids_ = roulis[2] if len(roulis) > 2 else 1.0
+                    vers_ = mv(tr(rf), mv(tronc(x), unite(vers_)))
                 mieux = None
-                for k in range(0, 360, 10):
+                for k in range(0, 360, 5):
                     r = mm(rot_axe(voulu, math.radians(k)), base_)
-                    d_ = angle_entre(avant, r) + (0.0 if t > 1e-6 else 0.0)
+                    d_ = angle_entre(avant, r) if t > 1e-6 else 0.0
+                    if roulis is not None:
+                        # au plus 50° de plus par image (0,05 s) pour aller chercher le tranchant : pas de poignet qui se
+                        # retourne d'un coup
+                        trop = t > 1e-6 and d_ > math.radians(50) + angle_entre(avant, base_) * 0.0
+                        d_ = 0.35 * d_ - poids_ * dot(mv(r, cote_), vers_) + (10.0 if trop else 0.0)
                     if mieux is None or d_ < mieux[0]:
                         mieux = (d_, r)
                 etat["avant"] = mieux[1]
@@ -352,6 +388,9 @@ def famille(nom, **k):
     k.setdefault("pivot", 0)
     k.setdefault("gauche_course", False)
     k.setdefault("long", LONG.get(nom))
+    k.setdefault("roulis", None)
+    k.setdefault("oscille", False)
+    k.setdefault("coude", None)
     FAMILLES[nom] = k
 
 
@@ -360,12 +399,30 @@ def famille(nom, **k):
 # en courant, l'arme reste devant, un peu plus basse. « pivot » : le corps entier tourné (lacet de la racine, + = l'épaule
 # droite en arrière), pour les armes longues tenues à deux mains (garde de côté, la main gauche devant).
 
-# épée à une main : garde haute devant soi, pointe vers les yeux de l'adversaire, buste un peu de profil
+# Côtés de l'arme dans le poing (repère du poing, bras pendant ; Modeles.TENUE et tenue3.py) pour le roulis voulu :
+def tranchant(e):
+    """Tranchant d'une lame ou d'une hache tenue avec l'inclinaison e (le côté du petit doigt, perpendiculaire à l'axe)."""
+    a = math.radians(e)
+    return (0.0, -math.cos(a), -math.sin(a))
+
+
+CORDE_ARC = unite((-0.574, 0.819, 0.0))      # la corde de l'arc (tenue3 : +x du modèle de l'arc)
+DESSUS_ARBALETE = (0.0, 0.0, -1.0)           # le dessus de l'arbalète (z du modèle, côté pouce)
+CROSSE_BATON = (-1.0, 0.0, 0.0)              # la crosse et la pierre du bâton (+x du modèle : vers le corps sans roulis)
+DEVANT = (0.0, -0.25, -1.0)
+
+# (8 déc., 2e retour d'Antoine) bras moins crispés : la main armée plus loin de l'épaule (le coude s'ouvre), l'autre main
+# PRÊTE devant le ventre pour les armes à une main (« le deuxième bras doit être en mode tu attaques »), détendue avec un
+# simple écu.
+G_PRETE = ((-5.0, 16.4, -5.2), (-0.8, -1, 0.3))
+
+# épée à une main : pointe vers l'adversaire, lame montante, bras armé presque tendu devant la hanche droite
 famille("epee", poids="moyen", ecu=True,
-        repos=((6.2, 15.8, -6.4), u(-0.25, 0.6, -0.76)),
-        marche=((6.4, 15.6, -6.0), u(-0.22, 0.55, -0.8)),
-        course=((7.0, 15.0, -5.2), u(-0.1, 0.4, -0.9)),
-        air=((6.8, 17.4, -6.2), u(-0.2, 0.7, -0.68)),
+        repos=((6.6, 15.0, -6.2), u(-0.2, 0.5, -0.84)),
+        marche=((6.8, 14.8, -5.8), u(-0.18, 0.45, -0.87)),
+        course=((7.2, 14.6, -4.8), u(-0.1, 0.35, -0.93)),
+        air=((7.0, 16.8, -6.0), u(-0.2, 0.65, -0.73)),
+        gauche=G_PRETE, roulis=(tranchant(-5), (0.3, -1, 0)),
         penche=(3, 0, 0), flechi=5, tourne=-4)
 # rapière, fleuret, estoc, colichemarde : en garde d'escrime, le bras armé devant, la pointe vers l'adversaire, la main
 # gauche levée en arrière ; buste de profil
@@ -374,7 +431,7 @@ famille("rapiere", poids="leger",
         marche=((5.2, 17.0, -7.8), u(-0.08, 0.15, -0.98)),
         course=((6.2, 16.0, -6.6), u(-0.05, 0.1, -0.99)),
         air=((5.6, 18.4, -7.8), u(-0.05, 0.3, -0.95)),
-        gauche=((-7.6, 22.6, 3.4), (-0.8, -0.6, 0.6)),
+        gauche=((-7.6, 22.6, 3.4), (-0.8, -0.6, 0.6)), roulis=(tranchant(-5), (0.3, -1, 0)),
         tourne=-7, flechi=6, mort="arriere")
 # épée à deux mains, flamberge, épée de bourreau, épée longue : garde du milieu à deux mains, lame levée vers l'avant
 famille("espadon", poids="lourd", deux=-3,
@@ -382,6 +439,7 @@ famille("espadon", poids="lourd", deux=-3,
         marche=((2.2, 16.0, -6.8), u(-0.1, 0.6, -0.8)),
         course=((3.0, 15.4, -6.4), u(0.0, 0.45, -0.89)),
         air=((2.0, 17.4, -6.8), u(-0.1, 0.72, -0.68)),
+        roulis=(tranchant(-5), (0.0, -1, -0.3)),
         penche=(4, 0, 0), flechi=8, pivot=8, mort="lourd")
 # katana, tachi, odachi, bokken : garde du milieu (chudan), les deux mains devant le nombril, la pointe vers les yeux
 famille("katana", poids="moyen", deux=-3,
@@ -389,30 +447,36 @@ famille("katana", poids="moyen", deux=-3,
         marche=((1.0, 17.4, -5.8), u(0.0, 0.45, -0.89)),
         course=((1.6, 16.6, -5.8), u(0.0, 0.35, -0.94)),
         air=((1.0, 18.4, -5.8), u(0.0, 0.6, -0.8)),
+        roulis=(tranchant(-5), (0.0, -1, -0.3)),
         penche=(3, 0, 0), flechi=8, pivot=6)
 # lance (lance légère, de garde, dory, trident) : à deux mains, de côté, la pointe vers l'adversaire (la main gauche
-# devant sur la hampe) ; avec un écu, à une main sous le bras, pointe devant
+# devant sur la hampe) ; avec un écu, à une main, la hampe sous le bras, pointe devant
 famille("lance", e=62, poids="moyen", deux=4, ecu=True,
-        repos=((5.2, 14.2, -4.0), u(-0.45, 0.3, -0.84)),
-        marche=((5.2, 14.4, -4.0), u(-0.42, 0.28, -0.86)),
-        course=((5.4, 14.6, -4.2), u(-0.38, 0.2, -0.9)),
-        air=((5.2, 15.6, -4.4), u(-0.42, 0.42, -0.8)),
+        repos=((3.6, 15.0, -5.0), u(-0.45, 0.3, -0.84)),
+        marche=((3.6, 15.0, -5.0), u(-0.42, 0.28, -0.86)),
+        course=((4.0, 15.2, -5.0), u(-0.38, 0.2, -0.9)),
+        air=((3.6, 16.0, -5.2), u(-0.42, 0.42, -0.8)),
         ecu_garde=((7.4, 15.4, -4.6), u(0.0, 0.18, -0.98)),
+        roulis=(tranchant(62), (0, 1, 0)),
         penche=(3, 0, 0), flechi=6, pivot=25)
-# armes d'hast (hallebarde, bardiche, naginata, partisane, lance lourde, faux de guerre) : garde basse de côté, le fer
-# devant vers l'adversaire, la main gauche devant
+# armes d'hast (hallebarde, bardiche, naginata, partisane, lance lourde, faux de guerre) : PAS comme une lance (Antoine,
+# 8 déc.) : la hampe en travers du corps, le fer EN HAUT devant (prêt à s'abattre), la main gauche haute sur la hampe, la
+# droite basse devant le ventre
 famille("hast", poids="lourd", deux=5,
-        repos=((5.2, 14.2, -4.0), u(-0.45, 0.3, -0.84)),
-        marche=((5.2, 14.4, -4.0), u(-0.42, 0.28, -0.86)),
-        course=((5.4, 14.6, -4.2), u(-0.38, 0.2, -0.9)),
-        air=((5.2, 15.6, -4.4), u(-0.42, 0.42, -0.8)),
-        penche=(4, 0, 0), flechi=8, pivot=25, mort="lourd")
-# hache à une main (hache barbue) : tenue au bas du manche, levée devant soi, la tête en haut, le tranchant vers l'avant
+        repos=((0.6, 14.8, -4.4), u(-0.3, 0.72, -0.62)),
+        marche=((0.8, 14.8, -4.4), u(-0.28, 0.72, -0.63)),
+        course=((1.4, 15.0, -4.6), u(-0.25, 0.6, -0.76)),
+        air=((0.6, 15.6, -4.6), u(-0.3, 0.78, -0.55)),
+        roulis=(tranchant(-5), (0.0, 0.0, -1.0)),
+        penche=(4, 0, 0), flechi=8, pivot=12, mort="lourd")
+# hache à une main (hache barbue) : PAS comme une épée : tenue au bas du manche devant la hanche, le manche presque debout,
+# la tête à hauteur d'épaule, le TRANCHANT tourné vers l'adversaire
 famille("hache", e=40, poids="moyen", ecu=True,
-        repos=((6.2, 16.4, -6.0), u(-0.12, 0.85, -0.5)),
-        marche=((6.4, 16.2, -5.8), u(-0.1, 0.82, -0.56)),
-        course=((7.0, 15.6, -5.0), u(0.0, 0.78, -0.62)),
-        air=((7.0, 17.6, -5.6), u(0.0, 0.9, -0.42)),
+        repos=((6.8, 14.4, -5.0), u(0.05, 0.9, -0.42)),
+        marche=((7.0, 14.2, -4.8), u(0.05, 0.88, -0.46)),
+        course=((7.2, 14.0, -4.0), u(0.08, 0.82, -0.56)),
+        air=((7.0, 16.6, -5.2), u(0.05, 0.94, -0.33)),
+        gauche=G_PRETE, roulis=(tranchant(40), DEVANT),
         penche=(4, 0, 0), flechi=5)
 # grande hache, hache d'exécuteur, labrys : à deux mains en travers du corps, la tête haute à droite, prête à tomber
 famille("grandehache", poids="lourd", deux=-4,
@@ -420,14 +484,15 @@ famille("grandehache", poids="lourd", deux=-4,
         marche=((2.4, 17.2, -6.4), u(0.35, 0.78, -0.5)),
         course=((2.8, 16.6, -6.2), u(0.3, 0.7, -0.64)),
         air=((2.2, 18.4, -6.4), u(0.35, 0.85, -0.4)),
+        roulis=(tranchant(-5), DEVANT),
         penche=(6, 0, 0), flechi=10, pivot=10, mort="lourd")
 # masse d'armes : comme la hache à une main, la tête levée devant
 famille("masse", e=40, poids="moyen", ecu=True,
-        repos=((6.4, 16.2, -5.8), u(-0.08, 0.88, -0.46)),
-        marche=((6.6, 16.0, -5.6), u(-0.06, 0.86, -0.5)),
-        course=((7.0, 15.6, -5.0), u(0.0, 0.8, -0.6)),
-        air=((7.0, 17.6, -5.4), u(0.0, 0.92, -0.38)),
-        penche=(4, 0, 0), flechi=5)
+        repos=((6.6, 15.4, -5.8), u(-0.08, 0.88, -0.46)),
+        marche=((6.8, 15.2, -5.6), u(-0.06, 0.86, -0.5)),
+        course=((7.2, 15.0, -4.8), u(0.0, 0.8, -0.6)),
+        air=((7.0, 17.2, -5.4), u(0.0, 0.92, -0.38)),
+        gauche=G_PRETE, penche=(4, 0, 0), flechi=5)
 # maillet de guerre, marteau de combat, morgenstern : comme la grande hache, plus lourd (genoux plus pliés)
 famille("maillet", poids="lourd", deux=-4,
         repos=((2.2, 17.2, -6.6), u(0.3, 0.82, -0.48)),
@@ -435,12 +500,14 @@ famille("maillet", poids="lourd", deux=-4,
         course=((2.8, 16.4, -6.2), u(0.28, 0.7, -0.66)),
         air=((2.2, 18.2, -6.4), u(0.3, 0.86, -0.42)),
         penche=(7, 0, 0), flechi=12, pivot=10, mort="lourd")
-# fléau, dague à chaîne : le manche levé devant, la chaîne qui pend devant soi, prête à tourner
+# fléau, dague à chaîne : le manche levé devant, la chaîne et la boule qui PENDENT (modèle v3c) ; le poignet balance un
+# peu, la boule avec (oscille)
 famille("fleau", poids="moyen", ecu=True,
-        repos=((6.6, 17.0, -6.0), u(0.05, 0.3, -0.95)),
-        marche=((6.8, 16.8, -5.8), u(0.05, 0.25, -0.97)),
-        course=((7.2, 16.0, -5.0), u(0.05, 0.15, -0.99)),
-        air=((7.0, 18.0, -5.8), u(0.05, 0.45, -0.89)),
+        repos=((6.8, 16.4, -6.0), u(0.05, 0.45, -0.89)),
+        marche=((7.0, 16.2, -5.8), u(0.05, 0.4, -0.92)),
+        course=((7.2, 15.8, -5.0), u(0.05, 0.3, -0.95)),
+        air=((7.0, 17.6, -5.8), u(0.05, 0.55, -0.83)),
+        gauche=G_PRETE, oscille=True,
         penche=(3, 0, 0), flechi=5)
 # dague, tanto, kriss, sai : garde basse et ramassée, genoux pliés, lame devant, l'autre main en garde devant
 famille("dague", poids="leger", ecu=True,
@@ -448,7 +515,7 @@ famille("dague", poids="leger", ecu=True,
         marche=((5.8, 15.2, -6.2), u(-0.05, 0.2, -0.98)),
         course=((6.6, 15.0, -5.4), u(0.0, 0.15, -0.99)),
         air=((6.6, 17.6, -6.0), u(0.0, 0.3, -0.95)),
-        gauche=((-4.8, 17.4, -5.8), (-0.8, -1, 0.3)),
+        gauche=((-4.8, 17.4, -5.8), (-0.8, -1, 0.3)), roulis=(tranchant(-5), (0.3, -1, 0)),
         penche=(6, 0, 0), flechi=12, mort="arriere")
 # katar : la lame dans le prolongement du poing (on frappe comme un coup de poing) ; garde de boxe
 famille("katar", e=None, poids="leger",
@@ -462,40 +529,45 @@ famille("poings", e=None, poids="leger",
         air=((4.4, 21.2, -6.0), None),
         gauche=((-3.6, 20.4, -6.4), (-0.8, -1, 0.3)), gauche_course=True,
         penche=(5, 0, 0), flechi=10, mort="arriere")
-# bâton de mage (bâton, caducée) : tenu en avant comme une arme, la pierre vers l'adversaire, le bas de la hampe le long
-# de la jambe droite
+# bâton de mage (bâton, caducée) : DEBOUT (Antoine, 8 déc. : « c'est pour lancer des sorts, pas pour taper »), la main
+# à hauteur de poitrine, l'avant-bras devant, la pierre en haut tournée vers l'avant ; le bas ne touche jamais le sol
 famille("baton", e=62, poids="moyen",
-        repos=((6.0, 16.0, -6.0), u(-0.15, 0.55, -0.82)),
-        marche=((6.2, 15.8, -5.8), u(-0.13, 0.52, -0.84)),
-        course=((6.6, 15.4, -5.4), u(-0.1, 0.45, -0.89)),
-        air=((6.2, 17.0, -6.0), u(-0.15, 0.62, -0.77)),
-        penche=(3, 0, 0), flechi=4, mort="arriere")
-# sceptre, sceptre à crâne, baguette, éventail : levé devant soi, la pierre pointée vers l'adversaire, prêt à lancer
+        repos=((7.2, 18.6, -5.6), u(0.05, 0.95, -0.3)),
+        marche=((7.4, 18.4, -5.4), u(0.05, 0.94, -0.33)),
+        course=((7.4, 18.6, -5.0), u(0.05, 0.9, -0.43)),
+        air=((7.2, 19.4, -5.6), u(0.05, 0.96, -0.27)),
+        roulis=(CROSSE_BATON, (0, 0, -1)),
+        penche=(2, 0, 0), flechi=3, mort="arriere")
+# sceptre, sceptre à crâne, baguette, éventail : levé devant soi, pointé vers l'avant et le haut (magie), prêt à lancer
 famille("focus", e=25, poids="leger",
-        repos=((6.2, 18.0, -6.8), u(-0.05, 0.6, -0.8)),
-        marche=((6.4, 17.8, -6.6), u(-0.05, 0.58, -0.81)),
-        course=((6.8, 17.0, -6.0), u(0.0, 0.5, -0.87)),
-        air=((6.4, 18.8, -6.6), u(-0.05, 0.7, -0.71)),
+        repos=((6.6, 18.6, -7.0), u(-0.02, 0.78, -0.62)),
+        marche=((6.8, 18.4, -6.8), u(-0.02, 0.76, -0.65)),
+        course=((7.0, 17.8, -6.2), u(0.0, 0.7, -0.71)),
+        air=((6.6, 19.2, -6.8), u(-0.02, 0.84, -0.54)),
         penche=(2, 0, 0), mort="arriere")
-# orbe : dans la paume, devant soi (le mod la fait flotter autour du joueur)
+# orbe : elle flotte à côté de l'épaule (Modeles, type 8) : la main reste détendue, un peu ouverte vers elle
 famille("orbe", e=None, poids="leger",
-        repos=((5.2, 16.6, -6.8), None), marche=((5.6, 16.2, -6.4), None), course=((6.4, 15.6, -5.6), None),
-        air=((5.8, 17.6, -6.4), None), mort="arriere")
-# grimoire, codex, nécrocodex : serré contre la poitrine, le bras droit replié dessus (on ne le traîne pas à bout de bras)
+        repos=((7.4, 13.2, -2.6), None), marche=((7.6, 13.0, -2.2), None), course=((7.8, 13.4, -1.0), None),
+        air=((8.4, 15.2, -2.4), None), mort="arriere")
+# grimoire, codex, nécrocodex : OUVERT devant soi, tenu normalement (Antoine, 8 déc. : « pas le bras en V ») : la main
+# droite dessous, l'avant-bras à plat vers l'avant ; la gauche tient l'autre page
 famille("livre", e=None, poids="leger",
-        repos=((4.6, 17.6, -3.4), None), marche=((4.6, 17.4, -3.4), None), course=((4.8, 17.2, -3.4), None),
-        air=((4.8, 18.0, -3.4), None),
-        penche=(2, 0, 0), mort="arriere")
-# arc (7 déc. soir : tenu comme une poignée d'épée, en travers du poing, corde vers l'épaule) : debout devant soi, bras à
-# moitié levé, prêt à bander (viser_arc prend le relais)
+        repos=((3.4, 16.6, -7.4), None), marche=((3.4, 16.4, -7.2), None), course=((3.8, 16.2, -6.6), None),
+        air=((3.6, 17.2, -7.2), None),
+        gauche=((-1.6, 16.8, -7.0), (-0.8, -1, 0.3)), gauche_course=True,
+        coude=(0.6, -1, 0.6), penche=(3, 0, 0), mort="arriere")
+# arc (tenu comme une poignée d'épée, en travers du poing) : DEBOUT devant soi (« je veux voir l'arc devant moi »), la
+# corde vers soi, le bas de l'arc au-dessus du sol ; prêt à bander (viser_arc prend le relais)
 famille("arc", e=-5, poids="leger",
-        repos=((6.6, 15.8, -6.2), u(0.1, 0.95, -0.3)), marche=((6.8, 15.6, -6.0), u(0.1, 0.95, -0.3)),
-        course=((7.0, 15.4, -5.6), u(0.1, 0.92, -0.38)), air=((7.0, 16.6, -6.0), u(0.1, 0.96, -0.25)), mort="arriere")
-# arbalète (tenue comme un pistolet : l'arbrier dans l'axe de l'avant-bras) : pointée devant, l'autre main dessous
+        repos=((6.4, 16.8, -6.8), u(0.08, 0.97, -0.22)), marche=((6.6, 16.6, -6.6), u(0.08, 0.97, -0.22)),
+        course=((7.0, 16.0, -5.6), u(0.1, 0.94, -0.33)), air=((6.8, 17.6, -6.6), u(0.08, 0.98, -0.18)),
+        roulis=(CORDE_ARC, (-0.35, 0, 1)), mort="arriere")
+# arbalète (tenue comme un pistolet : l'arbrier dans l'axe de l'avant-bras) : pointée devant, À DROITE, le dessus en haut ;
+# l'autre main prête
 famille("arbalete", e=-90, poids="moyen",
-        repos=((4.6, 16.0, -6.6), u(-0.1, 0.05, -0.99)), marche=((4.8, 16.0, -6.4), u(-0.1, 0.05, -0.99)),
-        course=((5.0, 16.2, -6.0), u(-0.08, 0.1, -0.99)), air=((4.8, 16.8, -6.4), u(-0.1, 0.15, -0.98)),
-        gauche=((-1.0, 15.4, -7.8), (-0.8, -1, 0.3)), gauche_course=True,
+        repos=((5.4, 15.6, -6.8), u(-0.05, 0.05, -1)), marche=((5.6, 15.6, -6.6), u(-0.05, 0.05, -1)),
+        course=((6.0, 15.4, -5.8), u(-0.04, 0.1, -0.99)), air=((5.6, 16.4, -6.6), u(-0.05, 0.15, -0.99)),
+        gauche=((-3.6, 15.6, -5.8), (-0.8, -1, 0.3)), roulis=(DESSUS_ARBALETE, (0, 1, 0)),
         penche=(3, 0, 0), mort="arriere")
 # fronde, lance-pierre : tenue devant soi, prête à tirer
 famille("fronde", e=25, poids="leger",
@@ -529,44 +601,80 @@ def variante(mouv, nom, F, ecu=False):
         main0, axe0 = F["ecu_garde"]
     piv = 0 if ecu else F["pivot"] * (0.5 if cle in ("course", "air") else 1.0)
     lourd = F["poids"] == "lourd"
-    deux_mains = F["deux"] is not None and not ecu and not F.get("une_main_" + ("course" if cle == "course" else "repos"), False) \
-        and not (cle == "course" and F.get("une_main_repos"))
+    deux_mains = F["deux"] is not None and not ecu
     a_plat = mouv in ("vol", "planer_avance")
+    accroupi = mouv in ("accroupi", "accroupi_marche")
+    if accroupi:
+        # (8 déc. : « accroupi, rien ne change ») garde basse : l'arme descend et avance, la pointe vers le sol devant
+        main0 = add(main0, (0.0, -1.8, -0.6))
+        if axe0 is not None:
+            axe0 = unite(add(axe0, (0.0, -0.25, 0.0)))
 
-    def f(t):
-        phi = PHI(t, T)
-        x = {}
+    def tronc0(t):
         bas = piste_base(mouv, "corps_bas", "rotation", t)
         haut = piste_base(mouv, "corps_haut", "rotation", t)
         if mouv in ("repos", "marche", "course", "recul"):
             bas = add(bas, F["penche"] if mouv != "course" else mul(F["penche"], 0.5))
             haut = add(haut, (0, F["tourne"], 0))
+        if accroupi:
+            bas = add(bas, (5, 0, 0))
+        return bas, haut
+
+    # (1.23.2) l'axe de l'arme et la place des deux mains sont cherchés UNE fois pour le mouvement, sur la garde : avant,
+    # ils l'étaient à chaque image et sautaient d'une solution à l'autre quand la main suivait le pas (la lance « partait
+    # et revenait dans la main », l'arbalète tremblait, les mains gigotaient)
+    b0, h0 = tronc0(0.0)
+    m_fixe = a_portee(main0, "droit")
+    axe_fixe = degage(m_fixe, axe0, F["long"], b0, h0)
+    if not a_plat and mouv not in ("planer",):
+        ry = -2.0 if accroupi else (-(F["flechi"] * 0.12) if mouv == "repos" else 0.0)
+        axe_fixe = hors_du_sol(m_fixe, axe_fixe, F["long"], b0, h0, racine_y=ry)
+    glisse = (0.0, 0.0, 0.0)
+    if deux_mains:
+        m2, _g = deux_mains_sur(m_fixe, axe_fixe, F["deux"])
+        axe2 = degage(m2, axe_fixe, F["long"], b0, h0)
+        if axe2 != axe_fixe:
+            axe_fixe = axe2
+            m2, _g = deux_mains_sur(m_fixe, axe_fixe, F["deux"])
+        glisse = sub(m2, m_fixe)
+
+    def f(t):
+        phi = PHI(t, T)
+        x = {}
+        bas, haut = tronc0(t)
         x["bas"], x["haut"] = bas, haut
         if piv:
             x["racine_rot"] = add(piste_base(mouv, "racine", "rotation", t), (0, piv, 0))
         x["tete"] = add(piste_base(mouv, "tete", "rotation", t), (0.6 * (bas[0] + haut[0]), bas[1] + haut[1], 0))
         # la main armée suit un peu le pas (en arrière quand la jambe droite avance), et monte et descend avec lui
-        main = main0
+        main = add(m_fixe, glisse)
         if balance and mouv in ("marche", "course", "recul", "accroupi_marche"):
             main = add(main, (0, 0.25 * balance * math.cos(2 * phi), balance * math.cos(phi)))
         elif mouv == "repos":
             main = add(main, (0, 0.2 * math.sin(PHI(t, 4.0)), 0))
         x["e_droit"] = F["e"] if F["e"] is not None else -5
         main = a_portee(main, "droit")
-        axe = degage(main, axe0, F["long"], bas, haut)
+        axe = axe_fixe
+        if axe is not None and F["oscille"]:
+            # fléau : le poignet balance doucement, la boule pendue suit
+            axe = unite(add(axe, (0.12 * math.sin(phi if balance else PHI(t, 2.0)), 0.06 * math.cos(2 * phi), 0)))
         if deux_mains:
-            main, gauche = deux_mains_sur(main, axe, F["deux"])
-            axe2 = degage(main, axe, F["long"], bas, haut)
-            if axe2 != axe:
-                axe = axe2
-                gauche = poing_gauche_sur(main, axe, F["deux"])
+            gauche = poing_gauche_sur(main, axe, F["deux"])
             x["gauche"] = (gauche, (-1.0, -0.5, 0.1))
         elif ecu:
             g = ECU_COURSE if cle == "course" else ECU_GAUCHE
             x["gauche"] = (add(g[0], (0, 0, -0.6 * balance * math.cos(phi))) if balance else g[0], g[1])
         elif F["gauche"] is not None and (cle != "course" or F["gauche_course"]):
-            x["gauche"] = (add(F["gauche"][0], (0, 0.15 * math.sin(PHI(t, 4.0 if mouv == "repos" else T)), 0)), F["gauche"][1])
-        x["droit"] = (main, axe, (1.0, -0.5, 0.2) if deux_mains else (0.8, -0.9, 0.5))
+            gm = F["gauche"][0]
+            if accroupi:
+                gm = add(gm, (0.0, -1.6, -0.4))
+            if balance and mouv in ("marche", "course", "recul", "accroupi_marche"):
+                gm = add(gm, (0, 0.2 * balance * math.cos(2 * phi), -0.5 * balance * math.cos(phi)))
+            x["gauche"] = (add(gm, (0, 0.15 * math.sin(PHI(t, 4.0 if mouv == "repos" else T)), 0)), F["gauche"][1])
+        coude = F["coude"] or ((1.0, -0.5, 0.2) if deux_mains else (0.8, -0.9, 0.5))
+        x["droit"] = (main, axe, coude)
+        if F["roulis"] is not None and axe is not None:
+            x["roulis"] = F["roulis"]
         # genoux pliés (garde basse) au repos : la racine descend d'autant pour garder les pieds au sol
         if mouv == "repos" and F["flechi"]:
             k = F["flechi"]
@@ -710,11 +818,16 @@ def loin_epaule(main, cote, mini=7.0):
     return main if n >= mini or n < 1e-6 else add(EPAULE[cote], mul(v, mini / n))
 
 
-def coup(nom, F, k, cles, duree=None, garde=None):
+def coup(nom, F, k, cles, duree=None, garde=None, ecu=False):
+    """Une clé : (part de la durée, main droite, axe, lacet racine, lacet du haut du buste, tangage du bassin, main gauche,
+    [extras]) ; extras (1.23.2, « avec le corps » pour les armes lourdes) : {"avance": pixels vers l'avant, "baisse":
+    pixels vers le bas} du corps entier (fente, on plie les genoux)."""
     T = duree or DUREES[F["poids"]]
     main0, axe0 = garde or F["repos"]
-    deux_mains = F["deux"] is not None
+    deux_mains = F["deux"] is not None and not ecu
     g0 = F["gauche"][0] if F["gauche"] is not None else None
+    if ecu:
+        g0 = ECU_GAUCHE[0]
     debut = (0.0, main0, axe0, 0, 0, 0, None)
     fin = (1.0, main0, axe0, 0, 0, 0, None)
     # les clés sont écrites sur la grille (A_, I_, B_, H_) ; un coup léger étale son coup bref un peu plus (il dure moins
@@ -728,6 +841,21 @@ def coup(nom, F, k, cles, duree=None, garde=None):
                 return y0 + (y1 - y0) * (a - x0) / (x1 - x0)
         return 1.0
     cles = [debut] + [(remap(c[0]),) + tuple(c[1:]) for c in cles] + [fin]
+    ext = [(c[0], (c[7].get("avance", 0.0), c[7].get("baisse", 0.0), 0.0) if len(c) > 7 else (0.0, 0.0, 0.0)) for c in cles]
+    a_ext = any(e[1] != (0.0, 0.0, 0.0) for e in ext)
+    # roulis : le tranchant (ou le côté qui frappe) tourné dans le sens du coup, celui du coup bref (de l'armé à l'impact,
+    # bout de l'arme) ; il est déjà tourné ainsi à l'armé, comme on arme une hache
+    # (le sens est celui où va le bout de l'arme à cet instant ; quand il bouge à peine, le poignet garde sa position)
+    lf = 0.6 * (F["long"][0] - F["long"][1]) if F["long"] is not None else 10.0
+
+    def bout(s_):
+        pts_ = [(c[0], c) for c in cles]
+        return add(courbe([(a, c[1]) for a, c in pts_], s_), mul(unite(courbe([(a, c[2]) for a, c in pts_], s_)), lf))
+    sens = None
+    if axe0 is not None and F["roulis"] is not None:
+        d_ = sub(bout(RYTHME[F["poids"]][2]), bout(RYTHME[F["poids"]][0]))
+        if norme(d_) > 3.0:
+            sens = unite(d_)
 
     def f(t):
         s = t / T
@@ -739,8 +867,13 @@ def coup(nom, F, k, cles, duree=None, garde=None):
         main = a_portee(main, "droit")
         if axe is not None:
             axe = degage(main, axe, F["long"], bas_c, haut_c)
-        x = {"racine_rot": (0, lacet[0] + F["pivot"], 0), "haut": (0, max(-12.0, min(12.0, lacet[1])), 0), "bas": (lacet[2], 0, 0),
-             "tete": (0, 0, 0)}
+            axe = hors_du_sol(main, axe, F["long"], bas_c, haut_c, sol=-0.5)
+        x = {"racine_rot": (0, lacet[0] + (0 if ecu else F["pivot"]), 0), "haut": (0, max(-12.0, min(12.0, lacet[1])), 0),
+             "bas": (lacet[2], 0, 0), "tete": (0, 0, 0)}
+        if a_ext:
+            av, bs, _ = courbe(ext, s)
+            # la fente part dans le sens du regard (le corps est tourné de la racine : on reste dans son repère)
+            x["racine_pos"] = (0, -bs, -av)
         x["e_droit"] = F["e"] if F["e"] is not None else -5
         if deux_mains:
             main, gauche = deux_mains_sur(main, axe, F["deux"])
@@ -750,14 +883,23 @@ def coup(nom, F, k, cles, duree=None, garde=None):
                     axe = axe2
                     gauche = poing_gauche_sur(main, axe, F["deux"])
             x["gauche"] = (gauche, (-1.0, -0.5, 0.1))
+        elif ecu:
+            x["gauche"] = (ECU_GAUCHE[0], ECU_GAUCHE[1])
         elif any(c[6] is not None for c in cles[1:-1]) or g0 is not None:
             gs = [(a, c[6] if c[6] is not None else (g0 if g0 is not None else (-6.4, 13.0, -1.6))) for a, c in pts]
             x["gauche"] = (loin_epaule(courbe(gs, s), "gauche"), (-0.8, -0.9, 0.4))
         x["droit"] = (main, axe, (1.0, -0.5, 0.2) if deux_mains else (1.0, -0.6, 0.35))
+        if axe is not None and F["roulis"] is not None:
+            # le tranchant tourné dans le sens du coup (du bout de l'arme à l'armé vers sa fin de coup), surtout pendant le
+            # coup bref ; avant et après, le poignet garde sa position (sinon il se retournait d'un coup)
+            ra, rb, rh = RYTHME[F["poids"]][0], RYTHME[F["poids"]][2], RYTHME[F["poids"]][3]
+            w_ = entre(s, ra - 0.12, ra - 0.02) * (1 - entre(s, rh, rh + 0.12))
+            if sens is not None and w_ > 0.02:
+                x["roulis"] = (F["roulis"][0], sens, 1.6 * w_)
         return x
 
     pistes = poser(f, T, "once")
-    animation("coup_%s_%d" % (nom, k), T, "once", pistes)
+    animation("coup_%s_%d" % (nom + ("_ecu" if ecu else ""), k), T, "once", pistes)
 
 
 def combo(nom, F, liste, **k):
@@ -777,10 +919,12 @@ TAILLE_DG = [(A_, (9.2, 20.6, 0.4), u(0.55, 0.45, 0.7), 26, 8, -2, None),
              (I_, (4.6, 19.0, -8.6), u(-0.2, 0.05, -0.98), 0, 0, 4, None),
              (B_, (1.6, 18.2, -8.0), u(-0.92, -0.1, -0.38), -26, -8, 6, None),
              (H_, (1.4, 17.8, -7.8), u(-0.95, -0.15, -0.3), -30, -10, 6, None)]
-REVERS_GD = [(A_, (1.6, 14.6, -7.2), u(-0.8, -0.45, -0.4), -24, -8, 6, None),
-             (I_, (5.0, 18.0, -9.0), u(0.25, 0.35, -0.9), 0, 0, 2, None),
-             (B_, (8.6, 22.2, -5.2), u(0.6, 0.75, -0.25), 22, 8, -2, None),
-             (H_, (8.8, 22.6, -4.8), u(0.62, 0.75, -0.2), 24, 10, -2, None)]
+# (8 déc., Antoine : « pas de coup de bas en haut, humainement c'est presque impossible ; le 2e tape avec le bas de la
+# lame ») revers DESCENDANT : la lame armée au-dessus de l'épaule gauche, elle tombe en travers vers le bas à droite
+REVERS_GD = [(A_, (-0.4, 23.4, -5.6), u(-0.6, 0.6, 0.5), -30, -10, -2, None),
+             (I_, (4.6, 19.2, -9.4), u(-0.1, 0.05, -0.99), 0, 0, 5, None),
+             (B_, (8.6, 15.4, -5.8), u(0.7, -0.45, -0.55), 26, 8, 8, None),
+             (H_, (8.8, 15.0, -5.4), u(0.72, -0.5, -0.48), 30, 10, 8, None)]
 ESTOC = [(A_, (7.8, 17.6, 1.2), u(0.0, 0.05, -1), 22, 8, -3, (-6.0, 17.0, -6.0)),
          (I_, (5.2, 19.0, -9.4), u(-0.05, 0.05, -1), -12, -6, 8, (-7.4, 15.0, 3.0)),
          (B_, (4.8, 19.0, -9.8), u(-0.05, 0.05, -1), -16, -8, 9, (-7.6, 14.8, 3.4)),
@@ -812,23 +956,29 @@ def coups_rapiere():
     ], garde=F["repos"])
 
 
-# espadon (deux mains, lourd) : grande taille de l'épaule vers le bas à gauche, balayage de gauche à droite, fente verticale
+# espadon (deux mains, lourd) : (8 déc., Antoine : « avec le corps, une épée à deux mains c'est une autre physique ») tout le
+# corps arme le coup (il tourne de 45 à 55°, le bassin se cabre), puis le poids part dans la lame : fente vers l'avant, le
+# buste plonge, le corps finit tourné de l'autre côté. Grande taille de l'épaule droite vers le bas à gauche, grand
+# balayage de gauche à droite, coup vertical d'en haut.
 def coups_espadon(nom="espadon"):
     F = FAMILLES[nom]
     garde = ((1.6, 17.0, -7.4), u(0.1, 0.6, -0.8))
     combo(nom, F, [
-        [(A_, (3.0, 25.0, -6.6), u(0.45, 0.6, 0.66), 30, 10, -4, None),
-         (I_, (1.6, 18.0, -8.8), u(-0.35, -0.2, -0.92), -6, -4, 10, None),
-         (B_, (0.6, 14.6, -7.2), u(-0.6, -0.7, -0.38), -28, -10, 14, None),
-         (H_, (0.6, 14.4, -7.0), u(-0.62, -0.72, -0.32), -32, -12, 14, None)],
-        [(A_, (0.4, 16.6, -7.2), u(-0.9, 0.05, -0.42), -30, -10, 6, None),
-         (I_, (2.4, 18.0, -8.6), u(0.0, 0.08, -1), 0, 0, 6, None),
-         (B_, (5.4, 18.2, -6.8), u(0.9, 0.08, -0.4), 30, 10, 6, None),
-         (H_, (5.6, 18.2, -6.6), u(0.92, 0.05, -0.36), 34, 12, 6, None)],
-        [(A_, (0.8, 25.8, -6.6), u(0.05, 0.5, 0.86), 6, 0, -6, None),
-         (I_, (1.2, 19.2, -9.0), u(0.0, -0.1, -1), 0, 0, 12, None),
-         (B_, (1.2, 15.2, -8.0), u(0.0, -0.75, -0.65), 0, 0, 18, None),
-         (H_, (1.2, 15.0, -7.8), u(0.0, -0.78, -0.6), 0, 0, 18, None)],
+        [(0.2, (2.6, 23.0, -5.6), u(0.3, 0.75, 0.4), 30, 8, -4, None, {"avance": -0.5}),
+         (A_, (3.4, 25.6, -4.6), u(0.45, 0.55, 0.7), 48, 12, -8, None, {"avance": -1.0}),
+         (I_, (1.6, 18.2, -9.0), u(-0.35, -0.2, -0.92), 0, 0, 12, None, {"avance": 2.5}),
+         (B_, (0.0, 14.4, -7.4), u(-0.6, -0.7, -0.38), -42, -12, 20, None, {"avance": 3.5}),
+         (H_, (0.0, 14.2, -7.2), u(-0.62, -0.72, -0.32), -46, -12, 20, None, {"avance": 3.5})],
+        [(0.2, (0.2, 16.8, -7.0), u(-0.85, 0.1, -0.5), -36, -10, 4, None, {"avance": 3.0}),
+         (A_, (0.0, 17.0, -6.6), u(-0.95, 0.08, -0.3), -55, -12, 6, None, {"avance": 2.5}),
+         (I_, (2.4, 18.0, -9.0), u(0.0, 0.08, -1), 0, 0, 10, None, {"avance": 3.5}),
+         (B_, (6.0, 18.2, -6.4), u(0.92, 0.06, -0.38), 52, 12, 10, None, {"avance": 3.0}),
+         (H_, (6.2, 18.2, -6.2), u(0.94, 0.04, -0.34), 58, 12, 10, None, {"avance": 3.0})],
+        [(0.2, (1.0, 23.4, -6.2), u(0.0, 0.85, 0.5), 8, 0, -6, None, {"avance": 1.0}),
+         (A_, (1.0, 27.0, -5.2), u(0.05, 0.42, 0.9), 12, 2, -12, None, {"avance": 0.0}),
+         (I_, (1.2, 19.0, -9.6), u(0.0, -0.1, -1), 0, 0, 16, None, {"avance": 4.0}),
+         (B_, (1.2, 14.6, -8.2), u(0.0, -0.8, -0.6), -4, 0, 26, None, {"avance": 5.0}),
+         (H_, (1.2, 14.4, -8.0), u(0.0, -0.82, -0.57), -4, 0, 26, None, {"avance": 5.0})],
     ], garde=garde)
 
 
@@ -851,64 +1001,86 @@ def coups_katana():
     ], garde=F["repos"])
 
 
-# lance : estoc à deux mains (la main droite pousse, la gauche guide devant), double estoc, balayage de la hampe
+# lance (8 déc., Antoine : « à une main elle tape comme une épée ; à deux mains pas ouf, regarde comment on frappe avec
+# une vraie lance ») : on ne taille pas avec une lance, on PIQUE. À deux mains : la main arrière (droite) pousse, la main
+# avant (gauche) guide, le corps de profil avance avec la pointe. Coup 1 : piqué court et vif ; 2 : grande fente, tout le
+# poids dans la pointe ; 3 : piqué plongeant d'en haut (la hampe au-dessus de l'épaule). À une main (avec l'écu) : la
+# lance par-dessus l'épaule, pointe vers le bas, piqués devant le bouclier (coup_lance_ecu_1..3).
 def coups_lance(nom="lance"):
     F = FAMILLES[nom]
-    pointe = u(-0.55, 0.1, -0.83)       # la lance part en avant-gauche : le corps se met de profil (lacet +34°)
-    garde = ((2.2, 16.6, -3.4), pointe)
+    pointe = u(-0.55, 0.1, -0.83)       # la lance part en avant-gauche : le corps est de profil (pivot de 25°)
     combo(nom, F, [
-        [(A_, (5.2, 16.0, -0.4) if False else (4.8, 15.8, -2.8), pointe, 20, 4, -2, None),
-         (I_, (0.6, 17.4, -7.4), pointe, 8, -6, 8, None),
-         (B_, (0.2, 17.6, -7.8), pointe, 6, -8, 9, None),
-         (H_, (0.2, 17.4, -7.6), pointe, 6, -8, 9, None)],
-        [(0.18, (4.8, 15.8, -2.8), pointe, 18, 4, -2, None),
-         (0.28, (0.4, 17.6, -7.6), pointe, 8, -6, 8, None),
-         (A_, (4.6, 15.8, -3.0), pointe, 18, 4, -1, None),
-         (I_, (0.2, 18.0, -7.8), pointe, 6, -8, 9, None),
-         (H_, (0.2, 17.8, -7.6), pointe, 6, -8, 9, None)],
-        [(A_, (4.4, 20.0, -4.6), u(0.75, 0.3, -0.6), 24, 8, 0, None),
-         (I_, (2.4, 18.0, -7.8), u(-0.1, 0.0, -1), 0, 0, 6, None),
-         (B_, (0.4, 17.0, -7.0), u(-0.88, -0.1, -0.45), -26, -8, 8, None),
-         (H_, (0.4, 17.0, -6.9), u(-0.9, -0.12, -0.4), -30, -10, 8, None)],
+        [(A_, (5.6, 15.8, -1.6), pointe, 8, 2, -2, None),
+         (I_, (1.8, 17.2, -7.0), pointe, -4, -4, 6, None, {"avance": 1.5}),
+         (B_, (1.6, 17.2, -7.2), pointe, -4, -4, 6, None, {"avance": 1.5}),
+         (H_, (2.0, 17.0, -6.8), pointe, -2, -2, 5, None, {"avance": 1.0})],
+        [(0.2, (5.6, 15.6, -0.8), pointe, 14, 4, -3, None, {"avance": -1.0}),
+         (A_, (6.0, 15.4, 0.4), pointe, 20, 6, -5, None, {"avance": -1.5}),
+         (I_, (0.4, 18.0, -8.4), pointe, -10, -10, 12, None, {"avance": 4.5}),
+         (B_, (0.2, 18.0, -8.6), pointe, -12, -10, 13, None, {"avance": 5.0}),
+         (H_, (0.4, 17.8, -8.2), pointe, -10, -10, 12, None, {"avance": 4.5})],
+        [(A_, (5.4, 25.0, -1.6), u(-0.45, -0.3, -0.84), 10, 4, -4, None),
+         (I_, (2.4, 21.4, -8.8), u(-0.4, -0.35, -0.85), -6, -6, 8, None, {"avance": 3.0}),
+         (B_, (2.2, 21.0, -9.0), u(-0.4, -0.38, -0.83), -8, -6, 9, None, {"avance": 3.0}),
+         (H_, (2.4, 20.8, -8.6), u(-0.4, -0.38, -0.83), -6, -6, 8, None, {"avance": 2.5})],
     ])
+    # à une main, derrière l'écu
+    dessus = u(0.0, -0.18, -0.98)
+    for k, cles in enumerate([
+        [(A_, (7.6, 24.6, 1.6), dessus, 8, 4, -2, None),
+         (I_, (5.6, 21.6, -9.2), dessus, -6, -6, 8, None, {"avance": 2.0}),
+         (B_, (5.4, 21.4, -9.4), dessus, -8, -6, 9, None, {"avance": 2.0}),
+         (H_, (5.6, 21.6, -9.0), dessus, -6, -6, 8, None, {"avance": 1.5})],
+        [(A_, (8.0, 16.0, 2.0), u(0.0, 0.12, -0.99), 12, 6, -2, None),
+         (I_, (5.4, 17.4, -9.6), u(-0.05, 0.08, -1), -8, -8, 9, None, {"avance": 3.0}),
+         (B_, (5.2, 17.4, -9.8), u(-0.05, 0.08, -1), -10, -8, 10, None, {"avance": 3.0}),
+         (H_, (5.4, 17.2, -9.4), u(-0.05, 0.08, -1), -8, -8, 9, None, {"avance": 2.5})],
+        [(A_, (7.8, 25.0, 2.0), dessus, 10, 4, -3, None),
+         (I_, (5.2, 21.0, -9.4), u(-0.1, -0.3, -0.95), -10, -8, 10, None, {"avance": 3.5}),
+         (B_, (5.0, 20.6, -9.6), u(-0.1, -0.32, -0.94), -12, -8, 11, None, {"avance": 3.5}),
+         (H_, (5.2, 20.8, -9.2), u(-0.1, -0.3, -0.95), -10, -8, 10, None, {"avance": 3.0})]]):
+        coup(nom, F, k + 1, cles, garde=F["ecu_garde"], ecu=True)
 
 
-# hast (hallebarde...) : grand coup d'en haut, balayage, estoc
+# hast (hallebarde...) : (8 déc. : « le premier coup ne veut rien dire, le 2e de côté c'est bien, refais-les ») 1 : le fer
+# monte au-dessus de la tête et s'abat de tout son poids (la hache de la hallebarde) ; 2 : balayage de côté (gardé) ;
+# 3 : piqué de la pointe, puis on ramène (le crochet tire l'adversaire)
 def coups_hast():
     F = FAMILLES["hast"]
-    garde = ((1.8, 17.2, -6.8), u(0.0, 0.5, -0.87))
     combo("hast", F, [
-        [(A_, (0.8, 25.8, -6.6), u(0.1, 0.5, 0.86), 8, 4, -5, None),
-         (I_, (1.4, 18.6, -9.0), u(0.0, -0.2, -0.98), 0, 0, 12, None),
-         (B_, (1.2, 15.0, -7.8), u(0.0, -0.72, -0.7), -2, 0, 16, None),
-         (H_, (1.2, 14.8, -7.6), u(0.0, -0.75, -0.66), -2, 0, 16, None)],
-        [(A_, (4.8, 18.6, -5.8), u(0.9, 0.1, -0.42), 30, 10, 4, None),
-         (I_, (2.2, 18.0, -8.6), u(0.0, 0.05, -1), 0, 0, 6, None),
-         (B_, (0.4, 17.4, -7.0), u(-0.9, 0.0, -0.42), -30, -10, 8, None),
-         (H_, (0.4, 17.4, -6.9), u(-0.92, -0.02, -0.38), -34, -12, 8, None)],
-        [(A_, (2.6, 17.2, -5.4), u(-0.1, 0.12, -1), 18, 6, -2, None),
-         (I_, (1.4, 18.0, -9.0), u(-0.1, 0.05, -1), -6, -4, 10, None),
-         (B_, (1.2, 18.0, -9.2), u(-0.1, 0.05, -1), -8, -6, 11, None),
-         (H_, (1.2, 17.8, -9.0), u(-0.1, 0.03, -1), -8, -6, 11, None)],
+        [(0.2, (6.0, 22.0, -2.6), u(0.1, 0.8, 0.6), 14, 4, -4, None),
+         (A_, (6.4, 24.8, -1.8), u(0.15, 0.5, 0.85), 20, 6, -8, None, {"avance": -0.5}),
+         (I_, (1.4, 18.8, -9.0), u(0.0, -0.15, -0.99), 0, 0, 12, None, {"avance": 3.0}),
+         (B_, (1.2, 15.2, -7.8), u(0.0, -0.7, -0.7), -4, 0, 20, None, {"avance": 4.0}),
+         (H_, (1.2, 15.0, -7.6), u(0.0, -0.72, -0.68), -4, 0, 20, None, {"avance": 4.0})],
+        [(A_, (4.8, 18.6, -5.8), u(0.9, 0.1, -0.42), 40, 10, 4, None),
+         (I_, (2.2, 18.0, -8.6), u(0.0, 0.05, -1), 0, 0, 8, None, {"avance": 2.0}),
+         (B_, (0.4, 17.4, -7.0), u(-0.9, 0.0, -0.42), -40, -12, 10, None, {"avance": 2.0}),
+         (H_, (0.4, 17.4, -6.9), u(-0.92, -0.02, -0.38), -44, -12, 10, None, {"avance": 2.0})],
+        [(A_, (3.6, 16.6, -1.6), u(-0.1, 0.12, -0.99), 22, 6, -3, None, {"avance": -1.0}),
+         (I_, (1.2, 18.0, -9.2), u(-0.1, 0.05, -1), -8, -6, 12, None, {"avance": 4.5}),
+         (B_, (1.2, 18.0, -9.2), u(-0.1, 0.05, -1), -8, -6, 12, None, {"avance": 4.5}),
+         (H_, (2.8, 17.0, -5.4), u(-0.1, 0.3, -0.95), 6, 2, 4, None, {"avance": 1.0})],
     ])
 
 
-# hache à une main : coup d'en haut en diagonale, coup de côté, coup d'en haut droit
+# hache à une main : (8 déc. : « elle tape comme une épée et du plat ») on frappe avec le TRANCHANT (roulis tourné dans le
+# sens du coup), le corps donne le poids : coup d'en haut en diagonale, coup de côté, coup d'en haut droit
 def coups_hache(nom="hache"):
     F = FAMILLES[nom]
     combo(nom, F, [
-        [(A_, (8.6, 26.0, 0.6), u(0.25, 0.55, 0.8), 20, 8, -3, None),
-         (I_, (4.2, 18.2, -9.0), u(-0.15, -0.15, -0.98), -4, -2, 8, None),
-         (B_, (3.2, 14.4, -7.6), u(-0.3, -0.75, -0.6), -20, -8, 12, None),
-         (H_, (3.0, 14.2, -7.4), u(-0.32, -0.78, -0.55), -22, -10, 12, None)],
-        [(A_, (9.4, 19.6, 1.2), u(0.6, 0.35, 0.72), 30, 10, -2, None),
-         (I_, (4.4, 18.4, -8.8), u(-0.15, 0.2, -0.97), 0, 0, 5, None),
-         (B_, (1.6, 17.6, -7.8), u(-0.9, 0.1, -0.42), -28, -10, 7, None),
-         (H_, (1.4, 17.4, -7.6), u(-0.92, 0.05, -0.38), -32, -12, 7, None)],
-        [(A_, (6.6, 27.6, 1.2), u(0.05, 0.35, 0.94), 8, 0, -5, None),
-         (I_, (5.2, 18.6, -9.2), u(0.0, -0.3, -0.95), 0, 0, 12, None),
-         (B_, (5.0, 15.0, -8.0), u(0.0, -0.8, -0.6), 0, 0, 15, None),
-         (H_, (5.0, 14.8, -7.8), u(0.0, -0.82, -0.57), 0, 0, 15, None)],
+        [(A_, (8.4, 26.2, 1.0), u(0.25, 0.5, 0.83), 26, 10, -5, None),
+         (I_, (4.2, 18.2, -9.0), u(-0.15, -0.15, -0.98), -4, -2, 10, None, {"avance": 1.5}),
+         (B_, (3.0, 14.2, -7.4), u(-0.3, -0.78, -0.55), -24, -10, 14, None, {"avance": 2.0}),
+         (H_, (2.8, 14.0, -7.2), u(-0.32, -0.8, -0.5), -26, -10, 14, None, {"avance": 2.0})],
+        [(A_, (9.4, 19.6, 1.6), u(0.62, 0.3, 0.72), 36, 12, -2, None),
+         (I_, (4.4, 18.4, -8.8), u(-0.15, 0.15, -0.97), 0, 0, 6, None, {"avance": 1.5}),
+         (B_, (1.4, 17.6, -7.6), u(-0.9, 0.05, -0.42), -34, -12, 8, None, {"avance": 1.5}),
+         (H_, (1.2, 17.4, -7.4), u(-0.92, 0.02, -0.38), -38, -12, 8, None, {"avance": 1.5})],
+        [(A_, (6.6, 27.6, 1.4), u(0.05, 0.3, 0.95), 10, 2, -8, None),
+         (I_, (5.2, 18.6, -9.2), u(0.0, -0.3, -0.95), 0, 0, 14, None, {"avance": 2.0}),
+         (B_, (5.0, 15.0, -8.0), u(0.0, -0.8, -0.6), 0, 0, 18, None, {"avance": 2.5}),
+         (H_, (5.0, 14.8, -7.8), u(0.0, -0.82, -0.57), 0, 0, 18, None, {"avance": 2.5})],
     ])
 
 
@@ -1011,22 +1183,23 @@ def coups_poings(nom="poings"):
     ], duree=0.45)
 
 
-# bâton : estoc de la tête du bâton, coup d'en haut, balayage
+# bâton : (8 déc. : magie, pas pour taper) on lance : la pierre pointée vers l'adversaire, le bâton levé au ciel puis
+# abaissé vers lui, un grand cercle devant soi ; le bâton reste debout ou pointé, jamais à plat
 def coups_baton():
     F = FAMILLES["baton"]
     combo("baton", F, [
-        [(A_, (7.6, 17.2, -1.2), u(0.0, 0.2, -0.98), 16, 6, -2, None),
-         (I_, (5.0, 18.6, -9.6), u(-0.05, 0.15, -0.99), -8, -6, 8, None),
-         (B_, (4.8, 18.6, -9.8), u(-0.05, 0.15, -0.99), -10, -8, 9, None),
-         (H_, (4.8, 18.4, -9.6), u(-0.05, 0.12, -0.99), -10, -8, 9, None)],
-        [(A_, (7.2, 27.0, 0.4), u(0.1, 0.4, 0.9), 10, 4, -4, None),
-         (I_, (5.0, 18.8, -9.2), u(0.0, -0.2, -0.98), 0, 0, 10, None),
-         (B_, (4.8, 15.6, -8.0), u(0.0, -0.7, -0.7), 0, 0, 12, None),
-         (H_, (4.8, 15.4, -7.8), u(0.0, -0.72, -0.68), 0, 0, 12, None)],
-        [(A_, (9.2, 19.0, 0.8), u(0.7, 0.2, 0.68), 28, 10, 0, None),
-         (I_, (4.6, 18.0, -8.8), u(-0.1, 0.0, -1), 0, 0, 5, None),
-         (B_, (1.6, 17.6, -7.8), u(-0.9, 0.0, -0.42), -28, -10, 7, None),
-         (H_, (1.4, 17.4, -7.6), u(-0.92, -0.02, -0.38), -30, -12, 7, None)],
+        [(A_, (7.4, 19.6, -3.6), u(0.05, 0.98, 0.1), 8, 2, -2, None),
+         (I_, (6.0, 20.6, -8.6), u(0.0, 0.5, -0.87), -6, -4, 5, None),
+         (B_, (5.8, 20.6, -8.8), u(0.0, 0.48, -0.88), -8, -6, 6, None),
+         (H_, (5.8, 20.4, -8.6), u(0.0, 0.5, -0.87), -8, -6, 6, None)],
+        [(A_, (7.0, 27.4, -3.0), u(0.0, 1.0, 0.05), 4, 0, -5, None),
+         (I_, (6.0, 22.6, -8.0), u(0.0, 0.6, -0.8), -2, 0, 6, None),
+         (B_, (5.8, 21.4, -8.4), u(0.0, 0.5, -0.87), -2, 0, 7, None),
+         (H_, (5.8, 21.2, -8.2), u(0.0, 0.52, -0.85), -2, 0, 7, None)],
+        [(A_, (8.8, 20.4, -4.0), u(0.35, 0.92, -0.15), 20, 8, 0, None),
+         (I_, (5.0, 21.0, -8.6), u(0.0, 0.8, -0.6), 0, 0, 4, None),
+         (B_, (2.0, 20.6, -7.8), u(-0.35, 0.9, -0.25), -20, -8, 5, None),
+         (H_, (2.0, 20.4, -7.6), u(-0.35, 0.9, -0.25), -22, -8, 5, None)],
     ])
 
 
@@ -1086,6 +1259,88 @@ def coups_distance(nom):
     combo(nom, F, [POUSSE, REVERS, POUSSE])
 
 
+# ------------------------------------------------------------------ viser à l'arc, à l'arbalète (1.23.2)
+#
+# Refaits avec la tenue des armes de la forge (8 déc., Antoine : « l'arc, une catastrophe : mal tenu, dans le corps, il vise
+# mal ; je veux voir l'arc devant moi, bien fait, qui tire vraiment la corde » ; l'arbalète chargée passait à gauche, dans
+# la tête). Avant, ces gestes posaient la main sans l'axe de l'arme : le poignet restait celui de la marche.
+#
+# Arc : le corps se met de profil (racine tournée de 55°, l'épaule de l'arc vers la cible ; la tête regarde toujours
+# devant), le bras de l'arc tendu vers la cible, l'arc debout, la corde vers soi ; la main gauche prend la corde à l'arc et
+# la tire jusque sous la joue droite, sur la ligne de la flèche.
+
+def _vers_buste(lacet, v):
+    return mv(tr(mat((0, lacet, 0))), v)
+
+
+LACET_ARC = -55.0
+CIBLE_ARC = _vers_buste(LACET_ARC, (0.0, 0.0, -1.0))
+# la main de corde devant le menton (côté gauche du visage tourné vers la cible), l'arc 7 px plus loin sur la ligne de visée :
+# les deux bras (10 px) y arrivent
+JOUE = add((0.0, 23.4, 0.0), mv(mat((0, -LACET_ARC, 0)), (-2.0, 0.0, -4.6)))
+ARC_TENDU = a_portee(add(JOUE, mul(CIBLE_ARC, 7.0)), "droit")
+CORDE_TIREE = a_portee(JOUE, "gauche")
+AXE_ARC = unite(_vers_buste(LACET_ARC, (0.1, 1.0, 0.0)))
+REPOS_ARC = FAMILLES["arc"]["repos"]
+
+
+def _arc(leve, tire, lacher=0.0, souffle=0.0):
+    lacet = LACET_ARC * leve
+    cible = _vers_buste(lacet, (0.0, 0.0, -1.0))
+    main = mix(REPOS_ARC[0], ARC_TENDU, leve)
+    axe = unite(mix(REPOS_ARC[1], AXE_ARC, leve))
+    a_l_arc = mix(JOUE, main, 0.4)
+    corde = mix(a_l_arc, CORDE_TIREE, tire)
+    corde = add(corde, mul(cible, -2.6 * lacher))
+    if leve < 1:
+        corde = mix(G_PRETE[0], corde, entre(leve, 0.3, 1.0))
+    corde = add(corde, (0, 0.1 * souffle, 0))
+    return {"racine_rot": (0, lacet, 0), "bas": (0, 0, 0), "haut": (0, 0, 0), "tete": (0, 0, 0), "e_droit": -5,
+            "droit": (add(main, (0, 0.12 * souffle, 0)), axe, (0.6, -1, 0.2)),
+            "gauche": (corde, mix((-0.6, -1, 0.3), (-0.4, 0.3, 1.0), leve)),
+            "roulis": (CORDE_ARC, mul(cible, -1.0))}
+
+
+def _deux(nom, T, boucle, f):
+    global A
+    A[:] = [a for a in A if a["name"] not in (nom, nom + "_gauche")]
+    pistes = poser(f, T, boucle)
+    animation(nom, T, boucle, pistes)
+    animation(nom + "_gauche", T, boucle, miroir(pistes))
+
+
+def gestes_tir():
+    _deux("viser_arc", 1.0, "hold", lambda t: _arc(entre(t, 0.0, 0.22), entre(t, 0.18, 1.0)))
+    T = 3.0
+    _deux("viser_arc_tenu", T, "loop", lambda t: _arc(1.0, 1.0, souffle=math.sin(PHI(t, T))))
+    _deux("tir_arc", 0.5, "once", lambda t: _arc(1.0 - entre(t, 0.2, 0.5), 1.0 - entre(t, 0.0, 0.08), lacher=entre(t, 0.0, 0.1)))
+
+    # arbalète, tenue comme un pistolet, À DROITE (jamais par-dessus la tête) :
+    F = FAMILLES["arbalete"]
+    rep, gr = F["repos"], F["gauche"][0]
+    # charger : pointée vers le sol devant soi, penché dessus ; la main gauche remonte la corde (va-et-vient de la manivelle)
+    def charge(t):
+        u_ = entre(t, 0.0, 0.25)
+        k = PHI(t, 0.42)
+        main = mix(rep[0], (4.0, 14.6, -6.6), u_)
+        axe = unite(mix(rep[1], (0.05, -0.55, -0.83), u_))
+        g = mix(gr, add((0.6, 16.4, -5.0), (0.0, 0.9 * math.sin(k), 0.7 * math.cos(k))), u_)
+        return {"bas": (12 * u_, 0, 0), "haut": (0, 0, 0), "tete": (6 * u_, 0, 0), "e_droit": -90,
+                "droit": (main, axe, (0.8, -0.9, 0.5)), "gauche": (g, (-0.8, -1, 0.3)), "roulis": (DESSUS_ARBALETE, (0, 0.4, 1))}
+    _deux("charger_arbalete", 1.25, "hold", charge)
+    # en joue : le bras droit tendu devant l'épaule droite, l'arbalète pointée devant, le dessus en haut ; la main gauche
+    # soutient l'avant-bras droit
+    T = 3.0
+    enjoue = a_portee((5.0, 21.2, -9.6), "droit")
+    def vise(t):
+        sf = math.sin(PHI(t, T))
+        return {"racine_rot": (0, -10, 0), "bas": (0, 0, 0), "haut": (0, 0, 0), "tete": (0, 0, 0), "e_droit": -90,
+                "droit": (add(enjoue, (0, 0.12 * sf, 0)), unite(_vers_buste(-10, (0.0, 0.03, -1.0))), (0.6, -1, 0.2)),
+                "gauche": (add((0.8, 19.4, -6.8), (0, 0.12 * sf, 0)), (-0.8, -0.6, 0.3)),
+                "roulis": (DESSUS_ARBALETE, (0, 1, 0))}
+    _deux("viser_arbalete", T, "loop", vise)
+
+
 # ------------------------------------------------------------------ génération
 
 COUPS = {"epee": coups_epee, "rapiere": coups_rapiere, "espadon": coups_espadon, "katana": coups_katana,
@@ -1108,12 +1363,19 @@ for nom, F in FAMILLES.items():
     if F["ecu"]:
         for mv_ in MOUVEMENTS:
             variante(mv_, nom + "_ecu", F, ecu=True)
+if not _SEULES or "arc" in _SEULES or "arbalete" in _SEULES:
+    gestes_tir()
 # l'écu seul (main droite vide) : la main droite pend, l'écu devant
 FAMILLES["ecu"] = dict(FAMILLES["poings"], e=None, gauche=None, penche=(2, 0, 0), flechi=4,
                        repos=((6.8, 12.8, -1.6), None), marche=((7.0, 13.0, -1.4), None), course=((7.2, 13.6, 0.6), None),
                        air=((8.4, 15.8, -2.0), None))
 for mv_ in MOUVEMENTS:
     variante(mv_, "ecu", FAMILLES["ecu"], ecu=True)
+# (1.23.2) l'écu dans la MAIN DROITE (Antoine, 8 déc. : « l'écu en main principale, trop bien ; mais l'autre bras ne doit
+# pas être tendu, c'est juste un bouclier ») : la main gauche vide balance comme sans arme (Pantins.prises : « ecud »)
+FAMILLES["ecud"] = dict(FAMILLES["ecu"], gauche=None)
+for mv_ in MOUVEMENTS:
+    variante(mv_, "ecud", FAMILLES["ecud"])
 # mort sans arme (mains vides) : celle qui tombe en avant
 mort("vide", dict(FAMILLES["poings"], e=None, mort="avant", repos=((6.6, 12.6, -1.2), None)))
 A[-1]["name"] = "mort"      # « mort_vide » → « mort » : celle de tout le monde
@@ -1125,3 +1387,7 @@ for a, n in zip(ALERTES, PAR_ANIM):
 print("armes :", len(A) - avant, "animations ;", len(ALERTES), "alertes")
 for (n, a), c in sorted(resume.items()):
     print("   %-28s %-24s %d" % (n, a, c))
+if _os.environ.get("ARMES_DETAIL"):
+    for a, n in zip(ALERTES, PAR_ANIM):
+        if n in _os.environ["ARMES_DETAIL"].split(","):
+            print("     ", n, a)

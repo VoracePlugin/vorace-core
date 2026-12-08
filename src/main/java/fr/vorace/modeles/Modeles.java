@@ -3178,20 +3178,26 @@ public final class Modeles {
                     // y et z ; la rotation Ry(-90°) amène sa face dehors (-x de l'os) et son haut vers le coude (+y).
                     // (Avant la 1.5.2, le réglage gauche du bouclier était pris égal au droit ; il vaut (10, 6, 12) et non
                     // (10, 6, -4) : la plaque flottait à 28 pixels du poing, près de 2 blocs.)
+                    // 1.23.2 : l'affichage d'objet (et le mod) tourne encore l'objet d'un demi-tour en y avant de le dessiner :
+                    // la rotation voulue au final est Ry(-90°), donc Ry(+90°) ici, et le (-0,5, -0,5, -0,5) du jeu se compense
+                    // dans ce repère retourné. Avant, la compensation s'ajoutait au lieu de s'annuler : l'écu flottait à
+                    // près d'un bloc et demi du bras (retour d'Antoine du 8 déc.).
                     float e = ech.x;
-                    rot = new Quaternionf(p.rotation()).rotateY((float) (-Math.PI / 2));
+                    rot = new Quaternionf(p.rotation()).rotateY((float) (Math.PI / 2));
                     tr.add(new Quaternionf(p.rotation()).transform(bout(a).add(-3f, 4f, 0).div(16f).mul(e)));
-                    tr.add(new Quaternionf(rot).transform(new Vector3f(0.5f, 0.5f, 0.5f).mul(e)));
+                    tr.add(new Quaternionf(rot).rotateY((float) Math.PI).transform(new Vector3f(0.5f, 0.5f, 0.5f).mul(e)));
                 } else if (main(a) == 8) {
                     // orbe : tourne autour du haut du corps (un tour en 4 s), à hauteur d'épaule, en montant et descendant
                     // doucement ; elle tourne aussi sur elle-même
-                    double ang = (System.currentTimeMillis() % 4000L) / 4000.0 * Math.PI * 2;
-                    float ox = (float) (Math.cos(ang) * 10.5), oz = (float) (Math.sin(ang) * 10.5);
-                    float oy = 21f + (float) Math.sin(ang * 2) * 1.2f;
+                    // 1.23.2 (Antoine, 8 déc. : « qu'elle flotte près de moi sans trop bouger ») : elle reste devant l'épaule
+                    // droite, hors du corps et du bras, monte et descend d'un pixel et dérive à peine ; elle tourne sur elle-même
+                    double ang = (System.currentTimeMillis() % 6000L) / 6000.0 * Math.PI * 2;
+                    float ox = 11.5f + (float) Math.cos(ang) * 0.6f, oz = -5f + (float) Math.sin(ang) * 0.6f;
+                    float oy = 24f + (float) Math.sin(ang * 2) * 1.0f;
                     double[] pv = modele.parties().get(k).pivot();
                     Vector3f piv = pv == null ? new Vector3f() : new Vector3f((float) pv[0], (float) pv[1], (float) pv[2]);
                     tr.add(new Quaternionf(p.rotation()).transform(new Vector3f(ox, oy, oz).sub(piv).div(16f).mul(ech)));
-                    rot = new Quaternionf(p.rotation()).rotateY((float) (ang * 3)).mul(TENUE);
+                    rot = new Quaternionf(p.rotation()).rotateY((float) ang).mul(TENUE);
                 } else if (main(a) >= 5) {
                     // arme rangée : un poing invisible la tient dans le dos ou à la hanche (Pantins.rangement)
                     float[] r = Pantins.rangement(main(a), armureObjets.get(a));
@@ -3506,7 +3512,9 @@ public final class Modeles {
         // celui des 1.22.5 à 1.22.7 (avant les mouvements par arme de la 1.23.0)
         "f14897f3bba3ed3d408d04d27b927277fd34487431a8b9ea17f8752400a58131",
         // celui de la 1.23.0 (premiers mouvements par arme)
-        "856b3445b57dabe8085d301d511f31acbeaa4a63367580b749ca523385a026f8");
+        "856b3445b57dabe8085d301d511f31acbeaa4a63367580b749ca523385a026f8",
+        // celui de la 1.23.1 (gardes en mode attaque, armes rangées)
+        "3eb705fc36a4a10ba1a0bed6aaa93417a7c99b6a6bb46b1271589e4db1de935d");
 
     static String empreinte(byte[] octets) {
         try {

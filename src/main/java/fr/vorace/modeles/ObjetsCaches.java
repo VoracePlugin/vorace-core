@@ -278,6 +278,8 @@ public final class ObjetsCaches {
         pairesEntites.remove(p.getEntityId());
     }
 
+    /** Drapeau 6, « ouvert » : livre dessiné ouvert dans la main du pantin (GenerateurPack.etats). */
+    public static final int OUVERT = 6;
     /** Drapeau 5, « tendu » : arc dessiné bandé (lu par les arcs de vorace-item 0.14.13 et plus). */
     public static final int TENDU = 5;
     /** Définition de l'arc du jeu bandé (assets/vorace/items/pantin_tendu/bow.json). */

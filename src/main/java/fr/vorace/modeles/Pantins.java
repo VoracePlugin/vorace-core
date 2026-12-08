@@ -435,15 +435,32 @@ public final class Pantins implements Listener {
     static final Map<String, Integer> INCLINAISON = Map.ofEntries(Map.entry("lance", 62), Map.entry("baton", 62),
         Map.entry("hache", 40), Map.entry("masse", 40), Map.entry("focus", 25), Map.entry("fronde", 25), Map.entry("arbalete", -90));
     /** Longueur de l'arme et ce qui dépasse derrière le poing (pixels, outils/mouvements_armes.py LONG). */
-    static final Map<String, int[]> LONGUEUR = Map.ofEntries(Map.entry("epee", new int[]{29, 4}), Map.entry("rapiere", new int[]{32, 4}),
-        Map.entry("espadon", new int[]{42, 9}), Map.entry("katana", new int[]{33, 8}), Map.entry("lance", new int[]{50, 17}),
-        Map.entry("hast", new int[]{55, 17}), Map.entry("hache", new int[]{26, 2}), Map.entry("grandehache", new int[]{41, 14}),
-        Map.entry("masse", new int[]{22, 2}), Map.entry("maillet", new int[]{35, 12}), Map.entry("fleau", new int[]{14, 3}),
-        Map.entry("dague", new int[]{17, 3}), Map.entry("baton", new int[]{52, 20}), Map.entry("focus", new int[]{24, 4}),
-        Map.entry("fronde", new int[]{25, 4}), Map.entry("arc", new int[]{32, 16}), Map.entry("arbalete", new int[]{18, 4}));
-    /** Grandes armes, rangées dans le dos ; les autres familles de LONGUEUR vont à la hanche. */
+    static final Map<String, int[]> LONGUEUR = Map.ofEntries(Map.entry("epee", new int[]{26, 4}), Map.entry("rapiere", new int[]{29, 4}),
+        Map.entry("espadon", new int[]{42, 9}), Map.entry("katana", new int[]{33, 6}), Map.entry("lance", new int[]{50, 17}),
+        Map.entry("hast", new int[]{55, 17}), Map.entry("hache", new int[]{26, 5}), Map.entry("grandehache", new int[]{41, 15}),
+        Map.entry("masse", new int[]{22, 5}), Map.entry("maillet", new int[]{35, 12}), Map.entry("fleau", new int[]{14, 3}),
+        Map.entry("dague", new int[]{17, 3}), Map.entry("baton", new int[]{52, 19}), Map.entry("focus", new int[]{24, 4}),
+        Map.entry("fronde", new int[]{25, 4}), Map.entry("arc", new int[]{32, 16}), Map.entry("arbalete", new int[]{18, 4}),
+        Map.entry("livre", new int[]{10, 5}), Map.entry("katar", new int[]{16, 3}));
+    /**
+     * Rangées dans le dos, la tête (le fer, la pierre) en haut, rien ne touche le sol (Antoine, 8 déc. : « la hache, tout
+     * le temps le dos », sceptres et bâtons aussi). Les autres familles de LONGUEUR vont à la hanche, sauf l'épée à deux
+     * mains (poignée en haut), l'arc et l'arbalète (à plat sur le dos).
+     */
+    static final java.util.Set<String> TETE_EN_HAUT = java.util.Set.of("lance", "hast", "baton", "grandehache", "maillet", "hache", "focus");
     static final java.util.Set<String> DANS_LE_DOS = java.util.Set.of("espadon", "lance", "hast", "grandehache", "maillet", "baton",
-        "arc", "arbalete");
+        "hache", "focus", "arc", "arbalete");
+
+    /** Baguette, éventail : à la ceinture, même si leur famille (focus) va dans le dos. */
+    static boolean petitFocus(ItemStack o) {
+        if (o == null || !o.hasItemMeta()) return false;
+        String id = o.getItemMeta().getPersistentDataContainer().get(CLE_ID, org.bukkit.persistence.PersistentDataType.STRING);
+        return id != null && (id.contains("baguette") || id.contains("eventail"));
+    }
+
+    static boolean auDos(String f, ItemStack o) {
+        return DANS_LE_DOS.contains(f) && !("focus".equals(f) && petitFocus(o));
+    }
 
     /**
      * Armes de la barre d'objets qui ne sont pas en main : la première grande dans le dos, les deux premières petites aux
@@ -460,7 +477,7 @@ public final class Pantins implements Listener {
             ItemStack o = p.getInventory().getItem(k);
             String f = prise(o);
             if (f == null || !LONGUEUR.containsKey(f)) continue;
-            if (DANS_LE_DOS.contains(f)) { if (dos == null) dos = o.clone(); }
+            if (auDos(f, o)) { if (dos == null) dos = o.clone(); }
             else if (g == null) g = o.clone();
             else if (d == null) d = o.clone();
         }
@@ -470,41 +487,73 @@ public final class Pantins implements Listener {
         return l;
     }
 
+    private static org.joml.Vector3f v(double x, double y, double z) {
+        return new org.joml.Vector3f((float) x, (float) y, (float) z);
+    }
+
     /**
      * Où et comment poser une arme rangée (type 5 dos, 6 hanche gauche, 7 hanche droite) : point de prise du poing invisible
      * (pixels du modèle, repère de Blockbench : x à droite du personnage, y en haut, il regarde vers -z) et rotation de ce
-     * poing par rapport à l'os {x, y, z, qx, qy, qz, qw}. L'arme suit l'axe (0, sin e, -cos e) du poing ; son plat (x du poing)
-     * est posé contre le dos ou la cuisse.
+     * poing par rapport à l'os {x, y, z, qx, qy, qz, qw}. L'arme suit l'axe (0, sin e, -cos e) du poing ; son plat (x du poing
+     * pour une lame, une hache ; le dessus pour l'arbalète ; le plan de l'arc pour l'arc) est posé contre le dos ou la cuisse.
      */
     public static float[] rangement(int type, ItemStack o) {
         String f = prise(o);
         int e = f == null ? -5 : INCLINAISON.getOrDefault(f, -5);
         int[] lg = f == null ? new int[]{20, 3} : LONGUEUR.getOrDefault(f, new int[]{20, 3});
-        org.joml.Vector3f axe = new org.joml.Vector3f(0, (float) Math.sin(Math.toRadians(e)), (float) -Math.cos(Math.toRadians(e)));
-        org.joml.Vector3f vers, plat, centre;
-        if (type == 5) {
-            // dans le dos, en travers : la poignée au-dessus de l'épaule droite, la pointe vers la hanche gauche
-            vers = new org.joml.Vector3f(-0.45f, -0.89f, 0f).normalize();
-            plat = new org.joml.Vector3f(0, 0, 1);
-            centre = new org.joml.Vector3f(0f, 18.5f, 3.4f);
-        } else {
-            // à la hanche : la poignée devant, au niveau de la ceinture, la lame qui descend vers l'arrière le long de la cuisse
+        org.joml.Vector3f axe = v(0, Math.sin(Math.toRadians(e)), -Math.cos(Math.toRadians(e)));
+        // côté du poing qu'on pose contre le corps
+        org.joml.Vector3f platPoing = "arbalete".equals(f) ? v(0, 0, -1)
+            : "arc".equals(f) ? v(-0.816, -0.572, 0.05).normalize() : v(1, 0, 0);
+        if (type != 5) {
             float c = type == 6 ? -1f : 1f;
-            vers = new org.joml.Vector3f(0.12f * c, -0.5f, 0.86f).normalize();
-            plat = new org.joml.Vector3f(c, 0, 0);
-            centre = null;
-            org.joml.Vector3f prise = new org.joml.Vector3f(5.2f * c, 12.6f, -2.2f);
-            return poing(prise, axe, vers, plat);
+            if ("livre".equals(f)) {
+                // grimoire pendu à la ceinture, à plat contre la cuisse
+                return poing(v(5.0 * c, 12.0, -0.5), axe, v(0.05 * c, -1, 0.2).normalize(), v(c, 0, 0), platPoing);
+            }
+            // à la hanche, devant : la poignée haute, garde et pommeau qui dépassent au-dessus de la ceinture, la lame qui
+            // descend en biais vers l'arrière le long de la cuisse (Antoine, 8 déc. : « remonte-la un peu »)
+            return poing(v(4.6 * c, 13.6, -3.0), axe, v(0.1 * c, -0.66, 0.74).normalize(), v(c, 0, 0), platPoing);
         }
-        // le milieu de l'arme au centre du dos
-        float decale = (lg[1] - (lg[0] - lg[1])) / 2f;
-        org.joml.Vector3f prise = new org.joml.Vector3f(vers).mul(decale).add(centre);
-        return poing(prise, axe, vers, plat);
+        // dans le dos, en biais ; la ligne passe à 6,5 px à droite du centre de la tête à hauteur des yeux (28) : la tête
+        // tourne sans la toucher ; 4,3 px derrière le dos (les bras qui balancent passent devant)
+        double z = 4.3;
+        double lc;
+        org.joml.Vector3f vers, prise;
+        if ("arbalete".equals(f)) {
+            // presque debout, les branches en travers des omoplates, la crosse vers le bas
+            vers = v(0.18, 0.98, 0).normalize();
+            org.joml.Vector3f branches = v(0, 22.5, z + 0.6);
+            prise = new org.joml.Vector3f(branches).sub(new org.joml.Vector3f(vers).mul(lg[0] - lg[1] - 1));
+            return poing(prise, axe, vers, v(0, 0, 1), platPoing);
+        }
+        boolean teteEnHaut = TETE_EN_HAUT.contains(f) || "arc".equals(f);
+        double a = Math.toRadians(lg[0] > 45 ? 28 : 38);
+        // ligne : x = 6,5 + tan(a) (y - 28) ; vers le haut, elle part à droite
+        org.joml.Vector3f haut = v(Math.sin(a), Math.cos(a), 0);
+        lc = lg[0] * Math.cos(a);
+        // bas de l'arme : au milieu du dos pour une petite, à 8 px du sol au plus bas pour une longue (jambes qui balancent)
+        double yBas = lc <= 20 ? 17 - lc / 2 : Math.max(8, 17 - lc / 2);
+        if ("espadon".equals(f)) yBas = Math.max(3, 30 - lc);
+        double xBas = 6.5 + Math.tan(a) * (yBas - 28);
+        org.joml.Vector3f bas = v(xBas, yBas, z);
+        if (teteEnHaut) {
+            // la poignée (le bout du manche) en bas : prise = bas + haut·(ce qui dépasse derrière le poing)
+            vers = haut;
+            prise = new org.joml.Vector3f(bas).add(new org.joml.Vector3f(haut).mul(lg[1]));
+        } else {
+            // poignée en haut, au-dessus de l'épaule droite ; la pointe en bas à gauche
+            vers = new org.joml.Vector3f(haut).negate();
+            prise = new org.joml.Vector3f(bas).add(new org.joml.Vector3f(haut).mul(lg[0] - lg[1]));
+        }
+        return poing(prise, axe, vers, v(0, 0, 1), platPoing);
     }
 
     /** Rotation qui amène l'axe de l'arme du poing sur {@code vers} et le x du poing sur {@code plat}. */
-    private static float[] poing(org.joml.Vector3f prise, org.joml.Vector3f axe, org.joml.Vector3f vers, org.joml.Vector3f plat) {
-        org.joml.Vector3f a1 = new org.joml.Vector3f(axe).normalize(), b1 = new org.joml.Vector3f(1, 0, 0);
+    private static float[] poing(org.joml.Vector3f prise, org.joml.Vector3f axe, org.joml.Vector3f vers, org.joml.Vector3f plat,
+                                 org.joml.Vector3f platPoing) {
+        org.joml.Vector3f a1 = new org.joml.Vector3f(axe).normalize(), b1 = new org.joml.Vector3f(platPoing);
+        b1.sub(new org.joml.Vector3f(a1).mul(b1.dot(a1))).normalize();
         org.joml.Vector3f a3 = new org.joml.Vector3f(a1).cross(b1).normalize();
         b1 = new org.joml.Vector3f(a3).cross(a1).normalize();
         org.joml.Vector3f c1 = new org.joml.Vector3f(vers).normalize();
@@ -844,6 +893,8 @@ public final class Pantins implements Listener {
     static String[] prises(ItemStack droite, ItemStack gauche) {
         String d = prise(droite), g = prise(gauche);
         boolean ecu = "ecu".equals(g);
+        // (1.23.2) l'écu dans la main droite seul : la main gauche vide reste détendue (« ecud »)
+        if ("ecu".equals(d) && !ecu) return new String[]{"ecud", "ecu"};
         if (d == null || d.equals("ecu")) return ecu || "ecu".equals(d) ? new String[]{"ecu"} : new String[0];
         if (ecu && AVEC_ECU.contains(d)) return new String[]{d + "_ecu", d};
         return new String[]{d};
@@ -870,6 +921,8 @@ public final class Pantins implements Listener {
     private String prochainCoup(Player p, Modeles m, boolean avancer) {
         String f = prise(p.getInventory().getItemInMainHand());
         if (f == null || f.equals("ecu") || !m.aGeste(p, "coup_" + f + "_1")) return null;
+        // (1.23.2) à une main derrière un écu, ses propres coups s'il en a (la lance : par-dessus l'épaule)
+        if ("ecu".equals(prise(p.getInventory().getItemInOffHand())) && m.aGeste(p, "coup_" + f + "_ecu_1")) f = f + "_ecu";
         Object[] c = combos.get(p.getUniqueId());
         long maintenant = System.currentTimeMillis();
         int k = 1;
@@ -1252,13 +1305,32 @@ public final class Pantins implements Listener {
             if (p.getActiveItemHand() == EquipmentSlot.OFF_HAND) { if (g) gauche = ObjetsCaches.tendu(gauche); }
             else if (d) droite = ObjetsCaches.tendu(droite);
         }
-        // orbe : elle flotte et tourne autour du joueur au lieu d'être dans sa main (pantin permanent)
-        boolean orbite = toujours && d && "orbe".equals(prise(droite)) && plugin.getConfig().getBoolean("pantin.orbe-flottante", true);
+        // orbe : elle flotte à côté du joueur au lieu d'être dans sa main, et même quand elle est seulement dans la barre
+        // d'objets (Antoine, 8 déc. : « elle flotte tout le temps »)
+        ItemStack orbe = null;
+        if (toujours && plugin.getConfig().getBoolean("pantin.orbe-flottante", true)) {
+            if (d && "orbe".equals(prise(droite))) orbe = droite;
+            else for (int k = 0; k < 9 && orbe == null; k++) {
+                ItemStack o = p.getInventory().getItem(k);
+                if ("orbe".equals(prise(o))) orbe = o;
+            }
+        }
+        boolean orbite = orbe != null && orbe == droite;
+        // gants : la main vide les garde (on ne retire pas ses gants en changeant d'objet), au repos
+        if (toujours && !d) {
+            for (int k = 0; k < 9; k++) {
+                ItemStack o = p.getInventory().getItem(k);
+                if ("poings".equals(prise(o)) && o.getAmount() > 0) { droite = o; d = true; break; }
+            }
+        }
+        // livre : ouvert dès qu'il est en main
+        if (d && "livre".equals(prise(droite))) droite = ObjetsCaches.avecDrapeau(droite, ObjetsCaches.OUVERT);
         if (d && !orbite) l.add(Map.entry(MAIN_DROITE, droite.clone()));
         else if (toujours) l.add(Map.entry(MAIN_DROITE, new ItemStack(Material.AIR)));
-        if (toujours) l.add(Map.entry(Modeles.ORBITE + "peau_corps_bas", orbite ? droite.clone() : new ItemStack(Material.AIR)));
+        if (toujours) l.add(Map.entry(Modeles.ORBITE + "peau_corps_bas", orbe != null ? orbe.clone() : new ItemStack(Material.AIR)));
         if (g) l.add(Map.entry(MAIN_GAUCHE, gauche.clone()));
-        else if (d && droite.hasItemMeta() && droite.getItemMeta().getPersistentDataContainer().has(PAIRE)) l.add(Map.entry(MAIN_GAUCHE, droite.clone()));
+        else if (d && droite.hasItemMeta() && droite.getItemMeta().getPersistentDataContainer().has(PAIRE)
+            && plugin.getConfig().getBoolean("pantin.paires", true)) l.add(Map.entry(MAIN_GAUCHE, droite.clone()));
         else if (toujours) l.add(Map.entry(MAIN_GAUCHE, new ItemStack(Material.AIR)));
         return l;
     }

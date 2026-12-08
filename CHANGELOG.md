@@ -1,5 +1,33 @@
 # Journal des changements
 
+## 1.23.2 (8 déc.)
+
+Retours d'Antoine du 8 déc. sur la 1.23.1.
+- **Écu en main gauche** : il flottait à près d'un bloc et demi du bras. L'affichage d'objet tourne encore l'objet d'un
+  demi-tour en y : la compensation du (-0,5, -0,5, -0,5) du jeu s'ajoutait au lieu de s'annuler. Il est maintenant sanglé à
+  l'avant-bras. Avec l'écu seul dans la main droite, le bras gauche reste détendu (variantes `_ecud`).
+- **Armes rangées** : hache, lance, armes d'hast, bâton, sceptre (sauf baguette, éventail) toujours dans le dos, la tête en
+  haut et rien ne touche le sol. La ligne passe à côté de la tête. Arc et arbalète à plat sur le dos (l'arbalète n'entre plus
+  dans le corps). L'épée est plus haute à la hanche, garde et pommeau au-dessus de la ceinture. Le grimoire pend à la
+  ceinture. La main vide garde les gants de la barre d'objets. L'orbe flotte devant l'épaule droite, même quand elle est
+  seulement dans la barre d'objets, et bouge à peine.
+- **Grimoire ouvert** en main : état « ouvert » (drapeau 6 de custom_model_data) tiré du modèle `<modele>_ouvert` ou du
+  dossier voisin `..._ouvert` de la forge (GenerateurPack).
+- **Plus de tremblements** : l'axe de l'arme et la place des deux mains sont cherchés une fois par mouvement (avant : à
+  chaque image, ils sautaient d'une solution à l'autre, la lance « partait et revenait », l'arbalète tremblait).
+- **Roulis de l'arme** : le poignet tourne le tranchant (la hache) dans le sens du coup, la corde de l'arc vers soi, le
+  dessus de l'arbalète en haut, la crosse du bâton devant. Le bout de l'arme ne s'enfonce plus dans le sol.
+- **Gardes** : épée plus détendue, la main libre prête ; hache tenue au bas du manche, manche presque debout ; hallebarde à
+  part de la lance (fer en haut) ; bâton debout ; sceptre pointé devant et en haut ; grimoire ouvert devant soi ; orbe main
+  détendue ; arc debout devant soi ; arbalète à droite. Accroupi : garde basse.
+- **Coups** : épée, revers descendant au lieu du revers montant ; épée à deux mains avec tout le corps (le corps tourne
+  jusqu'à 55°, fente vers l'avant) ; lance, piqués (court, fente, plongeant), et des piqués par-dessus l'épaule derrière
+  l'écu (`coup_lance_ecu_1..3`) ; hallebarde, fer abattu d'en haut, balayage, piqué puis on ramène ; hache, frappe du
+  tranchant ; bâton, gestes de sort.
+- **Viser** : `viser_arc`, `viser_arc_tenu`, `tir_arc`, `charger_arbalete`, `viser_arbalete` refaits avec la tenue des armes
+  de la forge (le corps de profil, l'arc debout, la corde tirée au menton ; l'arbalète en joue à droite).
+- Empreinte du `pantin_mouvements.bbmodel` de la 1.23.1 ajoutée à la liste des fichiers livrés à remplacer.
+
 ## 1.23.1 (7 déc., soir)
 
 - **Correction** : le serveur gardait l'ancien `pantin_mouvements.bbmodel` (l'empreinte de celui des 1.22.5 à 1.22.7 manquait à
