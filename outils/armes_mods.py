@@ -1,0 +1,799 @@
+# (8 déc., 4e retour d'Antoine : « regarde les mods spécialisés dans les poses et recopie leurs poses, un copier-coller »)
+# Poses et coups des armes REPRIS de Better Combat 1.20.1 (GPL-3.0, voir outils/better_combat/LICENCE.md) : les fichiers
+# d'animation du mod sont lus tels quels (outils/better_combat/*.json) et joués sur le pantin avec les mêmes calculs que le
+# jeu (better_combat.py) : bras droits comme dans Minecraft, corps entier qui tourne autour des hanches, objet qui tourne
+# dans la main, vitesse du coup en trois temps. Les mouvements (repos, marche, course...) restent ceux du jeu « en plus
+# vivant » (mouvements-pantin.py) : le bras armé prend la pose « objet en main » du jeu (levé de 18°, balancement à
+# moitié), et les armes à deux mains la pose de Better Combat (pose_two_handed_*), comme chez un joueur qui a le mod.
+#
+# Lancé par mouvements-pantin.py après mouvements_armes.py : remplace les animations de même nom.
+import copy as _copy
+import math as _m
+import os as _os
+import sys as _sys
+
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import better_combat as BC
+
+# famille → recharge (s, = 20 / vitesse d'attaque), coups du combo [(animation, miroir)], pose à deux mains (ou None),
+# mains tenues au repos (« d », « g », « dg »)
+J = lambda n, mi=False: (n, mi)
+ARMES = {
+    "epee": dict(recharge=0.625, coups=[J("one_handed_slash_horizontal_right"), J("one_handed_slash_horizontal_left"),
+                                        J("one_handed_stab")]),
+    "rapiere": dict(recharge=0.5, coups=[J("one_handed_stab"), J("one_handed_slash_horizontal_left"), J("one_handed_stab")]),
+    "espadon": dict(recharge=0.85, pose="pose_two_handed_sword",
+                    coups=[J("two_handed_slash_horizontal_right"), J("two_handed_stab_left"), J("two_handed_slam")]),
+    "katana": dict(recharge=0.7, pose="pose_two_handed_katana",
+                   coups=[J("two_handed_slash_horizontal_right"), J("two_handed_slash_vertical_left"),
+                          J("two_handed_slash_vertical_right")]),
+    "lance": dict(recharge=0.8, affichage=(62.0, -90.0, 0.0), pose="pose_two_handed_polearm",
+                  coups=[J("two_handed_stab_right"), J("two_handed_stab_left"), J("two_handed_stab_right")]),
+    "hast": dict(recharge=0.85, pose="pose_two_handed_polearm",
+                 coups=[J("two_handed_slash_vertical_left"), J("two_handed_slash_horizontal_right"), J("two_handed_stab_right")]),
+    # (preset « axe » de Better Combat : deux coups seulement, le combo reprend au premier)
+    "hache": dict(recharge=0.8, affichage=(40.0, -90.0, 0.0), coups=[J("one_handed_slash_horizontal_right"),
+                                                                    J("one_handed_slash_horizontal_left")]),
+    "grandehache": dict(recharge=1.0, pose="pose_two_handed_heavy",
+                        coups=[J("two_handed_slash_horizontal_right"), J("two_handed_slam"), J("two_handed_spin")]),
+    "masse": dict(recharge=0.75, affichage=(40.0, 90.0, 0.0), coups=[J("one_handed_slash_horizontal_right"), J("one_handed_slash_horizontal_left"),
+                                        J("one_handed_slam")]),
+    "maillet": dict(recharge=1.0, pose="pose_two_handed_heavy",
+                    coups=[J("two_handed_slam"), J("two_handed_slash_horizontal_right"), J("two_handed_slam")]),
+    "fleau": dict(recharge=0.8, coups=[J("one_handed_slash_horizontal_right"), J("one_handed_slash_horizontal_left"),
+                                       J("one_handed_slam")]),
+    "dague": dict(recharge=0.5, coups=[J("one_handed_slash_horizontal_right"), J("one_handed_slash_horizontal_left"),
+                                       J("dual_handed_stab")]),
+    "katar": dict(recharge=0.5, bras=(-32.0, -24.0), coups=[J("one_handed_punch"), J("one_handed_swipe_horizontal_right"), J("one_handed_punch", True)],
+                  mains="d"),
+    "poings": dict(recharge=0.5, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_uppercut_right")],
+                   mains="dg"),
+    "baton": dict(recharge=0.75, affichage=(-118.0, 0.0, -180.0), leve=8.0, coups=[J("two_handed_slash_horizontal_right"), J("two_handed_slash_horizontal_left"),
+                                        J("two_handed_slam")]),
+    "focus": dict(recharge=0.625, affichage=(-155.0, 0.0, -180.0), coups=[J("one_handed_stab"), J("one_handed_slash_horizontal_right"), J("one_handed_stab")]),
+    "orbe": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_uppercut_right")],
+                 mains=""),
+    "livre": dict(recharge=0.625, coups=[J("one_handed_punch", True), J("one_handed_punch"), J("one_handed_uppercut_right")]),
+    "arc": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
+    "arbalete": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
+    "fronde": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
+}
+AVEC_ECU_BC = ("epee", "lance", "hache", "masse", "fleau", "dague")
+# avec un écu, la lance se tient à une main (preset « lance » de Better Combat : estoc, estoc par-dessus)
+ECU_COUPS = {"lance": [J("one_handed_stab"), J("one_handed_stab_mounted"), J("one_handed_stab")]}
+_CACHE = {}
+_animation = animation          # celle de mouvements-pantin.py (rend l'animation sans l'ajouter à A)
+MOUVEMENTS = ("repos", "marche", "course", "recul", "accroupi", "accroupi_marche", "saut", "chute", "planer",
+              "planer_avance", "vol")
+
+
+def anim_bc(nom):
+    if nom not in _CACHE:
+        _CACHE[nom] = BC.Anim(nom)
+    return _CACHE[nom]
+
+
+def _remplacer(a):
+    for i, x in enumerate(A):
+        if x["name"] == a["name"]:
+            A[i] = a
+            return a
+    A.append(a)
+    return a
+
+
+def _piste(nom, os, canal):
+    T, b, p = BASE[nom]
+    return p.get(os, {}).get(canal)
+
+
+def _val(nom, os, canal, t):
+    T, b, p = BASE[nom]
+    v = p.get(os, {}).get(canal)
+    if v is None:
+        return (0.0, 0.0, 0.0)
+    if isinstance(v, tuple):
+        return v
+    if b == "loop" and T > 0:
+        t = t % T if t != T else T
+    if isinstance(v, Lin):
+        if t <= v[0][0]:
+            return v[0][1]
+        for (t0, a), (t1, c) in zip(v, v[1:]):
+            if t <= t1:
+                u = (t - t0) / (t1 - t0) if t1 > t0 else 1.0
+                return tuple(x + (y - x) * u for x, y in zip(a, c))
+        return v[-1][1]
+    return courbe(v, t)
+
+
+def _temps(T, boucle):
+    n = max(1, round(T / (0.05 if T <= 1.5 else 0.2)))
+    return [round(i * T / n, 4) for i in range(n + 1)]
+
+
+def ecart_de(f):
+    r = ARMES.get(f, {}).get("affichage")
+    return None if r is None else BC.ecart_affichage(r)
+
+
+def _pose_bc_fixe(nom, f=None):
+    """Pose à deux mains de Better Combat (en boucle, constante) → clés du pantin des bras et des poings."""
+    a = anim_bc(nom)
+    k = BC.vers_pantin(BC.pose(a, 1.0), ecart=ecart_de(f))
+    return {o: k[o] for o in ("bras_droit_haut", "bras_droit_bas", "poing_droit", "bras_gauche_haut", "bras_gauche_bas",
+                              "poing_gauche")}, BC.pose(a, 1.0)
+
+
+def mains_de(f, ecu=False):
+    F = ARMES.get(f, {})
+    m = F.get("mains", "d")
+    if ecu:
+        m += "g"
+    return m
+
+
+def tenue_du_jeu(mv_, t, cote, f=None):
+    """Bras qui tient un objet (HumanoidModel.poseRightArm, ITEM) : xRot × 0,5 − π/10 sur le bras du mouvement."""
+    b = _val(mv_, "bras_%s_haut" % cote, "rotation", t)
+    c = _val(mv_, "bras_%s_bas" % cote, "rotation", t)
+    leve, coude = ARMES.get(f, {}).get("bras", (-18.0, None))
+    return (0.5 * b[0] + leve, b[1], b[2]), (0.4 * c[0] if coude is None else coude, c[1], c[2])
+
+
+# ------------------------------------------------------------------ arc et arbalète : poses du jeu (BOW_AND_ARROW,
+# CROSSBOW_CHARGE, CROSSBOW_HOLD de HumanoidModel / AnimationUtils), l'objet orienté dans la main comme celui du jeu
+
+def _unite(v):
+    n = _m.sqrt(sum(x * x for x in v))
+    return tuple(x / n for x in v)
+
+
+def _base(u, v):
+    e1 = _unite(u)
+    d = sum(a * b for a, b in zip(v, e1))
+    e2 = _unite(tuple(b - d * a for a, b in zip(e1, v)))
+    e3 = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+    return [[e1[i], e2[i], e3[i]] for i in range(3)]
+
+
+# réglage en main de nos modèles (forge) : rotation, translation, échelle ; poignée et axes dans le modèle
+OBJETS = {
+    "arc": dict(affichage=((175.0, -54.9, -180.0), (-0.16, -1.74, 2.2), (1.103, 0.959, 1.103)), prise=(7.75, 7.75, 8.0),
+                axe1=(0, 1, 0), axe2=(1, 0, 0)),          # branches (haut), corde (vers l'archer)
+    "arbalete": dict(affichage=((-90.0, 0.0, 0.0), (0.0, 2.57, -6.03), (1.207, 1.207, 1.207)), prise=(8.0, 1.35, 4.25),
+                     axe1=(0, 1, 0), axe2=(0, 0, 1)),     # devant (le carreau part en +y), dessus (+z)
+}
+
+
+def poing_oriente(objet, bras, monde1, monde2):
+    """Clés du poing (rotation, position) qui orientent l'objet : axe1 du modèle → monde1, axe2 → monde2 (repère du
+    corps), la poignée restant dans le poing ; bras = clé de rotation du bras (avant-bras droit)."""
+    O = OBJETS[objet]
+    rot, tra, ech = O["affichage"]
+    Rd = BC.rot_affichage(rot)
+    a1 = BC.mv(BC.TENUE, BC.mv(Rd, tuple(x * e for x, e in zip(O["axe1"], ech))))
+    a2 = BC.mv(BC.TENUE, BC.mv(Rd, tuple(x * e for x, e in zip(O["axe2"], ech))))
+    Ra = BC.mat(bras)
+    b1 = BC.mv(BC.tr(Ra), monde1)
+    b2 = BC.mv(BC.tr(Ra), monde2)
+    Q = BC.mm(_base(b1, b2), BC.tr(_base(a1, a2)))
+    g = BC.add(BC.mv(Rd, tuple((p - 8.0) * e for p, e in zip(O["prise"], ech))), tra)
+    c = BC.add((0.0, 0.0, -2.0), BC.mv(BC.TENUE, g))
+    w = BC.sub(c, BC.mv(Q, c))
+    return {"rotation": BC.euler(Q), "position": (-w[0], w[1], w[2])}
+
+
+def point_objet(objet, bras_k, poing_k, p_modele, cote="droit"):
+    """Point du modèle de l'objet tenu (pixels du modèle) dans le repère du corps (tronc droit)."""
+    O = OBJETS[objet]
+    rot, tra, ech = O["affichage"]
+    Rd = BC.rot_affichage(rot)
+    piv = BC.PIVOT["bras_%s_haut" % cote]
+    bp = bras_k.get("position", (0.0, 0.0, 0.0))
+    epaule = BC.add(piv, (-bp[0], bp[1], bp[2]))
+    Ra = BC.mat(bras_k["rotation"])
+    pp = BC.sub(BC.PIVOT["poing_" + cote], piv)
+    wp = poing_k.get("position", (0.0, 0.0, 0.0))
+    poing = BC.add(epaule, BC.mv(Ra, BC.add(pp, (-wp[0], wp[1], wp[2]))))
+    Q = BC.mat(poing_k["rotation"])
+    v = BC.add(BC.mv(Rd, tuple((a - 8.0) * e for a, e in zip(p_modele, ech))), tra)
+    return BC.add(poing, BC.mv(Ra, BC.mv(Q, BC.add((0.0, 0.0, -2.0), BC.mv(BC.TENUE, v)))))
+
+
+def bras_jeu(droit, gauche):
+    """Bras droits du jeu (xRot, yRot, zRot en radians, pivots par défaut) → clés du pantin des bras."""
+    p = {"head": [0, 0, 0, 0, 0, 0], "body": [0, 0, 0, 0, 0, 0], "rightLeg": [-1.9, 12, 0.1, 0, 0, 0],
+         "leftLeg": [1.9, 12, 0.1, 0, 0, 0], "rightItem": [0] * 6, "leftItem": [0] * 6,
+         "rightArm": [-5, 2, 0] + list(droit), "leftArm": [5, 2, 0] + list(gauche)}
+    k = BC.vers_pantin(p)
+    return {o: k[o] for o in ("bras_droit_haut", "bras_droit_bas", "bras_gauche_haut", "bras_gauche_bas")}
+
+
+def direction_main(bras):
+    """Direction épaule → main d'une clé de bras (repère du corps)."""
+    return BC.mv(BC.mat(bras), (0.0, -1.0, 0.0))
+
+
+def gestes_tir_mods():
+    HAUT = (0.0, 1.0, 0.0)
+    # arc bandé : les deux bras tendus devant, le gauche rentré vers la corde (BOW_AND_ARROW)
+    # (1.25.0) en archer : le corps entier de profil (épaule de l'arc vers la cible), la tête tournée vers la cible, la
+    # flèche dans l'axe de la visée qui passe à gauche du visage, la main qui tire derrière l'oreille gauche. De face, la
+    # flèche du modèle (19 px une fois tenue, plus que le bras) envoyait la main qui tire derrière la nuque.
+    PROFIL = float(_os.environ.get("ARC_PROFIL", "-80"))
+    FLECHE_X = float(_os.environ.get("ARC_X", "-5.6"))
+    Rr = BC.mat((0.0, PROFIL, 0.0))
+    monde = lambda v: BC.mv(Rr, v)
+    corps = lambda v: BC.mv(BC.tr(Rr), v)
+    epaule = monde(BC.PIVOT["bras_droit_haut"])
+    L_BRAS = 10.0
+    dx, dy = (FLECHE_X - epaule[0]) / L_BRAS, 0.1
+    dir_m = (dx, dy, -_m.sqrt(max(0.0, 1 - dx * dx - dy * dy)))
+    dir_c = corps(dir_m)
+    meilleur = None
+    for i in range(-40, 41):
+        for j in range(-60, 61):
+            xr, yr = -_m.pi / 2 + i * 0.02, j * 0.025
+            d_ = direction_main(bras_jeu((xr, yr, 0.0), (-_m.pi / 2, 0.5, 0.0))["bras_droit_haut"]["rotation"])
+            sc = sum(p_ * q_ for p_, q_ in zip(d_, dir_c))
+            if meilleur is None or sc > meilleur[0]:
+                meilleur = (sc, xr, yr)
+    bras = bras_jeu((meilleur[1], meilleur[2], 0.0), (-_m.pi / 2, 0.5, 0.0))
+    vers = direction_main(bras["bras_droit_haut"]["rotation"])
+    # l'arc debout, la flèche droit vers la cible (monde -z) : le poignet tourne un peu vers l'intérieur
+    arc = poing_oriente("arc", bras["bras_droit_haut"]["rotation"], corps(HAUT), corps((0.0, 0.0, 1.0)))
+    T = 1.0
+    repos_d, _ = tenue_du_jeu("repos", 0.0, "droit")
+    repos_g = _val("repos", "bras_gauche_haut", "rotation", 0.0)
+    repos_gb = _val("repos", "bras_gauche_bas", "rotation", 0.0)
+    # au repos : l'arc pend devant la hanche, le haut penché vers l'avant (rien ne touche le sol)
+    arc0 = poing_oriente("arc", repos_d, _unite((0.0, 0.75, -0.66)), _unite((0.0, 0.66, 0.75)))
+    # (Antoine : « voir l'arc devant et vraiment tirer la corde ») : la main gauche va chercher l'encoche de la flèche
+    # (modèle _tension_2), coude plié et levé vers l'arrière, comme un archer
+    encoche = point_objet("arc", bras["bras_droit_haut"], arc, (23.6, 9.75, 8.0))
+    g_haut, g_bas = globals()["bras"]("gauche", encoche, corps(_unite((-0.7, 0.35, 0.6))))
+    bras["bras_gauche_haut"] = {"rotation": g_haut, "position": (0.0, 0.0, 0.0)}
+    bras["bras_gauche_bas"] = {"rotation": g_bas, "position": (0.0, 0.0, 0.0)}
+
+    def melange(a, b, u):
+        return tuple(x + (y - x) * u for x, y in zip(a, b))
+
+    def lisse(u):
+        u = max(0.0, min(1.0, u))
+        return u * u * (3 - 2 * u)
+
+    def pistes_arc(u_bras, souffle=0.0):
+        """u_bras : 0 repos → 1 bandé."""
+        r = {}
+        r["bras_droit_haut"] = {"rotation": melange(repos_d, bras["bras_droit_haut"]["rotation"], u_bras),
+                                "position": melange((0, 0, 0), bras["bras_droit_haut"]["position"], u_bras)}
+        g = bras["bras_gauche_haut"]["rotation"]
+        r["bras_gauche_haut"] = {"rotation": melange(repos_g, (g[0] + souffle, g[1], g[2]), u_bras),
+                                 "position": melange((0, 0, 0), bras["bras_gauche_haut"]["position"], u_bras)}
+        r["bras_droit_bas"] = {"rotation": (0.0, 0.0, 0.0)}
+        r["bras_gauche_bas"] = {"rotation": melange(repos_gb, bras["bras_gauche_bas"]["rotation"], u_bras)}
+        r["poing_droit"] = {"rotation": melange(arc0["rotation"], arc["rotation"], u_bras),
+                            "position": melange(arc0["position"], arc["position"], u_bras)}
+        r["racine"] = {"rotation": (0.0, PROFIL * u_bras, 0.0)}
+        r["tete"] = {"rotation": (0.0, -PROFIL * u_bras, 0.0)}
+        return r
+
+    def ecrire(nom, T, boucle, f):
+        ts = [round(i * 0.05, 4) for i in range(int(round(T / 0.05)) + 1)]
+        img = [(t, f(t)) for t in ts]
+        pistes = {}
+        for o in img[0][1]:
+            pistes[o] = {}
+            for canal in img[0][1][o]:
+                pistes[o][canal] = Lin((t, k[o][canal]) for t, k in img)
+        _remplacer(_animation_mods(nom, T, boucle, pistes))
+        _remplacer(_animation_mods(nom + "_gauche", T, boucle, miroir(pistes)))
+
+    ecrire("viser_arc", 1.0, "hold", lambda t: pistes_arc(lisse(t / 0.2)))
+    ecrire("viser_arc_tenu", 3.0, "loop", lambda t: pistes_arc(1.0, 0.6 * _m.sin(2 * _m.pi * t / 3.0)))
+    ecrire("tir_arc", 0.5, "once", lambda t: pistes_arc(1.0 - lisse((t - 0.15) / 0.35)))
+
+    # arbalète : chargée en joue (CROSSBOW_HOLD), et pendant qu'on la charge (CROSSBOW_CHARGE)
+    tenue = bras_jeu((-_m.pi / 2 + 0.1, -0.3, 0.0), (-1.5, 0.6, 0.0))
+    vers = direction_main(tenue["bras_droit_haut"]["rotation"])
+    vise = poing_oriente("arbalete", tenue["bras_droit_haut"]["rotation"], _unite((vers[0], 0.0, vers[2])), HAUT)
+    rep_arb = poing_oriente("arbalete", repos_d, (0.0, 0.0, -1.0), HAUT)
+
+    def pistes_vise(u, souffle=0.0):
+        r = {}
+        for o in ("bras_droit_haut", "bras_gauche_haut"):
+            k = tenue[o]["rotation"]
+            r0 = repos_d if o == "bras_droit_haut" else repos_g
+            r[o] = {"rotation": melange(r0, (k[0] + souffle, k[1], k[2]), u),
+                    "position": melange((0, 0, 0), tenue[o]["position"], u)}
+        r["bras_droit_bas"] = {"rotation": (0.0, 0.0, 0.0)}
+        r["bras_gauche_bas"] = {"rotation": (0.0, 0.0, 0.0)}
+        r["poing_droit"] = {"rotation": melange(rep_arb["rotation"], vise["rotation"], u),
+                            "position": melange(rep_arb["position"], vise["position"], u)}
+        return r
+    ecrire("viser_arbalete", 3.0, "loop", lambda t: pistes_vise(1.0, 0.4 * _m.sin(2 * _m.pi * t / 3.0)))
+
+    def pistes_charge(t):
+        g = min(1.0, t / 1.25)
+        u = lisse(t / 0.15)
+        cb = bras_jeu((-0.97079635, -0.8, 0.0), (-0.97079635 + (-_m.pi / 2 + 0.97079635) * g, 0.4 + 0.45 * g, 0.0))
+        dr = cb["bras_droit_haut"]["rotation"]
+        vers_ = direction_main(dr)
+        q = poing_oriente("arbalete", dr, _unite((vers_[0], 0.35, vers_[2])), _unite((0.0, 0.6, 0.8)))
+        r = {}
+        for o in ("bras_droit_haut", "bras_gauche_haut"):
+            r0 = repos_d if o == "bras_droit_haut" else repos_g
+            r[o] = {"rotation": melange(r0, cb[o]["rotation"], u), "position": melange((0, 0, 0), cb[o]["position"], u)}
+        r["bras_droit_bas"] = {"rotation": (0.0, 0.0, 0.0)}
+        r["bras_gauche_bas"] = {"rotation": (0.0, 0.0, 0.0)}
+        r["poing_droit"] = {"rotation": melange(rep_arb["rotation"], q["rotation"], u),
+                            "position": melange(rep_arb["position"], q["position"], u)}
+        return r
+    ecrire("charger_arbalete", 1.25, "hold", pistes_charge)
+    return arc0, rep_arb
+
+
+_TENUES_OBJET = {}      # famille → clés du poing droit au repos (arc, arbalète)
+
+
+def item_depuis_poing(k):
+    """Clés du poing droit → valeurs rightItem du jeu (inverse de better_combat.vers_pantin)."""
+    Q = BC.mat(k["rotation"])
+    p = k.get("position", (0.0, 0.0, 0.0))
+    w = (-p[0], p[1], p[2])
+    Ri = BC.mm(BC.TENUE_INV, BC.mm(Q, BC.TENUE))
+    pos = BC.mv(BC.TENUE_INV, BC.add(BC.sub(w, (0.0, 0.0, -2.0)), BC.mv(Q, (0.0, 0.0, -2.0))))
+    return list(pos) + list(BC.angles_jeu(Ri))
+
+
+def poing_repos(f):
+    """Clés du poing droit au repos pour la famille (arc et arbalète orientés, bâton remonté dans la main), ou None."""
+    if f in _TENUES_OBJET:
+        return _TENUES_OBJET[f]
+    leve = ARMES.get(f, {}).get("leve")
+    if leve:
+        return {"rotation": (0.0, 0.0, 0.0), "position": BC.vers_pantin(
+            {**{q: [0] * 6 for q in BC.PARTIES}, "rightArm": [-5, 2, 0, 0, 0, 0], "leftArm": [5, 2, 0, 0, 0, 0],
+             "rightLeg": [-1.9, 12, 0.1, 0, 0, 0], "leftLeg": [1.9, 12, 0.1, 0, 0, 0],
+             "rightItem": [0.0, 0.0, leve, 0.0, 0.0, 0.0]})["poing_droit"]["position"]}
+    return None
+
+
+def variante_mods(mv_, nom, f, ecu=False, mains=None):
+    """Mouvement mv_ (repos, marche...) avec l'arme de la famille f : bras du jeu ou pose à deux mains de Better Combat."""
+    T, boucle, base = BASE[mv_]
+    pistes = _copy.deepcopy(base)
+    F = ARMES.get(f, {})
+    pose = F.get("pose") if not ecu else None
+    ts = _temps(T, boucle)
+    mains = mains_de(f, ecu) if mains is None else mains
+    if pose:
+        fixe, _ = _pose_bc_fixe(pose, f)
+        for o, k in fixe.items():
+            pistes[o] = {"rotation": k["rotation"], "position": k["position"]}
+    else:
+        for cote, lettre in (("droit", "d"), ("gauche", "g")):
+            if lettre not in mains:
+                continue
+            haut, bas = [], []
+            for t in ts:
+                h, b = tenue_du_jeu(mv_, t, cote, f if cote == "droit" else None)
+                haut.append((t, h))
+                bas.append((t, b))
+            pistes["bras_%s_haut" % cote] = {"rotation": Lin(haut)}
+            pistes["bras_%s_bas" % cote] = {"rotation": Lin(bas)}
+        pr = poing_repos(f) if "d" in mains else None
+        if pr is not None:
+            pistes["poing_droit"] = {"rotation": pr["rotation"], "position": pr["position"]}
+    return _remplacer(_animation_mods(mv_ + "_" + nom, T, boucle, pistes))
+
+
+def _animation_mods(nom, T, boucle, pistes):
+    return _animation(nom, T, boucle, pistes)
+
+
+def courant_de(f, ecu=False):
+    """État courant (valeurs du jeu) avant et après un coup : la pose de repos de la famille."""
+    F = ARMES.get(f, {})
+    pose = F.get("pose") if not ecu else None
+    cour = {}
+    if pose:
+        _, bc = _pose_bc_fixe(pose, f)
+        for p in ("rightArm", "leftArm", "rightItem", "leftItem"):
+            cour[p] = bc[p]
+        return cour
+    else:
+        mains = mains_de(f, ecu)
+        for cote, p, lettre in (("droit", "rightArm", "d"), ("gauche", "leftArm", "g")):
+            if lettre in mains:
+                h, _ = tenue_du_jeu("repos", 0.0, cote, f if cote == "droit" else None)
+            else:
+                h = _val("repos", "bras_%s_haut" % cote, "rotation", 0.0)
+            cour[p] = BC.depuis_pantin_bras(h, (0.0, 0.0, 0.0), cote)
+    pr = poing_repos(f)
+    if pr is not None:
+        cour["rightItem"] = item_depuis_poing(pr)
+    X = ecart_de(f)
+    if X is not None:
+        # au repos, l'arme garde son propre réglage : dans les valeurs du mod, c'est l'écart lui-même
+        cour["rightItem"] = [0.0, 0.0, 0.0] + list(BC.angles_jeu(X))
+    return cour
+
+
+def coup_mods(nom, f, anim, miroir, haut, ecu=False):
+    """Coup de Better Combat joué comme dans le jeu (vitesse en trois temps), jusqu'au retour au repos."""
+    F = ARMES[f]
+    a = anim_bc(anim)
+    L = F["recharge"]
+    T = BC.duree_coup(a, L)
+    cour = courant_de(f, ecu)
+    # instants : toutes les 25 ms, plus chaque clé du fichier (les coups de Better Combat sont très rapides à l'armé)
+    ts = set(round(i * 0.025, 4) for i in range(int(T / 0.025) + 1))
+    ticks = sorted(set(k[0] for c in a.canaux.values() for k in c) | {a.fin, a.arret})
+    for tk in ticks:
+        lo, hi = 0.0, T
+        for _ in range(40):
+            mi = (lo + hi) / 2
+            if BC.tick_anim(a, mi, L) >= tk:
+                hi = mi
+            else:
+                lo = mi
+        ts.add(round(hi, 4))
+    ts = sorted(t for t in ts if t <= T + 1e-6)
+    images = []
+    for t in ts:
+        u = BC.tick_anim(a, t, L)
+        images.append((t, BC.vers_pantin(BC.pose(a, u, cour, miroir), haut_seul=haut, ecart=ecart_de(f))))
+    pistes = {}
+    for o in images[0][1]:
+        pistes[o] = {}
+        for canal in ("rotation", "position"):
+            pistes[o][canal] = Lin((t, k[o][canal]) for t, k in images)
+    return _remplacer(_animation_mods(nom, round(T, 3), "once", pistes))
+
+
+def mort_mods(f):
+    """La chute de 1.24.0 partait de l'ancienne garde (jambe de côté) : elle part maintenant de la pose de repos de la famille
+    (celle du jeu / de Better Combat) et rejoint la chute en 0,7 s."""
+    nom = "mort_" + f
+    T, b, p = BASE[nom]
+    _, _, pr = BASE["repos_" + f]
+    ts = _temps(T, b)
+    pistes = {}
+    for o in set(p) | set(pr):
+        for canal in ("rotation", "position"):
+            if p.get(o, {}).get(canal) is None and pr.get(o, {}).get(canal) is None:
+                continue
+            r0 = _val("repos_" + f, o, canal, 0.0)
+            vals = []
+            for t in ts:
+                u = min(1.0, t / 0.7)
+                w = u * u * (3 - 2 * u)
+                m = _val(nom, o, canal, t)
+                vals.append((t, tuple(a + (c - a) * w for a, c in zip(r0, m))))
+            pistes.setdefault(o, {})[canal] = Lin(vals)
+    _remplacer(_animation(nom, T, b, pistes))
+
+
+def generer_mods():
+    seules = set(filter(None, _os.environ.get("ARMES_SEULES", "").split(",")))
+    n0 = len(A)
+    _TENUES_OBJET["arc"], _TENUES_OBJET["arbalete"] = gestes_tir_mods()
+    for f, F in ARMES.items():
+        if seules and f not in seules:
+            continue
+        for mv_ in MOUVEMENTS:
+            variante_mods(mv_, f, f)
+        for k, (anim, mi) in enumerate(F["coups"], 1):
+            coup_mods("coup_%s_%d" % (f, k), f, anim, mi, False)
+            coup_mods("coup_%s_%d_haut" % (f, k), f, anim, mi, True)
+        if f in AVEC_ECU_BC:
+            for mv_ in MOUVEMENTS:
+                variante_mods(mv_, f + "_ecu", f, ecu=True)
+            for k, (anim, mi) in enumerate(ECU_COUPS.get(f, F["coups"]), 1):
+                coup_mods("coup_%s_ecu_%d" % (f, k), f, anim, mi, False, ecu=True)
+                coup_mods("coup_%s_ecu_%d_haut" % (f, k), f, anim, mi, True, ecu=True)
+    # un combo plus court que celui de 1.24.0 (hache : 2 coups comme Better Combat) : les anciens coups en trop disparaissent,
+    # sinon Pantins.prochainCoup jouerait encore l'ancien 3e coup
+    for f, F in ARMES.items():
+        if seules and f not in seules:
+            continue
+        n = len(F["coups"])
+        trop = set()
+        for k in range(n + 1, 6):
+            for e in ("", "_ecu"):
+                trop |= {"coup_%s%s_%d" % (f, e, k), "coup_%s%s_%d_haut" % (f, e, k)}
+        A[:] = [a for a in A if a["name"] not in trop]
+    for f in ARMES:
+        if (not seules or f in seules) and ("mort_" + f) in BASE:
+            mort_mods(f)
+    degainer_tous_mods(seules)
+    if not seules or "ecu" in seules:
+        for mv_ in MOUVEMENTS:
+            variante_mods(mv_, "ecu", "ecu", mains="g")
+            variante_mods(mv_, "ecud", "ecud", mains="d")
+    print("armes (mods) :", len(A) - n0, "ajoutées,", "animations refaites d'après Better Combat")
+
+
+
+
+# ------------------------------------------------------------------ dégainer, rengainer (refaits le 8 déc., 4e retour :
+# « quand je dégaine, mes bras font des trucs chelous ») : la main droite va chercher la poignée là où l'arme est rangée
+# (mêmes calculs que Pantins.rangement), le buste tourne pour qu'elle y arrive sans tordre le bras (coude vers le bas et
+# l'extérieur), l'arme sort dans son axe puis passe devant et finit dans la pose de repos de la famille.
+
+INCLINAISON = {"lance": 62, "baton": 62, "hache": 40, "masse": 40, "focus": 25, "fronde": 25, "arbalete": -90}
+LONGUEUR = {"epee": (26, 4), "rapiere": (29, 4), "espadon": (42, 9), "katana": (33, 6), "lance": (50, 17), "hast": (55, 17),
+            "hache": (26, 5), "grandehache": (41, 15), "masse": (22, 5), "maillet": (35, 12), "fleau": (14, 3),
+            "dague": (17, 3), "baton": (52, 19), "focus": (24, 4), "fronde": (25, 4), "arc": (32, 16), "arbalete": (18, 4),
+            "livre": (10, 5), "katar": (16, 3)}
+TETE_EN_HAUT = ("lance", "hast", "baton", "grandehache", "maillet", "hache", "focus")
+DANS_LE_DOS = ("espadon", "lance", "hast", "grandehache", "maillet", "baton", "hache", "focus", "arc", "arbalete")
+
+
+def _rot_vers(axe, plat_poing, vers, plat):
+    """Comme Pantins.poing : rotation qui amène axe sur vers et plat_poing sur plat."""
+    return BC.mm(_base(vers, plat), BC.tr(_base(axe, plat_poing)))
+
+
+def rangement(f, lieu):
+    """(prise, rotation du poing) de l'arme rangée, repère du modèle : Pantins.rangement (Java)."""
+    e = _m.radians(INCLINAISON.get(f, -5))
+    L, bk = LONGUEUR[f]
+    axe = (0.0, _m.sin(e), -_m.cos(e))
+    plat_poing = (0.0, 0.0, -1.0) if f == "arbalete" else _unite((-0.816, -0.572, 0.05)) if f == "arc" else (1.0, 0.0, 0.0)
+    if lieu in ("g", "d"):
+        c = -1.0 if lieu == "g" else 1.0
+        return (4.6 * c, 13.6, -3.0), _rot_vers(axe, plat_poing, _unite((0.1 * c, -0.66, 0.74)), (c, 0.0, 0.0))
+    z = 4.3
+    if f == "arbalete":
+        vers = _unite((0.18, 0.98, 0.0))
+        prise = BC.sub((0.0, 22.5, z + 0.6), tuple(v * (L - bk - 1) for v in vers))
+        return prise, _rot_vers(axe, plat_poing, vers, (0.0, 0.0, 1.0))
+    a = _m.radians(28 if L > 45 else 38)
+    haut = (_m.sin(a), _m.cos(a), 0.0)
+    lc = L * _m.cos(a)
+    y_bas = 17 - lc / 2 if lc <= 20 else max(8.0, 17 - lc / 2)
+    if f == "espadon":
+        y_bas = max(3.0, 30 - lc)
+    if f in TETE_EN_HAUT and L <= 30:
+        y_bas = 16.0
+    x_bas = 6.5 + _m.tan(a) * (y_bas - 28)
+    bas = (x_bas, y_bas, z)
+    if f in TETE_EN_HAUT or f == "arc":
+        vers, prise = haut, BC.add(bas, tuple(v * bk for v in haut))
+    else:
+        vers, prise = tuple(-v for v in haut), BC.add(bas, tuple(v * (L - bk) for v in haut))
+    return prise, _rot_vers(axe, plat_poing, vers, (0.0, 0.0, 1.0))
+
+
+def _quat(m):
+    t = m[0][0] + m[1][1] + m[2][2]
+    if t > 0:
+        s = _m.sqrt(t + 1.0) * 2
+        return ((m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s, 0.25 * s)
+    if m[0][0] > m[1][1] and m[0][0] > m[2][2]:
+        s = _m.sqrt(1.0 + m[0][0] - m[1][1] - m[2][2]) * 2
+        return (0.25 * s, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s, (m[2][1] - m[1][2]) / s)
+    if m[1][1] > m[2][2]:
+        s = _m.sqrt(1.0 + m[1][1] - m[0][0] - m[2][2]) * 2
+        return ((m[0][1] + m[1][0]) / s, 0.25 * s, (m[1][2] + m[2][1]) / s, (m[0][2] - m[2][0]) / s)
+    s = _m.sqrt(1.0 + m[2][2] - m[0][0] - m[1][1]) * 2
+    return ((m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25 * s, (m[1][0] - m[0][1]) / s)
+
+
+def _mat_q(q):
+    x, y, z, w = q
+    return [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+
+
+def _slerp(a, b, u):
+    qa, qb = _quat(a), _quat(b)
+    d = sum(x * y for x, y in zip(qa, qb))
+    if d < 0:
+        qb, d = tuple(-x for x in qb), -d
+    if d > 0.9995:
+        q = tuple(x + (y - x) * u for x, y in zip(qa, qb))
+    else:
+        th = _m.acos(d)
+        s1, s2 = _m.sin((1 - u) * th) / _m.sin(th), _m.sin(u * th) / _m.sin(th)
+        q = tuple(s1 * x + s2 * y for x, y in zip(qa, qb))
+    n = _m.sqrt(sum(x * x for x in q))
+    return _mat_q(tuple(x / n for x in q))
+
+
+def _rot_chemin(rots, s):
+    """Rotation le long d'une suite [(s, R)] : slerp adouci entre deux étapes."""
+    if s <= rots[0][0]:
+        return rots[0][1]
+    for (s0, a), (s1, b) in zip(rots, rots[1:]):
+        if s <= s1:
+            u = (s - s0) / (s1 - s0) if s1 > s0 else 1.0
+            return _slerp(a, b, u * u * (3 - 2 * u))
+    return rots[-1][1]
+
+
+def _monde_bras(cote, haut_k, bas_k, corps_haut=(0, 0, 0), pos_bras=(0, 0, 0)):
+    """Poing (position, rotation de l'avant-bras) dans le repère du modèle, corps_bas droit."""
+    Rh = BC.mat(corps_haut)
+    piv_h = BC.PIVOT["corps_haut"]
+    ep0 = BC.PIVOT["bras_%s_haut" % cote]
+    ep = BC.add(piv_h, BC.mv(Rh, BC.add(BC.sub(ep0, piv_h), (-pos_bras[0], pos_bras[1], pos_bras[2]))))
+    Ra = BC.mm(Rh, BC.mat(haut_k))
+    coude = BC.add(ep, BC.mv(Ra, BC.sub(BC.PIVOT["bras_%s_bas" % cote], ep0)))
+    Rb = BC.mm(Ra, BC.mat(bas_k))
+    poing = BC.add(coude, BC.mv(Rb, BC.sub(BC.PIVOT["poing_" + cote], BC.PIVOT["bras_%s_bas" % cote])))
+    return poing, Rb
+
+
+def _tronc(ch):
+    """Tour du buste réalisable sans tordre le tronc : penché de 6° au plus (corps_haut), tourné de 30° au plus (racine).
+    Même repère que mat(ch) : la racine (lacet) puis le buste (tangage), autour d'axes qui passent tous par x = z = 0."""
+    return (max(-6.0, min(6.0, ch[0])), max(-30.0, min(30.0, ch[1])), 0.0)
+
+
+def _ik(cote, main, pole, corps_haut):
+    return globals()["bras"](cote, main, pole, (0, 0, 0), corps_haut)
+
+
+def repos_famille(f):
+    """Clés des bras et poings de la pose de repos de la famille (fin du dégainer)."""
+    F = ARMES.get(f, {})
+    k = {}
+    if F.get("pose"):
+        fixe, _ = _pose_bc_fixe(F["pose"], f)
+        for o, v in fixe.items():
+            k[o] = (tuple(v["rotation"]), tuple(v["position"]))
+        return k
+    h, b = tenue_du_jeu("repos", 0.0, "droit", f)
+    k["bras_droit_haut"] = (h, (0.0, 0.0, 0.0))
+    k["bras_droit_bas"] = (b, (0.0, 0.0, 0.0))
+    pr = poing_repos(f)
+    k["poing_droit"] = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)) if pr is None else (tuple(pr["rotation"]), tuple(pr["position"]))
+    k["bras_gauche_haut"] = (_val("repos", "bras_gauche_haut", "rotation", 0.0), (0.0, 0.0, 0.0))
+    k["bras_gauche_bas"] = (_val("repos", "bras_gauche_bas", "rotation", 0.0), (0.0, 0.0, 0.0))
+    return k
+
+
+def degainer_mods(f, lieu):
+    prise, Rs = rangement(f, lieu)
+    fin = repos_famille(f)
+    T = 0.75 if f in ("espadon", "grandehache", "maillet", "hast", "lance", "baton") else 0.6
+    # la main droite sur la poignée rangée : le poing est 2 px derrière le point de prise de l'objet
+    p0 = BC.sub(prise, BC.mv(Rs, (0.0, 0.0, -2.0)))
+    # poing et avant-bras à la fin (repos)
+    pf, Rbf = _monde_bras("droit", fin["bras_droit_haut"][0], fin["bras_droit_bas"][0], pos_bras=fin["bras_droit_haut"][1])
+    Rw_fin = BC.mm(Rbf, BC.mat(fin["poing_droit"][0]))
+    if lieu == "g":
+        # en travers : le buste tourne vers la gauche et se penche, la main passe devant le ventre
+        tw = [(0.0, (8.0, 38.0, 0.0)), (0.3, (6.0, 26.0, 0.0)), (0.6, (0.0, 4.0, 0.0)), (1.0, (0.0, 0.0, 0.0))]
+        mains = [(0.0, p0), (0.3, BC.add(p0, (2.5, 3.5, -3.5))), (0.6, (5.0, 20.0, -9.0))]
+        pole = (0.4, -0.6, 0.7)
+    elif lieu == "d":
+        tw = [(0.0, (6.0, -14.0, 0.0)), (0.3, (4.0, -8.0, 0.0)), (0.6, (0.0, 0.0, 0.0)), (1.0, (0.0, 0.0, 0.0))]
+        mains = [(0.0, p0), (0.3, BC.add(p0, (0.5, 3.5, -3.5))), (0.6, (6.5, 20.0, -8.5))]
+        pole = (0.9, -0.4, 0.3)
+    else:
+        # dans le dos : la main passe par-dessus l'épaule droite et saisit le manche (ou la poignée) là où il passe près
+        # de l'épaule ; l'arme glisse dans la main jusqu'à sa prise, monte, puis passe devant
+        L, bk = LONGUEUR[f]
+        vers = BC.mv(Rs, (0.0, _m.sin(_m.radians(INCLINAISON.get(f, -5))), -_m.cos(_m.radians(INCLINAISON.get(f, -5)))))
+        cible = (6.0, 25.5, 3.0)
+        lam = sum((c - p) * v for c, p, v in zip(cible, prise, vers))
+        lam = max(-(L - bk) + 2.0, min(bk - 1.0, lam))
+        main0 = BC.add(prise, tuple(v * lam for v in vers))
+        p0 = BC.sub(main0, BC.mv(Rs, (0.0, 0.0, -2.0)))
+        tw = [(0.0, (-4.0, -16.0, 0.0)), (0.3, (-3.0, -10.0, 0.0)), (0.6, (0.0, -2.0, 0.0)), (1.0, (0.0, 0.0, 0.0))]
+        mains = [(0.0, p0), (0.3, (7.5, 28.0, -1.0)), (0.6, (6.5, 22.0, -8.5))]
+        pole = (0.9, 0.3, 0.3)
+    # l'arme : dans l'axe du fourreau au début, qui sort en glissant (même rotation), puis tourne vers la pose de repos
+    # arme rangée pointe en bas dans le dos (épée à deux mains) : elle sort pointe en l'air avant de passer devant (sans
+    # balayer le sol)
+    R_haut = None
+    if lieu == "dos" and f not in TETE_EN_HAUT and f not in ("arc", "arbalete"):
+        e = _m.radians(INCLINAISON.get(f, -5))
+        ax = (0.0, _m.sin(e), -_m.cos(e))
+        # pointe vers l'arrière (derrière la tête, sans la traverser), puis en l'air, puis devant
+        R_dos = _rot_vers(ax, (1.0, 0.0, 0.0), _unite((0.3, -0.35, 1.0)), (1.0, 0.0, 0.0))
+        R_haut = _rot_vers(ax, (1.0, 0.0, 0.0), _unite((0.2, 1.0, 0.45)), (1.0, 0.0, 0.0))
+        rots = [(0.0, Rs), (0.25, Rs), (0.4, R_dos), (0.55, R_haut), (1.0, Rw_fin)]
+    else:
+        rots = [(0.0, Rs), (0.3, Rs), (1.0, Rw_fin)]
+    images = []
+    ts = [round(i * 0.025, 4) for i in range(int(round(T / 0.025)) + 1)]
+    for t in ts:
+        s = t / T
+        lis = lambda u: u * u * (3 - 2 * u)
+        ch = _tronc(courbe(tw, s))
+        # rotation de l'arme dans le monde
+        Rw = _rot_chemin(rots, s)
+        k = {}
+        if s < 0.6:
+            main = courbe(mains + [(1.0, pf)], s)
+            h, b = _ik("droit", main, pole, ch)
+            poing, Rb = _monde_bras("droit", h, b, ch)
+            # le poing est là où la main voulait aller (écart de moins d'un pixel quand le buste a assez tourné)
+            Rh = BC.mat(ch)
+            d = BC.mv(BC.tr(Rb), BC.sub(main, poing))
+            k["bras_droit_haut"] = (h, (0.0, 0.0, 0.0))
+            k["bras_droit_bas"] = (b, (0.0, 0.0, 0.0))
+            k["poing_droit"] = (BC.euler(BC.mm(BC.tr(Rb), Rw)), (-d[0], d[1], d[2]))
+        else:
+            # dernière part : on glisse des clés de la main (à 60 %) aux clés de repos, sans passer par l'IK
+            if not hasattr(degainer_mods, "_cache") or degainer_mods._cache[0] != (f, lieu):
+                main = courbe(mains + [(1.0, pf)], 0.6)
+                ch6 = _tronc(courbe(tw, 0.6))
+                h6, b6 = _ik("droit", main, pole, ch6)
+                poing6, Rb6 = _monde_bras("droit", h6, b6, ch6)
+                d6 = BC.mv(BC.tr(Rb6), BC.sub(main, poing6))
+                Rw6 = _rot_chemin(rots, 0.6)
+                degainer_mods._cache = ((f, lieu), h6, b6, BC.euler(BC.mm(BC.tr(Rb6), Rw6)), (-d6[0], d6[1], d6[2]))
+            _, h6, b6, q6, w6 = degainer_mods._cache
+            u = lis((s - 0.6) / 0.4)
+            mel = lambda a, b_: tuple(x + (y - x) * u for x, y in zip(a, b_))
+            h, b = mel(h6, fin["bras_droit_haut"][0]), mel(b6, fin["bras_droit_bas"][0])
+            pb = mel((0, 0, 0), fin["bras_droit_haut"][1])
+            k["bras_droit_haut"] = (h, pb)
+            k["bras_droit_bas"] = (b, (0.0, 0.0, 0.0))
+            # l'arme tourne DANS LE MONDE par le plus court chemin (slerp) : un mélange des angles du poignet la faisait
+            # passer pointe en bas (lance, bâton : « rien ne touche le sol »)
+            _, Rb = _monde_bras("droit", h, b, ch, pos_bras=pb)
+            q = fin["poing_droit"][0] if s >= 1.0 - 1e-9 else BC.euler(BC.mm(BC.tr(Rb), Rw))
+            k["poing_droit"] = (q, mel(w6, fin["poing_droit"][1]))
+        # main gauche : détendue, rejoint sa place de repos (la poignée pour une arme à deux mains) à la fin
+        g0 = (_val("repos", "bras_gauche_haut", "rotation", 0.0), (0.0, 0.0, 0.0))
+        u2 = lis(max(0.0, min(1.0, (s - 0.55) / 0.45)))
+        k["bras_gauche_haut"] = (tuple(x + (y - x) * u2 for x, y in zip(g0[0], fin["bras_gauche_haut"][0])),
+                                 tuple(x * u2 for x in fin["bras_gauche_haut"][1]))
+        gb0 = _val("repos", "bras_gauche_bas", "rotation", 0.0)
+        k["bras_gauche_bas"] = (tuple(x + (y - x) * u2 for x, y in zip(gb0, fin["bras_gauche_bas"][0])), (0.0, 0.0, 0.0))
+        # le buste se penche (6° au plus) ; il tourne avec tout le corps (racine), jamais sur le bassin
+        k["corps_haut"] = ((ch[0], 0.0, 0.0), (0.0, 0.0, 0.0))
+        k["racine"] = ((0.0, ch[1], 0.0), (0.0, 0.0, 0.0))
+        k["tete"] = ((-0.5 * ch[0], -0.6 * ch[1], 0.0), (0.0, 0.0, 0.0))
+        images.append((t, k))
+    if hasattr(degainer_mods, "_cache"):
+        del degainer_mods._cache
+    pistes = {}
+    for o in images[0][1]:
+        pistes[o] = {"rotation": Lin((t, k[o][0]) for t, k in images), "position": Lin((t, k[o][1]) for t, k in images)}
+    nom = "degainer_%s%s" % (f, "_droite" if lieu == "d" else "")
+    return _remplacer(_animation_mods(nom, T, "once", pistes))
+
+
+def rengainer_mods(lieu):
+    """La main droite (vide : l'arme est déjà rangée) va jusqu'à la poignée rangée, puis revient."""
+    T = 0.5
+    prise, Rs = rangement("epee" if lieu != "dos" else "hache", lieu)
+    p0 = BC.sub(prise, BC.mv(Rs, (0.0, 0.0, -2.0)))
+    tw = _tronc({"g": (6.0, 30.0, 0.0), "d": (4.0, -12.0, 0.0), "dos": (-5.0, -15.0, 0.0)}[lieu])
+    pole = {"g": (0.4, -0.6, 0.7), "d": (0.9, -0.4, 0.3), "dos": (0.8, 0.2, 0.6)}[lieu]
+    h0 = _val("repos", "bras_droit_haut", "rotation", 0.0)
+    b0 = _val("repos", "bras_droit_bas", "rotation", 0.0)
+    h1, b1 = _ik("droit", p0, pole, tw)
+    images = []
+    for i in range(int(round(T / 0.025)) + 1):
+        t = round(i * 0.025, 4)
+        s = t / T
+        u = _m.sin(_m.pi * min(1.0, s / 0.9)) ** 2 if s < 0.9 else 0.0
+        mel = lambda a, b_: tuple(x + (y - x) * u for x, y in zip(a, b_))
+        images.append((t, {"bras_droit_haut": mel(h0, h1), "bras_droit_bas": mel(b0, b1),
+                           "corps_haut": mel((0, 0, 0), (tw[0], 0.0, 0.0)), "racine": mel((0, 0, 0), (0.0, tw[1], 0.0))}))
+    pistes = {o: {"rotation": Lin((t, k[o]) for t, k in images)} for o in images[0][1]}
+    return _remplacer(_animation_mods("rengainer_%s" % lieu, T, "once", pistes))
+
+
+def degainer_tous_mods(seules=()):
+    for f in LONGUEUR:
+        if f not in ARMES or (seules and f not in seules) or f in ("livre", "katar"):
+            continue
+        if f in DANS_LE_DOS:
+            degainer_mods(f, "dos")
+        else:
+            degainer_mods(f, "g")
+            degainer_mods(f, "d")
+    for l_ in ("g", "d", "dos"):
+        rengainer_mods(l_)

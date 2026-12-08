@@ -6,7 +6,8 @@ tout faire sans plugin payant, et de corriger ou améliorer le plugin au fur et 
 
 > Le code est ouvert pour que chacun puisse le relire, le corriger et l'améliorer.
 >
-> Vorace est écrit de zéro. Il ne contient aucun code d'un autre plugin.
+> Vorace est écrit de zéro. Il ne contient aucun code d'un autre plugin. Exception (1.25.0) : les coups et poses des
+> armes du pantin sont convertis des animations de Better Combat 1.20.1 (GPL-3.0) : voir `outils/better_combat/LICENCE.md`.
 
 ## Ce que fait Vorace
 

@@ -958,13 +958,36 @@ public final class Pantins implements Listener {
         return new String[]{d};
     }
 
-    /** Durée de la montée d'un coup jusqu'à l'impact (tics), par famille : léger 4, moyen 6, lourd 8 (mouvements_armes.py). */
-    static int impactPrise(String famille) {
-        return switch (famille) {
-            case "espadon", "hast", "grandehache", "maillet" -> 8;
-            case "rapiere", "dague", "katar", "poings", "focus", "orbe", "livre", "arc", "fronde" -> 4;
-            default -> 6;
+    /**
+     * (1.25.0) Temps de recharge d'un coup (secondes), par famille : celui des armes de Better Combat 1.20.1 (GPL-3.0) dont les
+     * coups sont repris (outils/armes_mods.py, ARMES[f]["recharge"]). Le coup porte au quart de ce temps.
+     */
+    static double recharge(String famille) {
+        return switch (famille == null ? "" : famille.replace("_ecu", "")) {
+            case "rapiere", "dague", "katar", "poings" -> 0.5;
+            case "katana" -> 0.7;
+            case "masse", "baton" -> 0.75;
+            case "lance", "hache", "fleau" -> 0.8;
+            case "espadon", "hast" -> 0.85;
+            case "grandehache", "maillet" -> 1.0;
+            default -> 0.625;
         };
+    }
+
+    /** Durée de la montée d'un coup jusqu'à l'impact (tics) : le quart de la recharge, comme Better Combat (1.25.0). */
+    static int impactPrise(String famille) {
+        return (int) Math.max(2, Math.round(recharge(famille) * 20 * 0.25));
+    }
+
+    /**
+     * (1.25.0) Un nouveau clic ne relance pas le combo avant les trois quarts de la recharge du coup précédent (Better Combat
+     * attend la recharge) : sinon cliquer vite enchaînait les coups 1, 2, 3 en coupant chacun avant qu'il ne porte.
+     */
+    private boolean comboTropTot(Player p) {
+        String f = prise(p.getInventory().getItemInMainHand());
+        Object[] c = combos.get(p.getUniqueId());
+        if (f == null || c == null || !(f.equals(c[0]) || (f + "_ecu").equals(c[0]))) return false;
+        return System.currentTimeMillis() - (long) c[2] < recharge(f) * 750;
     }
 
     /** Combo en cours par joueur : {famille, numéro du dernier coup, heure du dernier coup (ms)}. */
@@ -1115,6 +1138,7 @@ public final class Pantins implements Listener {
         Modeles m = plugin.modeles();
         // (1.23.0) une arme qui a sa famille : son combo (coup 1, 2, 3, puis il reprend), pas pendant qu'on mine un bloc
         if (!gauche && !(p.getTargetBlockExact(5) != null && p.getTargetEntity(5) == null)) {
+            if (comboTropTot(p) && m.aGeste(p, "coup_" + prise(p.getInventory().getItemInMainHand()) + "_1")) return;
             String combo = prochainCoup(p, m, true);
             if (combo != null && m.gesteJoueur(p, combo, false)) return;
         }

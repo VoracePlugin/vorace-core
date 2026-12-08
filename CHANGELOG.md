@@ -1,5 +1,28 @@
 # Journal des changements
 
+## 1.25.0 (8 déc.)
+
+4e retour d'Antoine du 8 déc. sur la 1.24.0 : « J'ai ma jambe qui est sur le côté en mode bizarre. Et le dégainage, il est
+pas bien », « Il y a tous mes membres qui sont pétés, même en F1 », « regarde tous les modes qui sont spécialisés dans les
+poses et recopies leurs poses. Un copier-coller ». Les poses calculées dans le monde de la 1.24.0 (`outils/corps_armes.py`)
+sont remplacées par les animations de **Better Combat 1.20.1 (GPL-3.0)**, converties exactement : `outils/better_combat.py`
+(lecture playerAnimator : adoucissements, « torso » = corps entier, objet tenu ; vitesse en trois temps de Better Combat)
+et `outils/armes_mods.py`. Licence et crédits : `outils/better_combat/LICENCE.md`.
+- **Repos, marche, course… avec une arme** : la pose du jeu (bras qui tient l'objet, jambes droites, aucune torsion) ; les
+  armes à deux mains prennent la pose de Better Combat (épée à deux mains, katana, armes d'hast, armes lourdes). Les
+  réglages d'affichage de nos haches, masses, lances, bâtons et sceptres sont compensés pour que l'arme soit tenue comme
+  l'épée que Better Combat suppose.
+- **Coups** : ceux de Better Combat, famille par famille (épée : taille à droite, taille à gauche, estoc ; hache : deux
+  coups comme son préréglage ; lance : piqués ; armes lourdes : taille et frappe de haut en bas…). Le coup porte au quart
+  du temps de recharge (`Pantins.recharge`, `impactPrise`) ; un clic avant les trois quarts de la recharge du coup
+  précédent est ignoré (on ne coupe plus un coup avant qu'il porte). En marchant : `_haut`, les jambes gardent le pas.
+- **Arc** : archer de profil, bras de l'arc tendu vers la cible, la main gauche tire la corde jusqu'à l'encoche du modèle
+  `_tension_2` (derrière l'oreille gauche) ; l'arc au repos ne touche plus le sol. **Arbalète** : poses du jeu.
+- **Dégainer / rengainer** refaits : la main va chercher la poignée là où l'arme est rangée, le corps tourne en entier (plus
+  de torsion à la taille), l'arme tourne par le plus court chemin (la lance et le bâton ne piquent plus vers le sol).
+- **Mort avec une arme** : la chute part de la nouvelle pose de repos (plus de jambe de côté au début).
+- `SQUELETTES_ANCIENS` : empreinte du `pantin_mouvements.bbmodel` de la 1.24.0.
+
 ## 1.24.0 (8 déc.)
 
 3e retour d'Antoine du 8 déc. (« la position de base, pourquoi on est comme ça ? regarde comment font les mods ; le coup de

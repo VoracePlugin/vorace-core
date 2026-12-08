@@ -3527,7 +3527,9 @@ public final class Modeles {
         // celui de la 1.23.1 (gardes en mode attaque, armes rangées)
         "3eb705fc36a4a10ba1a0bed6aaa93417a7c99b6a6bb46b1271589e4db1de935d",
         // 1.23.2 / 1.23.3
-        "d87461a4b06d6e3edc789b388665ff1a2dc0f1c4e33bfb69b67ecf5072698ad4");
+        "d87461a4b06d6e3edc789b388665ff1a2dc0f1c4e33bfb69b67ecf5072698ad4",
+        // 1.24.0
+        "aa85b8b63b8e877533469e6a3dd9881b1b8b5978a82d15cf25da42f8c2a96b69");
 
     static String empreinte(byte[] octets) {
         try {

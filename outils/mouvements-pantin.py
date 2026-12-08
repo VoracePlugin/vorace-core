@@ -1010,6 +1010,9 @@ A.append(animation("degat", T, "once", {
 # (7 déc.) mouvements et coups selon l'arme tenue (famille de l'objet, clé vorace:prise) : voir mouvements_armes.py
 import runpy
 runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mouvements_armes.py"), init_globals=globals())
+# (8 déc., 4e retour) poses et coups repris de Better Combat (GPL-3.0) : remplacent ceux de mouvements_armes.py
+runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "armes_mods.py"), init_globals=globals(),
+               run_name="armes_mods")["generer_mods"]()
 
 projet = copy.deepcopy(SOURCE)
 projet["name"] = "pantin_mouvements"
