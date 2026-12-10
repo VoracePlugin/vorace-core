@@ -157,6 +157,11 @@ public final class Modeles {
         TENUE = new Quaternionf(c).mul(jeu);
     }
 
+    /** Écu dans le poing gauche (1.27.2) : rotation de la plaque dans le repère du poing, et place de son centre (pixels). */
+    static final Quaternionf ECU_TENUE = new Quaternionf().rotateX((float) Math.toRadians(30)).rotateY((float) Math.toRadians(-60))
+        .rotateZ((float) Math.toRadians(90));
+    static final Vector3f ECU_PRISE = new Vector3f(-5.897f, 1.473f, -0.551f);
+
     /** Mode de jeu du joueur avant une caméra de cinéma (remis à sa connexion si le serveur s'est arrêté pendant). */
     public static final String CLE_CAMERA = "camera_mode";
     private volatile Map<String, ModeleBB> modeles = Map.of();
@@ -3275,10 +3280,18 @@ public final class Modeles {
                     // maintenant tenu exactement comme le bouclier du jeu dans la main gauche : prise du jeu (TENUE), puis le
                     // réglage « troisième personne, main gauche » du jeu, retourné comme le jeu le retourne pour la main
                     // gauche (rotation y -90°, translation (-10, 6, 12)) ; le décalage (-0,5) du jeu reste celui des objets tenus.
+                    // 1.27.2 (Antoine, 10 déc. : « il y a mon bras dedans », « quand on part avec, il rentre dans la tête », « pas
+                    // la meilleure position du monde ») : l'écu est tenu par sa poignée (debout dans le modèle, comme le manche
+                    // d'une épée dans le poing) avec une rotation fixe dans le poing, Rx(30°)·Ry(-60°)·Rz(90°), cherchée pour
+                    // qu'il soit au repos sur le côté, face dehors, et debout devant soi, face à l'adversaire, en garde ; la
+                    // poignée est 4 px sous le centre de la plaque, 1 px vers l'avant et 1 px dehors. Mesuré sur toutes les
+                    // animations à l'écu (repos, marche, course, saut, accroupi, coups, garde) : aucun point de la plaque dans le
+                    // bras, la tête, le corps ou les jambes, et jamais sous le sol. Le modèle est centré sur l'origine ; le jeu le
+                    // dessine en NONE avec son décalage (-0,5, -0,5, -0,5), rendu ici par rot·(8, 8, 8).
                     float e = ech.x;
-                    rot = new Quaternionf(p.rotation()).mul(TENUE).rotateY((float) (-Math.PI / 2));
-                    tr.add(new Quaternionf(p.rotation()).transform(bout(a).add(0, 0, -2f).div(16f).mul(e)));
-                    tr.add(new Quaternionf(p.rotation()).mul(TENUE).transform(new Vector3f(-10f, 6f, 12f).div(16f).mul(e)));
+                    rot = new Quaternionf(p.rotation()).mul(ECU_TENUE);
+                    tr.add(new Quaternionf(p.rotation()).transform(bout(a).add(ECU_PRISE).div(16f).mul(e)));
+                    tr.add(new Quaternionf(rot).transform(new Vector3f(8f, 8f, 8f).div(16f).mul(e)));
                 } else if (main(a) == 8) {
                     // orbe : tourne autour du haut du corps (un tour en 4 s), à hauteur d'épaule, en montant et descendant
                     // doucement ; elle tourne aussi sur elle-même
@@ -3652,7 +3665,9 @@ public final class Modeles {
         // 1.26.3
         "a7916c7d8d594897da4678888b2d8885c805b93a97e9e450116151bf43a641f0",
         // 1.27.0
-        "7111ed50fd16260d61970c8028553470946cff100a54e4224942b247f73ceac4");
+        "7111ed50fd16260d61970c8028553470946cff100a54e4224942b247f73ceac4",
+        // 1.27.1
+        "c5d4c11c5b617ee4e206652634f83dbdcb0256981c9586bf05f2828c253e3d22");
 
     static String empreinte(byte[] octets) {
         try {

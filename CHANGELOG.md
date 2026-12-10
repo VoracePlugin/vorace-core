@@ -1,5 +1,25 @@
 # Journal des changements
 
+## 1.28.1 (10 déc.) — mod 0.10.0 (inchangé)
+
+Retour d'Antoine du 10 déc. 14 h (avec captures) :
+- **Écu** (« c'est déjà bien mieux, mais […] il y a mon bras dedans », « quand on part avec, il rentre dans la tête », « il
+  est pas la meilleure position du monde ») : l'écu n'est plus posé par la chaîne du bouclier du jeu (couché sur le côté,
+  le haut vers l'avant). Il est tenu par sa poignée, avec une rotation fixe dans le poing cherchée sur toutes les animations
+  à l'écu : au repos et en marchant, il pend sur le côté, face dehors, le haut penché vers l'avant ; en garde, il est debout
+  devant soi, face à l'adversaire. Mesuré sur repos, marche, course, saut, accroupi, coups et garde : aucun point de la plaque
+  dans le bras, la tête, le corps ou les jambes, et jamais sous le sol.
+- **Arc au repos** (« il est tenu à l'envers ») : la corde revient du côté du corps, comme avant la 1.27.1, mais tournée de
+  25° vers l'extérieur : elle ne rentre plus dans le bras (0 point de la corde dans le corps au repos, en marchant, en
+  courant, accroupi et en sautant).
+- **Bâton** (« faut le prendre un peu plus haut. Faut vraiment qu'il touche par terre », « la petite boucle en haut, tu l'as
+  un peu pété », « la boucle, elle va vers notre tête ») : modèles v3i (crosse à ses proportions d'origine, manche raccourci,
+  crochet vers la tête, prise à 17 px du talon au lieu de 11) ; le pantin reprend ses mesures (BOUTS, longueur 31 / prise
+  17) : au repos le pied est à 2 px du sol (8 avant), en marchant à 1 px. Rangé dans le dos, on voit toujours la crosse et
+  la pierre de dos.
+- **Arc** (modèles v3i) : arc bandé à la 1re personne réglé comme l'arc du jeu ; faces confondues dans le modèle (corps,
+  poignée, ligatures) écartées : la main ne clignote plus en marchant.
+
 ## 1.28.0 (10 déc.) — mod 0.10.0
 
 Retour d'Antoine du 10 déc. sur les traînées blanches des coups de classe (« il y a toujours les anciennes, avec plein de
