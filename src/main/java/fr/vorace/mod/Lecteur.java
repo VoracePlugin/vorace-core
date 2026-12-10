@@ -151,6 +151,12 @@ public final class Lecteur {
 
     /** (1.21.0) Les sorts projetés dessinés par le mod. */
     private final Sorts sorts = new Sorts();
+    /** (1.28.0) Les traînées des coups dessinées par le mod. */
+    private final Rubans rubans = new Rubans();
+
+    public Rubans rubans() {
+        return rubans;
+    }
     /** Entité du joueur de ce jeu (vue au dernier dessin). */
     private int moi = -1;
 
@@ -237,6 +243,7 @@ public final class Lecteur {
     /** Oublie tout (déconnexion). */
     public void vider() {
         sorts.vider();
+        rubans.vider();
         squelettes.clear();
         animations.clear();
         instances.clear();
@@ -531,6 +538,7 @@ public final class Lecteur {
             }
             case Protocole.SORT -> sorts.recevoir(Protocole.lireSort(message), maintenantNs, moi);
             case Protocole.SORT_FIN -> sorts.finir(Protocole.lireFinSort(message), maintenantNs);
+            case Protocole.RUBAN -> rubans.recevoir(Protocole.lireRuban(message), maintenantNs);
             case Protocole.GEL -> {
                 int[] g = Protocole.lireGel(message);
                 Instance i = instances.get(g[0]);

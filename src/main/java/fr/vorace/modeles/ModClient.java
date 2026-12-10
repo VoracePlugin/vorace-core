@@ -104,6 +104,7 @@ public final class ModClient implements PluginMessageListener, Listener {
         dessin = lireDessin(plugin.getConfig().getString("mod.dessin-pantins", "entites"));
         dessinModeles = plugin.getConfig().getBoolean("mod.dessin-modeles", false);
         dessinSorts = plugin.getConfig().getBoolean("mod.dessin-sorts", false);
+        dessinTrainees = plugin.getConfig().getBoolean("mod.dessin-trainees", true);
         delaiRefus = Math.max(3, Math.min(60, plugin.getConfig().getInt("mod.delai-refus-secondes", 10))) * 20L;
         if (!actif) joueurs.clear();
         if (obligatoire && !actif) plugin.getLogger().warning("mod.obligatoire est sans effet : mod.actif est à false.");
@@ -165,6 +166,60 @@ public final class ModClient implements PluginMessageListener, Listener {
         if (recus.isEmpty()) return 0;
         sortsEnVol.put(id, new Object[]{recus, ticImages});
         return id;
+    }
+
+    // ------------------------------------------------------------------ traînées des coups dessinées par le mod (1.28.0)
+
+    private boolean dessinTrainees = true;
+    /** Version du mod qui sait dessiner les traînées ({@link Protocole#RUBAN}). */
+    private static final int[] MOD_RUBANS = {0, 10, 0};
+
+    /** Ce mod (texte de sa version, « 0.10.0 ») est-il au moins à cette version ? */
+    static boolean auMoins(String version, int[] voulu) {
+        if (version == null) return false;
+        String[] p = version.trim().split("[^0-9]+");
+        int k = 0;
+        for (String x : p) {
+            if (x.isEmpty()) continue;
+            if (k >= voulu.length) return true;
+            int v;
+            try { v = Integer.parseInt(x); } catch (NumberFormatException e) { return false; }
+            if (v != voulu[k]) return v > voulu[k];
+            k++;
+        }
+        return k >= voulu.length;
+    }
+
+    /**
+     * Traînée d'un coup ({@code ruban} : voir Modeles.ruban) posée en {@code ici}, tournée de {@code yaw}, à l'échelle
+     * {@code taille} : les joueurs qui ont un mod assez récent et voient le modèle la reçoivent ({@link Protocole#RUBAN}) et
+     * le modèle leur est caché (le mod la dessine en lumière à sa place). Rend le nombre de joueurs servis.
+     */
+    public int ruban(Modeles.Instance i, float[] ruban, Location ici, float yaw, float taille) {
+        if (!actif || !dessinTrainees || i == null || ruban == null || ici == null || ici.getWorld() == null) return 0;
+        int n = (ruban.length - 4) / 6;
+        if (n < 2) return 0;
+        org.joml.Quaternionf racine = new org.joml.Quaternionf().rotateY((float) (Math.PI - Math.toRadians(yaw)));
+        float[] pts = new float[n * 6];
+        org.joml.Vector3f v = new org.joml.Vector3f();
+        for (int k = 0; k < n * 2; k++) {
+            v.set(ruban[4 + k * 3], ruban[5 + k * 3], ruban[6 + k * 3]).mul(taille / 16f).rotate(racine);
+            pts[k * 3] = v.x;
+            pts[k * 3 + 1] = v.y;
+            pts[k * 3 + 2] = v.z;
+        }
+        byte[] m = Protocole.ruban(new Protocole.Ruban(i.idMod, ruban[0], ruban[1], Float.floatToRawIntBits(ruban[2]),
+            Float.floatToRawIntBits(ruban[3]), ici.getX(), ici.getY(), ici.getZ(), pts));
+        int servis = 0;
+        for (Etat e : joueurs.values()) {
+            Player p = e.joueur;
+            if (!p.isOnline() || !p.getWorld().equals(ici.getWorld()) || p.getLocation().distanceSquared(ici) > 64 * 64) continue;
+            if (!i.voit(p.getUniqueId()) || !auMoins(e.version, MOD_RUBANS)) continue;
+            envoyer(e, m);
+            i.cachePour(p, true);
+            servis++;
+        }
+        return servis;
     }
 
     /** Un sort projeté s'arrête (point exact) : ceux qui le dessinent l'apprennent. */

@@ -100,6 +100,12 @@ public final class Protocole {
     /** Un sort projeté s'arrête : sur une cible, sur un bloc, ou au bout de sa portée (point exact donné par le serveur). */
     public static final byte SORT_FIN = 18;
 
+    /**
+     * (1.28.0) Traînée d'un coup (modèle d'apparition qui porte un « vorace_ruban ») : le mod la dessine lui-même en
+     * lumière blanche le long de la lame, au lieu des plaques du modèle (cachées à ce joueur). Un mod plus ancien l'ignore.
+     */
+    public static final byte RUBAN = 19;
+
     /** Fin d'un sort : au bout de sa portée, sur un bloc, sur une cible. */
     public static final int FIN_PORTEE = 0, FIN_BLOC = 1, FIN_CIBLE = 2;
 
@@ -177,6 +183,15 @@ public final class Protocole {
 
     /** Un sort projeté qui part : numéro, lanceur (entité), point de départ et direction (unitaire). */
     public record Vol(int id, int lanceur, Sort sort, double x, double y, double z, float dx, float dy, float dz) {}
+
+    /**
+     * Une traînée : modèle qu'elle remplace (numéro d'instance du serveur), durée du passage de la lame (s), vie de chaque
+     * morceau après le passage (s), couleurs du cœur et du bord (0xRRGGBB), origine (monde) et points : pour chaque pas de
+     * la lame, le point intérieur puis le point extérieur (6 nombres, en blocs depuis l'origine), dans l'ordre du coup.
+     */
+    public record Ruban(int instance, float duree, float vie, int coeur, int bord, double x, double y, double z, float[] points) {
+        public int pas() { return points.length / 6; }
+    }
 
     /** Fin d'un sort : numéro, genre ({@link #FIN_PORTEE}, {@link #FIN_BLOC}, {@link #FIN_CIBLE}), point exact, entité touchée (-1). */
     public record FinSort(int id, int genre, double x, double y, double z, int entite) {}
@@ -415,6 +430,33 @@ public final class Protocole {
     public static FinSort lireFinSort(byte[] message) throws IOException {
         DataInputStream i = contenu(message);
         return new FinSort(i.readInt(), i.readUnsignedByte(), i.readDouble(), i.readDouble(), i.readDouble(), i.readInt());
+    }
+
+    public static byte[] ruban(Ruban r) {
+        return ecrire(RUBAN, o -> {
+            o.writeInt(r.instance());
+            o.writeFloat(r.duree());
+            o.writeFloat(r.vie());
+            o.writeInt(r.coeur());
+            o.writeInt(r.bord());
+            o.writeDouble(r.x());
+            o.writeDouble(r.y());
+            o.writeDouble(r.z());
+            o.writeShort(r.pas());
+            for (int k = 0; k < r.pas() * 6; k++) o.writeFloat(r.points()[k]);
+        });
+    }
+
+    public static Ruban lireRuban(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        int instance = i.readInt();
+        float duree = i.readFloat(), vie = i.readFloat();
+        int coeur = i.readInt(), bord = i.readInt();
+        double x = i.readDouble(), y = i.readDouble(), z = i.readDouble();
+        int n = i.readUnsignedShort();
+        float[] pts = new float[n * 6];
+        for (int k = 0; k < pts.length; k++) pts[k] = i.readFloat();
+        return new Ruban(instance, duree, vie, coeur, bord, x, y, z, pts);
     }
 
     /** @param siege hauteur du siège du modèle (voir {@link Image}), pour que le mod puisse le poser sans image du serveur */

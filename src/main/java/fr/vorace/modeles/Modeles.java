@@ -232,6 +232,7 @@ public final class Modeles {
         Map<String, Integer> parNom = new HashMap<>();
         for (Path p : fichiers) parNom.merge(nomCourt(p), 1, Integer::sum);
         Map<String, String> nouveauxAlias = new HashMap<>();
+        Map<String, float[]> nouveauxRubans = new HashMap<>();
         for (Path p : fichiers) {
             String nom = dossier().relativize(p).toString().replace('\\', '/');
             String chemin = nom.substring(0, nom.length() - ".bbmodel".length()).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_./-]", "_");
@@ -239,14 +240,18 @@ public final class Modeles {
             String id = parNom.getOrDefault(court, 0) == 1 ? court : chemin;
             if (!id.equals(court) && chemin.contains("/")) problemes.add(nom + " : un autre modèle s'appelle aussi « " + court + " », celui-ci s'appelle « " + chemin + " »");
             try {
-                ModeleBB m = LecteurBBModel.lire(id, Files.readString(p, StandardCharsets.UTF_8), problemes);
+                String json = Files.readString(p, StandardCharsets.UTF_8);
+                ModeleBB m = LecteurBBModel.lire(id, json, problemes);
                 lus.put(id, m);
+                float[] r = json.contains("\"vorace_ruban\"") ? lireRuban(json) : null;
+                if (r != null) nouveauxRubans.put(id, r);
                 if (!id.equals(chemin)) nouveauxAlias.put(chemin, id);
             } catch (Exception e) {
                 problemes.add(nom + " : fichier illisible (" + e.getMessage() + ")");
             }
         }
         alias = nouveauxAlias;
+        rubans = nouveauxRubans;
         modeles = lus;
         problemes.forEach(m -> plugin.getLogger().warning("Modèles animés : " + m));
         plugin.getLogger().info(lus.size() + " modèle(s) animé(s) chargé(s)");
@@ -259,6 +264,44 @@ public final class Modeles {
             }
             veilles.clear();
         }
+    }
+
+    /**
+     * (1.28.0) Traînées des coups : modèle → {durée du passage (s), vie de chaque morceau (s), couleur du cœur, couleur du bord
+     * (bits de l'entier), puis pour chaque pas de la lame le point intérieur et le point extérieur (pixels du modèle)}. Lu dans
+     * le champ « vorace_ruban » du .bbmodel (traînées de matsuri-classes) : le mod les dessine en lumière à la place du modèle.
+     */
+    private volatile Map<String, float[]> rubans = Map.of();
+
+    static float[] lireRuban(String json) {
+        try {
+            com.google.gson.JsonObject o = com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+            if (!o.has("vorace_ruban")) return null;
+            com.google.gson.JsonObject r = o.getAsJsonObject("vorace_ruban");
+            com.google.gson.JsonArray pas = r.getAsJsonArray("pas");
+            if (pas == null || pas.size() < 2) return null;
+            float[] v = new float[4 + pas.size() * 6];
+            v[0] = r.get("duree").getAsFloat();
+            v[1] = r.get("vie").getAsFloat();
+            v[2] = Float.intBitsToFloat(r.has("coeur") ? r.get("coeur").getAsInt() : 0xFFFFFF);
+            v[3] = Float.intBitsToFloat(r.has("bord") ? r.get("bord").getAsInt() : 0xFFFFFF);
+            for (int k = 0; k < pas.size(); k++) {
+                com.google.gson.JsonArray a = pas.get(k).getAsJsonArray();
+                for (int j = 0; j < 6; j++) v[4 + k * 6 + j] = a.get(j).getAsFloat();
+            }
+            return v;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** La traînée de ce modèle (voir {@link #rubans}), ou null. */
+    public float[] ruban(String id) {
+        if (id == null) return null;
+        String k = id.toLowerCase(Locale.ROOT);
+        float[] r = rubans.get(k);
+        if (r == null && alias.containsKey(k)) r = rubans.get(alias.get(k));
+        return r;
     }
 
     /** Identifiants des objets d'apparence de toutes les parties visibles (pour le pack). */
@@ -3432,6 +3475,20 @@ public final class Modeles {
                     }
                     if (retenue(proprietaire)) return;   // un vrai projectile vole à sa place (retenirApparitions)
                     Location ici = position();
+                    // (1.28.0) traînée d'un coup : posée où est le modèle qui frappe, jamais tendue vers la cible ; ceux qui ont
+                    // le mod la voient dessinée en lumière par leur mod, les autres voient le modèle
+                    float[] ruban = ruban(p[1]);
+                    if (ruban != null) {
+                        Instance tr = apparition(p[1], ici, yaw, p[2], t * taille);
+                        if (tr == null) return;
+                        if (spectateurs != null) {
+                            List<Player> vus = new ArrayList<>();
+                            for (UUID u : spectateurs) { Player j = Bukkit.getPlayer(u); if (j != null) vus.add(j); }
+                            tr.visiblePour(vus);
+                        }
+                        if (plugin.modClient() != null) plugin.modClient().ruban(tr, ruban, ici, yaw, t * taille);
+                        return;
+                    }
                     // le joueur vise un point : l'apparition se tourne vers lui et vole jusqu'à lui
                     float lacet = yaw;
                     Visee vers = null;

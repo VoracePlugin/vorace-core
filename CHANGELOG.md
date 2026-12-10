@@ -1,5 +1,18 @@
 # Journal des changements
 
+## 1.28.0 (10 déc.) — mod 0.10.0
+
+Retour d'Antoine du 10 déc. sur les traînées blanches des coups de classe (« il y a toujours les anciennes, avec plein de
+petits blocs ; refais-les avec les trucs du mod, avec des lumières un peu jolies, mais garde le blanc ») :
+- Un modèle d'apparition qui porte un champ `vorace_ruban` (traînées de matsuri-classes 0.66.0 : chemin de la lame, pas par
+  pas) est une **traînée** : elle est posée où est le modèle qui frappe, jamais tendue vers la cible visée (les tranches
+  partaient voler vers la cible et restaient dans le ciel).
+- Les joueurs qui ont le mod 0.10.0 ou plus la voient **dessinée en lumière par leur mod** (nouveau message `RUBAN`, que
+  les mods plus anciens ignorent) : un ruban lisse le long du chemin de la lame, qui naît où la lame passe, plus fort vers
+  la pointe, un fil de lumière blanche sur le bord, un voile pâle pour se voir sur le ciel clair, et qui s'éteint du plus
+  ancien au plus récent. Le modèle en tranches leur est caché ; les autres le voient comme avant.
+- Réglage `mod.dessin-trainees` (vrai par défaut).
+
 ## 1.27.1 (10 déc.) — mod 0.9.2 (inchangé)
 
 Retour d'Antoine du 10 déc. (avec captures) :

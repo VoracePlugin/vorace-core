@@ -108,6 +108,7 @@ public final class VoraceClient implements ClientModInitializer {
     private final java.util.List<CorpsADessiner> corpsADessiner = new java.util.ArrayList<>();
     /** Les sorts projetés (0.6.0). */
     private final RenduSorts renduSorts = new RenduSorts();
+    private final RenduRubans renduRubans = new RenduRubans();
     /** À cette image, à la première personne : les bras du corps animé remplacent la main du jeu (voir {@link #cacheMain}). */
     private boolean brasDuCorps;
     /** Joueurs dont le mod dessine le corps à cette image : le jeu ne dessine pas leur corps à lui (ni leur main). */
@@ -244,6 +245,11 @@ public final class VoraceClient implements ClientModInitializer {
                 renduSorts.dessiner(contexte, lecteur.sorts(), System.nanoTime());
             } catch (RuntimeException e) {
                 if (erreurs++ < 5) JOURNAL.warn("Dessin des sorts impossible", e);
+            }
+            try {
+                renduRubans.dessiner(contexte, lecteur.rubans(), System.nanoTime());
+            } catch (RuntimeException e) {
+                if (erreurs++ < 5) JOURNAL.warn("Dessin des traînées impossible", e);
             }
         });
 
