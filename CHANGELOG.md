@@ -1,5 +1,20 @@
 # Journal des changements
 
+## 1.27.1 (10 déc.) — mod 0.9.2 (inchangé)
+
+Retour d'Antoine du 10 déc. (avec captures) :
+- **Écu** (captures : l'écu flotte à plus d'un bloc de la main, de dos comme de face et en bloquant) : le vrai bug est
+  trouvé. Le réglage « en main » d'un objet tenu n'était posé qu'à la création du pantin ; en prenant l'écu en main gauche
+  (touche F), il gardait le réglage de la main vide, et le jeu ajoutait le décalage d'une main par-dessus la place calculée.
+  Le réglage suit maintenant l'objet à chaque changement (le mod l'apprend avec l'objet).
+- **Bâton** (« il est trop grand […] à taille humaine », « faudrait le tourner ») : modèles v3h (31 px, largeur d'origine,
+  tourné d'un quart de tour autour du manche) ; le pantin reprend ses mesures (31 px, prise à 11 px) et le range dans le dos
+  la crosse et la pierre tournées vers l'arrière.
+- **Marche** (« j'ai l'impression que je gigote un peu trop […] enlève un peu » ; course, rebond et tête gardés) : genou un
+  peu moins plié au retour (48 → 43°), buste qui tourne et roule moins (8 → 5,5° et 2 → 1,3°).
+- **Arc au repos** (« la corde rentre dans mon bras ») : la corde passe devant le poing au lieu de remonter le long du bras ;
+  l'arc garde son inclinaison. (Arc bandé à la 1re personne plus grand et dans l'axe du viseur : modèles v3h.)
+
 ## 1.27.0 (8 déc.) — mod 0.9.2 (inchangé) — essai « mouvements façon Sword Art Offline »
 
 Demande d'Antoine (8 déc. 21 h 43) après l'analyse des vidéos de Sword Art Offline : essayer leurs mouvements de base en

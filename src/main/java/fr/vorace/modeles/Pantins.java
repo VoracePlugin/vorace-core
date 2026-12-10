@@ -553,7 +553,7 @@ public final class Pantins implements Listener {
         Map.entry("espadon", new int[]{34, 8}), Map.entry("katana", new int[]{33, 6}), Map.entry("lance", new int[]{56, 9}),
         Map.entry("hast", new int[]{50, 19}), Map.entry("hache", new int[]{26, 5}), Map.entry("grandehache", new int[]{33, 14}),
         Map.entry("masse", new int[]{22, 5}), Map.entry("maillet", new int[]{28, 12}), Map.entry("fleau", new int[]{14, 3}),
-        Map.entry("dague", new int[]{17, 3}), Map.entry("baton", new int[]{42, 15}), Map.entry("focus", new int[]{24, 5}),
+        Map.entry("dague", new int[]{17, 3}), Map.entry("baton", new int[]{31, 11}), Map.entry("focus", new int[]{24, 5}),
         Map.entry("fronde", new int[]{25, 4}), Map.entry("arc", new int[]{32, 16}), Map.entry("arbalete", new int[]{18, 4}),
         Map.entry("livre", new int[]{10, 5}), Map.entry("katar", new int[]{16, 3}));
     /**
@@ -621,7 +621,9 @@ public final class Pantins implements Listener {
         org.joml.Vector3f axe = v(0, Math.sin(Math.toRadians(e)), -Math.cos(Math.toRadians(e)));
         // côté du poing qu'on pose contre le corps
         org.joml.Vector3f platPoing = "arbalete".equals(f) ? v(0, 0, -1)
-            : "arc".equals(f) ? v(-0.816, -0.572, 0.05).normalize() : v(1, 0, 0);
+            : "arc".equals(f) ? v(-0.816, -0.572, 0.05).normalize()
+            // (1.27.1) bâton tourné d'un quart de tour autour du manche (modèles v3h) : la crosse et la pierre de face dans le dos
+            : "baton".equals(f) ? v(0, Math.cos(Math.toRadians(e)), Math.sin(Math.toRadians(e))) : v(1, 0, 0);
         if (type != 5) {
             float c = type == 6 ? -1f : 1f;
             if ("livre".equals(f)) {

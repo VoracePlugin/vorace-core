@@ -2623,8 +2623,18 @@ public final class Modeles {
                 }
                 for (int a = 0; a < armureObjets.size(); a++) {
                     if (armureObjets.get(a).isSimilar(avantObjets.get(a))) continue;
-                    if (armures[a] != null && armures[a].isValid()) poserObjet(armures[a], armureObjets.get(a));
-                    if (a < armuresSoi.length && armuresSoi[a] != null && armuresSoi[a].isValid()) poserObjet(armuresSoi[a], armureSoi(a));
+                    // (1.27.1, captures d'Antoine du 10 déc. : l'écu flotte à plus d'un bloc de la main) : le réglage « en main »
+                    // dépend de l'objet (un écu se dessine sans réglage, NONE ; une arme avec celui de la main). Il n'était posé
+                    // qu'à la création du pantin : un écu pris en main gauche (touche F) gardait le réglage de la main vide, et
+                    // le jeu ajoutait le décalage de la main par-dessus la place calculée. Le mod l'apprend avec l'objet.
+                    if (armures[a] != null && armures[a].isValid()) {
+                        if (main(a) != 0) armures[a].setItemDisplayTransform(tenue(a));
+                        poserObjet(armures[a], armureObjets.get(a));
+                    }
+                    if (a < armuresSoi.length && armuresSoi[a] != null && armuresSoi[a].isValid()) {
+                        if (main(a) != 0) armuresSoi[a].setItemDisplayTransform(tenue(a));
+                        poserObjet(armuresSoi[a], armureSoi(a));
+                    }
                 }
                 return;
             }
@@ -3583,7 +3593,9 @@ public final class Modeles {
         // 1.26.2
         "727a071f15ca93339c7a543447dd1a4713edc0165ae5625f70e6be53a898cfab",
         // 1.26.3
-        "a7916c7d8d594897da4678888b2d8885c805b93a97e9e450116151bf43a641f0");
+        "a7916c7d8d594897da4678888b2d8885c805b93a97e9e450116151bf43a641f0",
+        // 1.27.0
+        "7111ed50fd16260d61970c8028553470946cff100a54e4224942b247f73ceac4");
 
     static String empreinte(byte[] octets) {
         try {

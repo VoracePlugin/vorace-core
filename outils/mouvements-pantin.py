@@ -345,7 +345,10 @@ def pas(nom, T, amp, genou0, genou1, bras_amp, coude0, coude1, penche, tete, vri
 # (8 déc., essai façon Sword Art Offline, demandé par Antoine) : genou plus plié quand la jambe revient (34 → 48°), buste un
 # peu penché (2 → 4°) qui tourne et roule davantage avec les pas (vrille 3 → 8°, roulis 0,6 → 2°), tête qui s'incline un peu
 # avec lui, rebond léger (0,35 → 0,6 px)
-pas("marche", 0.5, 40, 5, 48, 34, 5, 5, 4, -3, 8, rebond=0.6, roulis=2.0, ecart=2.5, retard=0.2, tete_roulis=0.5)
+# (10 déc., Antoine : « j'ai l'impression que je gigote un peu trop […] un tout petit peu trop, enlève un peu » ; le rebond
+# et la tête ne le gênent pas, la course est bien) : genou un peu moins plié au retour (48 → 43°), buste qui tourne et roule
+# moins (vrille 8 → 5,5°, roulis 2 → 1,3°)
+pas("marche", 0.5, 40, 5, 43, 34, 5, 5, 4, -3, 5.5, rebond=0.6, roulis=1.3, ecart=2.5, retard=0.2, tete_roulis=0.5)
 # course : 5,6 blocs par seconde, ±80° dans le jeu ; buste penché, un temps en l'air entre deux appuis. La course de quelqu'un
 # qui sait se battre : le buste en avant (17°), les bras bas et tirés vers l'arrière, un peu écartés, qui balancent peu
 # (de 23° devant à 37° derrière) ; les mains ne montent jamais devant lui. À la première personne, elles restent à 60° sous
