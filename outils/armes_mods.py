@@ -137,7 +137,7 @@ def tenue_du_jeu(mv_, t, cote, f=None):
     """Bras qui tient un objet (HumanoidModel.poseRightArm, ITEM) : xRot × 0,5 − π/10 sur le bras du mouvement."""
     b = _val(mv_, "bras_%s_haut" % cote, "rotation", t)
     c = _val(mv_, "bras_%s_bas" % cote, "rotation", t)
-    leve, coude = ARMES.get(f, {}).get("bras", (-18.0, None))
+    leve, coude = ECU_BRAS if f == "ecu" else ARMES.get(f, {}).get("bras", (-18.0, None))
     # (8 déc., essai façon Sword Art Offline) : en marche et en course, le bras qui tient l'arme ne balance presque plus
     # (le jeu garde la moitié du balancement ; ici un cinquième) : l'arme reste tenue basse, la prise ne change pas
     k = BALANCE_ARME.get(mv_, 0.5)
@@ -148,6 +148,17 @@ def tenue_du_jeu(mv_, t, cote, f=None):
 
 
 BALANCE_ARME = {"marche": 0.2, "course": 0.15}
+# (1.28.2, Antoine, 12 déc. : l'écu « est trop loin du bras ») : le bras de l'écu porte l'avant-bras vers l'avant, coude plié
+# (comme un chevalier qui porte son écu), au lieu de pendre : l'écu est tenu au poing, collé à l'avant-bras, sans toucher le
+# sol ni les jambes
+ECU_BRAS = (-12.0, -55.0)
+
+
+def _f_cote(f, cote, ecu=False):
+    """Famille qui règle le bras de ce côté : l'arme à droite ; l'écu à gauche."""
+    if cote == "droit":
+        return None if f in ("ecu",) else f
+    return "ecu" if (ecu or f == "ecu") else None
 
 
 # ------------------------------------------------------------------ arc et arbalète : poses du jeu (BOW_AND_ARROW,
@@ -271,7 +282,8 @@ def gestes_tir_mods():
     # (1.27.2, Antoine, 10 déc. : « il est tenu à l'envers ») : la corde revient du côté du corps (vers l'arrière),
     # tournée de 25° vers l'extérieur autour des branches : elle ne touche plus le bras (0 point de la corde dans le corps
     # au repos, en marchant, en courant, accroupi et en sautant)
-    arc0 = poing_oriente("arc", repos_d, _unite((0.0, 0.75, -0.66)), _unite((0.4, 0.61, 0.69)))
+    repos_arc, _ = tenue_du_jeu("repos", 0.0, "droit", "arc")
+    arc0 = poing_oriente("arc", repos_arc, _unite((0.0, 0.75, -0.66)), _unite((0.4, 0.61, 0.69)))
     # (1.26.1, Antoine : « l'arc bandé est dégueulasse comme avant ») : la visée d'Epic Fight (biped/combat/bow_aim_mid,
     # GPL-3.0) passée en miroir (Epic Fight tient l'arc de la main gauche, le pantin de la droite) : le bras de l'arc tendu
     # vers la cible, le corps tourné d'un tiers, la tête vers la cible ; l'arc debout dans le poing, la main gauche à
@@ -323,14 +335,16 @@ def gestes_tir_mods():
     def pistes_arc(u_bras, souffle=0.0):
         """u_bras : 0 repos → 1 bandé."""
         r = {}
-        r["bras_droit_haut"] = {"rotation": melange(repos_d, bras["bras_droit_haut"]["rotation"], u_bras),
+        r["bras_droit_haut"] = {"rotation": melange(repos_arc, bras["bras_droit_haut"]["rotation"], u_bras),
                                 "position": melange((0, 0, 0), bras["bras_droit_haut"]["position"], u_bras)}
         g = bras["bras_gauche_haut"]["rotation"]
         r["bras_gauche_haut"] = {"rotation": melange(repos_g, (g[0] + souffle, g[1], g[2]), u_bras),
                                  "position": melange((0, 0, 0), bras["bras_gauche_haut"]["position"], u_bras)}
         r["bras_droit_bas"] = {"rotation": (0.0, 0.0, 0.0)}
         r["bras_gauche_bas"] = {"rotation": melange(repos_gb, bras["bras_gauche_bas"]["rotation"], u_bras)}
-        r["poing_droit"] = {"rotation": melange(arc0["rotation"], arc["rotation"], u_bras),
+        # (1.28.2, Antoine, 12 déc. : « quand on passe à tirer, l'arc va vraiment à travers tout le corps ») : le poing
+        # tourne par le plus court chemin (slerp) ; le mélange des angles un à un faisait passer l'arc dans le corps
+        r["poing_droit"] = {"rotation": BC.euler(_slerp(BC.mat(arc0["rotation"]), BC.mat(arc["rotation"]), u_bras)),
                             "position": melange(arc0["position"], arc["position"], u_bras)}
         if EFK is None:
             r["racine"] = {"rotation": (0.0, PROFIL * u_bras, 0.0)}
@@ -442,7 +456,7 @@ def variante_mods(mv_, nom, f, ecu=False, mains=None):
                 continue
             haut, bas = [], []
             for t in ts:
-                h, b = tenue_du_jeu(mv_, t, cote, f if cote == "droit" else None)
+                h, b = tenue_du_jeu(mv_, t, cote, _f_cote(f, cote, ecu))
                 haut.append((t, h))
                 bas.append((t, b))
             pistes["bras_%s_haut" % cote] = {"rotation": Lin(haut)}
@@ -475,7 +489,7 @@ def courant_de(f, ecu=False):
         mains = mains_de(f, ecu)
         for cote, p, lettre in (("droit", "rightArm", "d"), ("gauche", "leftArm", "g")):
             if lettre in mains:
-                h, _ = tenue_du_jeu("repos", 0.0, cote, f if cote == "droit" else None)
+                h, _ = tenue_du_jeu("repos", 0.0, cote, _f_cote(f, cote, ecu))
             else:
                 h = _val("repos", "bras_%s_haut" % cote, "rotation", 0.0)
             cour[p] = BC.depuis_pantin_bras(h, (0.0, 0.0, 0.0), cote)
@@ -606,7 +620,7 @@ def cles_repos(f, ecu=False):
             k[o] = v
     else:
         for cote in ("droit", "gauche"):
-            h, b_ = tenue_du_jeu("repos", 0.0, cote, f if cote == "droit" else None)
+            h, b_ = tenue_du_jeu("repos", 0.0, cote, _f_cote(f, cote, ecu))
             k["bras_%s_haut" % cote] = (h, (0.0, 0.0, 0.0))
             k["bras_%s_bas" % cote] = (b_, (0.0, 0.0, 0.0))
         pr = poing_repos(f)
@@ -846,6 +860,14 @@ def coup_ef(nom, f, anim, haut, ecu=False):
         else:
             u = lisse_((t - conv - D) / RETOUR)
             k = {o: _melange_cle((v["rotation"], v["position"]), repos[o], u) for o, v in fin.items()}
+        if ecu:
+            # (1.28.2, Antoine, 12 déc.) : le bras de l'écu ne suit plus le clip (il balayait l'écu devant le visage) : il
+            # monte en garde (l'écu debout devant soi) pendant le coup, puis revient ; il suit seulement le buste.
+            for o in ("bras_gauche_haut", "bras_gauche_bas", "poing_gauche"):
+                if o in k:
+                    g = (_val("garde_bouclier_gauche", o, "rotation", 0.0), _val("garde_bouclier_gauche", o, "position", 0.0))
+                    k[o] = _melange_cle(repos[o], g, lisse_(t / conv) if t < conv else
+                                        1.0 if t <= conv + D else 1.0 - lisse_((t - conv - D) / RETOUR))
         images.append((t, garde_sol(k, f)))
     pistes = {}
     for o in images[0][1]:
@@ -1049,7 +1071,9 @@ def _ik(cote, main, pole, corps_haut):
 # (1.26.0, Antoine : « le bâton […] il est tenu mal, il est tenu dans le bras », « le sceptre est toujours mal tenu ») : le
 # bras porte le bâton devant lui, coude plié, le bâton debout comme une canne de marche (le pied au-dessus du sol), le sceptre
 # levé devant la poitrine, la tête penchée vers l'avant
-MAGIE_POSE = {"baton": ((-42.0, 0.0, 0.0), (-28.0, 0.0, 0.0), (0.0, 0.996, -0.087)),
+# (1.28.2, Antoine, 12 déc. : « faudrait juste que je puisse pas mettre ma tête dedans ») : le haut du bâton penche un peu plus
+# vers l'avant et l'extérieur : la crosse reste à 1,8 px au moins de la tête (0,3 avant), qui peut tourner sans y entrer
+MAGIE_POSE = {"baton": ((-42.0, 0.0, 0.0), (-28.0, 0.0, 0.0), (0.12, 0.97, -0.22)),
               # (1.26.1, Antoine : « le sceptre […] il faut que ce soit à peu près tenu comme le bâton »)
               "focus": ((-42.0, 0.0, 0.0), (-28.0, 0.0, 0.0), (0.0, 0.996, -0.087))}
 

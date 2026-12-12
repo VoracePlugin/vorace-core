@@ -1,5 +1,26 @@
 # Journal des changements
 
+## 1.28.2 (12 déc.) — mod 0.10.1
+
+Retour d'Antoine du 12 déc. (tests, avec captures) :
+- **Écu** (« il est trop loin du bras », « quand on bloque […] il bloque pas assez devant soi, il bloque un peu sur le
+  côté ») : tenu par sa poignée comme le bouclier du jeu, la plaque collée à l'avant-bras. Au repos et en marchant,
+  l'avant-bras de l'écu est porté devant (coude plié) : l'écu est debout sur le côté, face dehors. En garde, le poing vient
+  devant le milieu de la poitrine, le dos de la main vers l'avant : l'écu est debout devant soi, face à l'adversaire. Pendant
+  les coups d'épée (« ils sont bien »), le bras de l'écu ne suit plus le clip (il passait l'écu devant le visage) : il monte
+  en garde puis revient. Mesuré sur toutes les animations à l'écu : rien dans la tête, le corps ou les jambes.
+- **Lame qui part dans tous les sens entre deux animations** (« quand je saute ou quoi que ce soit ») : dans le mod, quand
+  un fondu en relançait un autre (repos → saut → chute), la couche qui devenait la base gardait son poids adouci et se
+  mélangeait avec la pose zéro du modèle : bras et arme partaient quelques images. La base est maintenant toujours entière
+  (mod 0.10.1).
+- **Arc** (« quand on passe à tirer, l'arc va vraiment à travers tout le corps ») : le poing tourne du repos à la visée par le
+  plus court chemin (les angles étaient mélangés un à un). Arc plus grand à la 1re personne (modèles v3j, ×1,25).
+- **Bâton** (« faudrait juste que je puisse pas mettre ma tête dedans ») : le haut penche un peu plus vers l'avant et
+  l'extérieur : la crosse reste à 1,8 px au moins de la tête (0,3 avant).
+- **Accroupi** (« refait toutes les animations en shift […] il faut qu'elles soient logiques quand on bouge ou quand elles
+  sont [à l'arrêt] ») : plus de grenouille tassée (genoux à 95°, petits pas raides) mais une garde basse : genoux à 60°, buste
+  penché, tête droite, bras prêts ; en marchant, de vrais pas longs et bas, les bras qui balancent un peu, sans rebond.
+
 ## 1.28.1 (10 déc.) — mod 0.10.0 (inchangé)
 
 Retour d'Antoine du 10 déc. 14 h (avec captures) :

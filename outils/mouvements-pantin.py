@@ -403,43 +403,49 @@ A.append(animation("pas_droite", T, "loop", PAS_DROITE))
 A.append(animation("pas_gauche", T, "loop", miroir(PAS_DROITE)))
 
 # accroupi : le jeu penche le buste de 28,6° (0,5 rad) et tient en 1,5 bloc ; ici les genoux plient pour la même hauteur
-CUI, GEN, BUS = -50, 95, 30
+# (1.28.2, Antoine, 12 déc. : « refait toutes les animations en shift qui sont pas belles […] il faut qu'elles soient
+# logiques quand on bouge ou quand elles sont [à l'arrêt] ») : plus de grenouille tassée (genoux à 95°, la tête rentrée
+# dans les épaules, des petits pas raides) : une garde basse de quelqu'un qui se faufile. Genoux pliés à 60°, cuisses à
+# 35°, buste penché de 22° mais la tête droite qui regarde devant, bras un peu devant le corps, coudes pliés, prêts.
+# En marchant : de vrais pas, longs et bas (cuisses ±20°, le pied qui revient se lève), les bras balancent un peu à
+# l'inverse des jambes, le buste roule à peine, le corps ne monte pas et ne descend pas.
+CUI, GEN, BUS = -35, 60, 22
 H_ACC = pied(CUI, GEN)[0] - (CUISSE + TIBIA)
 T = 3.0
 ACCROUPI = {
-    "racine": {"position": (0, H_ACC, 1.2)},
+    "racine": {"position": (0, H_ACC, 1.0)},
     "corps_bas": {"rotation": (BUS, 0, 0)},
-    "corps_haut": {"rotation": ech(T, lambda t: (5 + 0.8 * math.sin(PHI(t, T)), 0, 0))},
-    "tete": {"rotation": (-BUS - 5, 0, 0)},
-    "bras_droit_haut": {"rotation": ech(T, lambda t: (-22 + 1.5 * math.sin(PHI(t, T)), 0, 5))},
-    "bras_gauche_haut": {"rotation": ech(T, lambda t: (-22 - 1.5 * math.sin(PHI(t, T)), 0, -5))},
-    "bras_droit_bas": {"rotation": (-28, 0, 0)},
-    "bras_gauche_bas": {"rotation": (-28, 0, 0)},
-    "jambe_droite_haut": {"rotation": (CUI, 0, 3)},
-    "jambe_gauche_haut": {"rotation": (CUI, 0, -3)},
+    "corps_haut": {"rotation": ech(T, lambda t: (3 + 0.8 * math.sin(PHI(t, T)), 0, 0))},
+    "tete": {"rotation": (-BUS - 3, 0, 0)},
+    "bras_droit_haut": {"rotation": ech(T, lambda t: (-26 + 1.5 * math.sin(PHI(t, T)), 0, 6))},
+    "bras_gauche_haut": {"rotation": ech(T, lambda t: (-26 - 1.5 * math.sin(PHI(t, T)), 0, -6))},
+    "bras_droit_bas": {"rotation": (-34, 0, 0)},
+    "bras_gauche_bas": {"rotation": (-34, 0, 0)},
+    "jambe_droite_haut": {"rotation": (CUI + 4, 0, 4)},
+    "jambe_gauche_haut": {"rotation": (CUI - 4, 0, -4)},
     "jambe_droite_bas": {"rotation": (GEN, 0, 0)},
     "jambe_gauche_bas": {"rotation": (GEN, 0, 0)},
 }
 A.append(animation("accroupi", T, "loop", ACCROUPI))
 
-T = 0.8
-hd = lambda t: CUI - 13 * math.cos(PHI(t, T))
-hg = lambda t: CUI + 13 * math.cos(PHI(t, T))
-kd = lambda t: GEN - 8 * math.cos(PHI(t, T)) + 16 * pos(-math.sin(PHI(t, T)))
-kg = lambda t: GEN + 8 * math.cos(PHI(t, T)) + 16 * pos(math.sin(PHI(t, T)))
+T = 0.9
+hd = lambda t: CUI - 20 * math.cos(PHI(t, T))
+hg = lambda t: CUI + 20 * math.cos(PHI(t, T))
+kd = lambda t: GEN - 6 * math.cos(PHI(t, T)) + 28 * pos(-math.sin(PHI(t, T))) ** 1.2
+kg = lambda t: GEN + 6 * math.cos(PHI(t, T)) + 28 * pos(math.sin(PHI(t, T))) ** 1.2
 p = copy.deepcopy(ACCROUPI)
 p.update({
-    "jambe_droite_haut": {"rotation": ech(T, lambda t: (hd(t), 0, 3))},
-    "jambe_gauche_haut": {"rotation": ech(T, lambda t: (hg(t), 0, -3))},
+    "jambe_droite_haut": {"rotation": ech(T, lambda t: (hd(t), 0, 4))},
+    "jambe_gauche_haut": {"rotation": ech(T, lambda t: (hg(t), 0, -4))},
     "jambe_droite_bas": {"rotation": ech(T, lambda t: (kd(t), 0, 0))},
     "jambe_gauche_bas": {"rotation": ech(T, lambda t: (kg(t), 0, 0))},
-    "bras_droit_haut": {"rotation": ech(T, lambda t: (-22 + 9 * math.cos(PHI(t, T)), 0, 5))},
-    "bras_gauche_haut": {"rotation": ech(T, lambda t: (-22 - 9 * math.cos(PHI(t, T)), 0, -5))},
-    "corps_haut": {"rotation": (5, 0, 0)},
-    "tete": {"rotation": ech(T, lambda t: (-BUS - 5, -4 * math.cos(PHI(t, T)), 0))},
+    "bras_droit_haut": {"rotation": ech(T, lambda t: (-26 + 10 * math.cos(PHI(t, T)), 0, 6))},
+    "bras_gauche_haut": {"rotation": ech(T, lambda t: (-26 - 10 * math.cos(PHI(t, T)), 0, -6))},
+    "corps_haut": {"rotation": ech(T, lambda t: (3, 3 * math.cos(PHI(t, T)), 1.2 * math.sin(PHI(t, T))))},
+    "tete": {"rotation": ech(T, lambda t: (-BUS - 3, -3 * math.cos(PHI(t, T)), -0.6 * math.sin(PHI(t, T))))},
 })
 ys = sol(T, hd, kd, hg, kg)
-p["racine"] = {"position": Lin((t, (0, v[1], 1.2)) for t, v in ys)}
+p["racine"] = {"position": Lin((t, (0, v[1], 1.0)) for t, v in ys)}
 A.append(animation("accroupi_marche", T, "loop", p))
 
 # saut : un bond d'athlète, pas des bras qui s'ouvrent. Un genou monte haut, l'autre jambe pousse puis se replie dessous, le
@@ -974,12 +980,19 @@ deux("viser_arbalete", T, "loop", geste(T, lambda t: {
     "gauche": ((-0.6, 21.6 + 0.12 * math.sin(PHI(t, T)), -7.6), (-0.7, -1, 0.2)),
 }, "loop"))
 
+POIGNET_GARDE = (-21.2, 35.61, -20.36)   # rotation du poing en garde (calculée pour que le dos de la main regarde devant)
 # garde au bouclier : le bras du jeu (-54°, tourné de 30° vers le milieu), l'avant-bras en travers ; il se ramasse un peu
 T = 3.0
-deux("garde_bouclier", T, "loop", geste(T, lambda t: {
+# (1.28.2, Antoine, 12 déc. : « quand on bloque […] il bloque pas assez devant soi, il bloque un peu sur le côté ») : le poing
+# vient devant le milieu de la poitrine, l'avant-bras en travers (coude vers l'extérieur), le dos de la main vers l'avant :
+# l'écu (tenu par sa poignée, le haut dans l'axe du poing) est debout devant soi, face à l'adversaire
+GARDE_POING = ((1.0, 18.0, -4.5), (1.0, -0.2, 0.0))
+GARDE_BOUCLIER = geste(T, lambda t: {
     "buste": (5 + 0.5 * math.sin(PHI(t, T)), 8, 0),
-    "droit": ((2.2, 19.6 + 0.15 * math.sin(PHI(t, T)), -6.6), (0.9, -0.5, 0.2)),
-}, "loop"))
+    "droit": ((GARDE_POING[0][0], GARDE_POING[0][1] + 0.15 * math.sin(PHI(t, T)), GARDE_POING[0][2]), GARDE_POING[1]),
+}, "loop")
+GARDE_BOUCLIER["poing_droit"] = {"rotation": ech(T, lambda t: POIGNET_GARDE, True)}
+deux("garde_bouclier", T, "loop", GARDE_BOUCLIER)
 
 # viser au trident : le bras du jeu (levé derrière la tête), le buste ouvert, l'autre bras pointe vers la cible
 T = 3.0

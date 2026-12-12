@@ -716,7 +716,13 @@ public final class Lecteur {
                 c.poids += (c.poidsCible - c.poids) * k;
                 Animation a = c.anim < 0 ? null : animations.get(c.anim);
                 if (c.anim >= 0 && a == null) { complet = false; break; }   // animation pas encore reçue
-                couches.add(new Animateur.Couche(a, temps(i, c, maintenantNs), c.poids, c.partielle));
+                // (0.10.1, Antoine, 12 déc. : « il faudrait que la lame soit pas en train de partir en couille quand on passe
+                // d'une animation à l'autre […] quand je saute ») : la première couche pleine est la base, toujours à son
+                // poids entier. Quand un fondu en relançait un autre (repos → saut → chute), la couche qui devenait la base
+                // gardait son poids adouci (0,6…) : elle se mélangeait avec la pose zéro du modèle, bras et poing tendus,
+                // et l'arme tenue partait dans tous les sens pendant quelques images.
+                float w = couches.isEmpty() && !c.partielle ? 1f : c.poids;
+                couches.add(new Animateur.Couche(a, temps(i, c, maintenantNs), w, c.partielle));
             }
             if (!complet) continue;
             // pantin d'un joueur : son corps suit son regard tel qu'on le voit ici (sans attendre le serveur), avec l'écart
