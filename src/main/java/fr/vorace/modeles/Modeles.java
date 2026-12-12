@@ -1298,6 +1298,8 @@ public final class Modeles {
         List<Animateur.Couche> couchesMod;
         float teteYawMod, tetePitchMod, leveMod, inclinaisonMod, regardMod = Float.NaN, siegeMod;
         private boolean gelMod;
+        /** (1.29.0) État donné au mod ({@link fr.vorace.mod.Protocole#AGGRO} : le mob a une cible, ses yeux luisent). */
+        int etatMod;
         /** En veille (voir Modeles.veilles) ; veillePrete : ses entités sont cachées et leurs places connues du mod. */
         boolean veille;
         private boolean veillePrete;
@@ -2566,7 +2568,18 @@ public final class Modeles {
             if (pantin) { forcee = null; return; }
             fixe = base.getLocation();
             if (finTeinte >= 0) finirTeinte();
-            if (!jouerAuto("mort")) fixe = null;
+            boolean animee = jouerAuto("mort");
+            if (!animee) fixe = null;
+            // (1.29.0) le mod garde sa dernière pose à sa fin : il tombe (sans animation « mort ») puis s'effrite
+            etatMod = 0;
+            if (plugin.modClient() != null) plugin.modClient().mort(this, animee);
+        }
+
+        /** (1.29.0) Change l'état donné au mod (drapeaux de {@link fr.vorace.mod.Protocole}) ; ceux qui le voient l'apprennent. */
+        public void etatMod(int drapeaux) {
+            if (drapeaux == etatMod) return;
+            etatMod = drapeaux;
+            if (plugin.modClient() != null) plugin.modClient().etat(this);
         }
 
         private void memoriser() {

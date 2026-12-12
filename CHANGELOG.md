@@ -1,5 +1,28 @@
 # Journal des changements
 
+## 1.29.0 (12 déc.) — mod 0.11.0 : les mobs rendus par le mod
+
+Demande d'Antoine (12 déc. : « fais tout ce que tu as mis […] juste les yeux qui pulsent, fais attention »). Tout est
+dessiné par le mod (0.11.0) chez les joueurs qui l'ont ; un mod plus ancien ou un joueur sans mod ne voit aucun changement.
+- **Pieds posés** : sous chaque pied d'un mob (os `right_thigh` / `right_shin` / `right_foot`, `left_...`), le mod cherche le
+  dessus du bloc. Une marche plus basse sous un pied abaisse le corps et l'autre jambe se plie ; une marche plus haute plie
+  la jambe qui s'y pose. Un pied levé par l'animation compte de moins en moins ; au-dessus du vide, il ne cherche pas le
+  sol. Adouci (70 ms), jusqu'à 32 blocs. `/voracemod pieds` pour comparer.
+- **Zones des attaques au sol** (`VoraceAPI.signalMob` / `finSignalMob`, message `SIGNAL`) : cercle, cône, ligne en
+  carreaux de 4 pixels posés sur le dessus de chaque bloc (elles épousent marches et dalles), bord franc dès le début,
+  intérieur qui se remplit vers le bord en damier léger, flash quand le coup tombe, effacement si l'attaque est annulée.
+  Le plugin des mobs garde ses particules seulement si un joueur proche n'a pas le mod.
+- **Vraie mort** (message `MORT`) : à la fin du modèle, le mod garde sa dernière pose. Sans animation « mort », le mob tombe
+  en arrière (petit rebond) ; puis il s'effrite du haut vers le bas, chaque morceau rapetisse et part en éclats de sa propre
+  texture (particules d'objet), avec un peu de cendre. `/voracemod effrite`.
+- **Yeux en combat** (`VoraceAPI.aggroModele`, message `ETAT`) : les cubes « oeil », « eye », « yeux »... d'un mob qui a une
+  cible luisent doucement, de leur propre couleur (lue dans la texture, face la plus vive) : un petit carré de lumière et
+  un halo pâle, qui montent en 0,5 s, pulsent lentement (2,4 s, entre 55 et 100 %) et s'éteignent en 1 s. `/voracemod yeux`.
+- **Moins de détails au loin** : un mob hors de l'écran n'est ni calculé ni dessiné ; au-delà de 24 blocs sa pose est
+  recalculée une image sur deux (sur trois au-delà de 40) ; au-delà de 40 blocs, ses tout petits bouts (3 pixels au plus,
+  sans os porté) ne sont plus dessinés. `/voracemod loin`. `/voracemod` donne les compteurs.
+- Détails calculés une fois par squelette par le serveur (`fr.vorace.mod.Details`, message `DETAILS`). `ModeleBB.Cube`
+  garde le nom du cube.
 ## 1.28.4 (12 déc.) — mod 0.10.1 (inchangé)
 
 Retour d'Antoine du 12 déc. après-midi :

@@ -109,6 +109,9 @@ public final class VoraceClient implements ClientModInitializer {
     /** Les sorts projetés (0.6.0). */
     private final RenduSorts renduSorts = new RenduSorts();
     private final RenduRubans renduRubans = new RenduRubans();
+    /** (0.11.0) Zones d'attaque des mobs au sol, lueur de leurs yeux. */
+    private final RenduMobs renduMobs = new RenduMobs();
+    private long eclatsEnTout;
     /** À cette image, à la première personne : les bras du corps animé remplacent la main du jeu (voir {@link #cacheMain}). */
     private boolean brasDuCorps;
     /** Joueurs dont le mod dessine le corps à cette image : le jeu ne dessine pas leur corps à lui (ni leur main). */
@@ -127,7 +130,14 @@ public final class VoraceClient implements ClientModInitializer {
             + " animations=" + lecteur.animations() + " affichages=" + posees + " poses=" + poseesEnTout + " dessines=" + dessines
             + " morceaux=" + dessinesEnTout + " corps=" + corpsDessines.size() + " corpsEnTout=" + corpsEnTout + " capes=" + capesEnTout + " quads=" + quadsEnTout + " images=" + images
             + " bras=" + (brasDuCorps ? "corps" : "jeu") + " carte=" + (carteEnMain(Minecraft.getInstance().player) ? "oui" : "non")
-            + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions() + " " + sorts();
+            + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions() + " " + sorts() + " " + mobs();
+    }
+
+    /** (0.11.0) Mobs : allégés, hors de l'écran, morts qui s'effritent, éclats, zones annoncées. */
+    String mobs() {
+        int[] a = lecteur.allegement();
+        return "mobsAlleges=" + a[0] + " mobsCaches=" + a[1] + " cadavres=" + lecteur.cadavres() + " eclats=" + eclatsEnTout
+            + " zones=" + lecteur.signaux().liste().size() + " zonesDessinees=" + renduMobs.zonesDessinees + " carreaux=" + renduMobs.carreaux;
     }
 
     /** Sorts projetés depuis la connexion. */
@@ -251,6 +261,12 @@ public final class VoraceClient implements ClientModInitializer {
             } catch (RuntimeException e) {
                 if (erreurs++ < 5) JOURNAL.warn("Dessin des traînées impossible", e);
             }
+            try {
+                renduMobs.dessiner(contexte, lecteur.signaux(), Minecraft.getInstance().level, System.nanoTime());
+            } catch (RuntimeException e) {
+                renduMobs.lueurs.clear();
+                if (erreurs++ < 5) JOURNAL.warn("Dessin des zones et des yeux des mobs impossible", e);
+            }
         });
 
         // /voracemod : état du mod ; /voracemod bascule : coupe ou remet le pilotage (pour comparer avec et sans)
@@ -269,6 +285,27 @@ public final class VoraceClient implements ClientModInitializer {
                     prediction = !prediction;
                     c.getSource().sendFeedback(Component.literal("Vorace Client : coups au clic "
                         + (prediction ? "remis (le geste part dès le clic)" : "coupés (le geste part à la réponse du serveur)") + "."));
+                    return 1;
+                }))
+                .then(ClientCommandManager.literal("pieds").executes(c -> {
+                    lecteur.ancrage = !lecteur.ancrage;
+                    c.getSource().sendFeedback(Component.literal("Vorace Client : pieds des mobs posés sur le sol " + (lecteur.ancrage ? "remis" : "coupés") + "."));
+                    return 1;
+                }))
+                .then(ClientCommandManager.literal("yeux").executes(c -> {
+                    lecteur.lueurs = !lecteur.lueurs;
+                    c.getSource().sendFeedback(Component.literal("Vorace Client : yeux des mobs qui luisent en combat " + (lecteur.lueurs ? "remis" : "coupés") + "."));
+                    return 1;
+                }))
+                .then(ClientCommandManager.literal("loin").executes(c -> {
+                    lecteur.allege = !lecteur.allege;
+                    c.getSource().sendFeedback(Component.literal("Vorace Client : mobs allégés au loin et hors de l'écran " + (lecteur.allege ? "remis" : "coupés")
+                        + " (" + lecteur.allegement()[0] + " allégés, " + lecteur.allegement()[1] + " hors de l'écran à la dernière image)."));
+                    return 1;
+                }))
+                .then(ClientCommandManager.literal("effrite").executes(c -> {
+                    lecteur.effrite = !lecteur.effrite;
+                    c.getSource().sendFeedback(Component.literal("Vorace Client : mobs morts qui tombent et s'effritent " + (lecteur.effrite ? "remis" : "coupés") + "."));
                     return 1;
                 }))
                 .then(ClientCommandManager.literal("bascule").executes(c -> {
@@ -459,6 +496,13 @@ public final class VoraceClient implements ClientModInitializer {
         long maintenant = System.nanoTime();
         brasDuCorps = premierePersonne && moi >= 0 && !carteEnMain(jeu.player)
             && (lecteur.cacheJoueur(maintenant) || lecteur.geste(moi, maintenant));
+        // (0.11.0) le champ de la caméra : {x, y, z, direction du regard, demi-angle de la diagonale de l'écran (+ marge)}
+        Vec3 cam = contexte.camera().getPosition();
+        Vector3f regard = new Vector3f(contexte.camera().getLookVector());
+        double fov = Math.toRadians(Math.max(30, Math.min(130, jeu.options.fov().get() * 1.15)));
+        double aspect = jeu.getWindow().getHeight() <= 0 ? 16.0 / 9 : (double) jeu.getWindow().getWidth() / jeu.getWindow().getHeight();
+        final double[] vue = {cam.x, cam.y, cam.z, regard.x, regard.y, regard.z,
+            Math.atan(Math.tan(fov / 2) * Math.sqrt(1 + aspect * aspect)) + 0.12};
         try {
             lecteur.dessiner(System.nanoTime(), new Lecteur.Monde() {
                 @Override
@@ -515,6 +559,31 @@ public final class VoraceClient implements ClientModInitializer {
                     }
                     return genre < 0 ? null : new double[]{meilleur, genre};
                 }
+
+                @Override
+                public double[] position(int entite) {
+                    Entity e = monde.getEntity(entite);
+                    if (e == null) return null;
+                    Vec3 p = e.getPosition(partiel);
+                    return new double[]{p.x, p.y, p.z};
+                }
+
+                @Override
+                public double sol(double x, double y, double z, double descente) {
+                    BlockHitResult b = monde.clip(new ClipContext(new Vec3(x, y, z), new Vec3(x, y - descente, z), ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE, jeu.player));
+                    return b.getType() == HitResult.Type.BLOCK && b.getDirection() == net.minecraft.core.Direction.UP ? b.getLocation().y : Double.NaN;
+                }
+
+                @Override
+                public boolean visible(double x, double y, double z, double rayon) {
+                    double dx = x - vue[0], dy = y - vue[1], dz = z - vue[2];
+                    double d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    if (d < rayon + 2) return true;
+                    double cos = (dx * vue[3] + dy * vue[4] + dz * vue[5]) / d;
+                    double angle = Math.acos(Math.max(-1, Math.min(1, cos)));
+                    return angle < vue[6] + Math.asin(Math.min(1, rayon / d));
+                }
             }, new Lecteur.Poseur() {
                 @Override
                 public void poser(int entite, Vector3f translation, Quaternionf gauche, Vector3f echelle, Quaternionf droite) {
@@ -565,6 +634,26 @@ public final class VoraceClient implements ClientModInitializer {
                     if (!(monde.getEntity(base) instanceof AbstractClientPlayer) || lecteur.peau(modele) == null || lecteur.squelette(modele) == null) return;
                     corpsADessiner.add(new CorpsADessiner(modele, base, poses, new Vector3f(recul), place, teinte));
                     corpsDessines.add(base);
+                }
+
+                @Override
+                public void lueur(double x, double y, double z, int couleur, float taille, float force) {
+                    if (renduMobs.lueurs.size() < 512) renduMobs.lueurs.add(new RenduMobs.Lueur(x, y, z, couleur, taille, force));
+                }
+
+                @Override
+                public void eclats(Lecteur.Trace m, double x, double y, double z, int nombre) {
+                    ItemStack objet = objet(m.objet, monde);
+                    if (objet.isEmpty()) return;
+                    net.minecraft.core.particles.ItemParticleOption eclat =
+                        new net.minecraft.core.particles.ItemParticleOption(net.minecraft.core.particles.ParticleTypes.ITEM, objet);
+                    java.util.concurrent.ThreadLocalRandom h = java.util.concurrent.ThreadLocalRandom.current();
+                    for (int k = 0; k < nombre; k++) {
+                        monde.addParticle(eclat, x + h.nextGaussian() * 0.12, y + h.nextGaussian() * 0.12, z + h.nextGaussian() * 0.12,
+                            h.nextGaussian() * 0.05, 0.04 + h.nextDouble() * 0.08, h.nextGaussian() * 0.05);
+                    }
+                    monde.addParticle(net.minecraft.core.particles.ParticleTypes.ASH, x, y, z, 0, 0.02, 0);
+                    eclatsEnTout += nombre;
                 }
             });
             posees = n[0];

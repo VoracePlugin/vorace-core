@@ -106,6 +106,25 @@ public final class Protocole {
      */
     public static final byte RUBAN = 19;
 
+    /**
+     * (1.29.0 / mod 0.11.0) Détails d'un squelette de mob ({@link Details}) : ses yeux, ses jambes, ses petits os. Envoyé une
+     * fois par squelette, après lui. Un mod plus ancien l'ignore (comme les quatre messages suivants).
+     */
+    public static final byte DETAILS = 20;
+    /** (1.29.0) État d'un modèle pour le mod : {@link #AGGRO} (le mob a une cible : ses yeux luisent doucement). */
+    public static final byte ETAT = 21;
+    /** (1.29.0) Le mob du modèle meurt : à sa fin, le mod le laisse s'effondrer (sans animation « mort ») puis s'effriter. */
+    public static final byte MORT = 22;
+    /** (1.29.0) Zone d'une attaque de mob annoncée au sol (cercle, cône, ligne), qui se remplit jusqu'au coup. */
+    public static final byte SIGNAL = 23;
+    /** (1.29.0) Fin d'une zone annoncée : le coup tombe (éclair de la zone), ou l'attaque est annulée (elle s'efface). */
+    public static final byte SIGNAL_FIN = 24;
+
+    /** État d'un modèle : le mob a une cible. */
+    public static final int AGGRO = 1;
+    /** Formes des zones annoncées. */
+    public static final int CERCLE = 0, CONE = 1, LIGNE = 2;
+
     /** Fin d'un sort : au bout de sa portée, sur un bloc, sur une cible. */
     public static final int FIN_PORTEE = 0, FIN_BLOC = 1, FIN_CIBLE = 2;
 
@@ -603,6 +622,112 @@ public final class Protocole {
 
     public static byte[] gel(int instance, int tics) {
         return ecrire(GEL, o -> { o.writeInt(instance); o.writeShort(tics); });
+    }
+
+    // ------------------------------------------------------------------ mobs (1.29.0 / mod 0.11.0)
+
+    /**
+     * Zone d'attaque annoncée au sol. Cercle : centré en x, y, z, de {@code rayon}. Cône : part de x, y, z dans la direction
+     * (dx, dz), long de {@code rayon}, ouvert de {@code largeur} degrés. Ligne : part de x, y, z dans la direction (dx, dz),
+     * longue de {@code rayon}, large de {@code largeur} blocs. Elle se remplit en {@code dureeMs} (déjà {@code ecouleMs}).
+     */
+    public record Signal(int id, int forme, double x, double y, double z, float dx, float dz, float rayon, float largeur, int couleur,
+                         int dureeMs, int ecouleMs) {}
+
+    public static byte[] details(int cle, Details.Info d) {
+        byte[] corps = ecrire((byte) 0, o -> {
+            o.writeShort(d.yeux().size());
+            for (Details.Oeil y : d.yeux()) {
+                o.writeShort(y.os());
+                o.writeFloat(y.x());
+                o.writeFloat(y.y());
+                o.writeFloat(y.z());
+                o.writeInt(y.couleur());
+                o.writeFloat(y.taille());
+            }
+            o.writeShort(d.jambes().size());
+            for (Details.Jambe j : d.jambes()) {
+                o.writeShort(j.cuisse());
+                o.writeShort(j.tibia());
+                o.writeShort(j.pied());
+                o.writeFloat(j.semelle());
+            }
+            o.writeShort(d.petits().length);
+            for (int p : d.petits()) o.writeShort(p);
+        });
+        return ecrire(DETAILS, o -> { o.writeInt(cle); ecrireCompresse(o, corps); });
+    }
+
+    public static Map.Entry<Integer, Details.Info> lireDetails(byte[] message) throws IOException {
+        DataInputStream tete = contenu(message);
+        int cle = tete.readInt();
+        DataInputStream i = new DataInputStream(new ByteArrayInputStream(lireCompresse(tete)));
+        i.readByte();
+        int n = i.readUnsignedShort();
+        List<Details.Oeil> yeux = new ArrayList<>(n);
+        for (int k = 0; k < n; k++) yeux.add(new Details.Oeil(i.readUnsignedShort(), i.readFloat(), i.readFloat(), i.readFloat(), i.readInt(), i.readFloat()));
+        n = i.readUnsignedShort();
+        List<Details.Jambe> jambes = new ArrayList<>(n);
+        for (int k = 0; k < n; k++) jambes.add(new Details.Jambe(i.readUnsignedShort(), i.readUnsignedShort(), i.readUnsignedShort(), i.readFloat()));
+        n = i.readUnsignedShort();
+        int[] petits = new int[n];
+        for (int k = 0; k < n; k++) petits[k] = i.readUnsignedShort();
+        return Map.entry(cle, new Details.Info(yeux, jambes, petits));
+    }
+
+    public static byte[] etat(int instance, int drapeaux) {
+        return ecrire(ETAT, o -> { o.writeInt(instance); o.writeInt(drapeaux); });
+    }
+
+    /** {numéro du modèle, drapeaux} */
+    public static int[] lireEtat(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new int[]{i.readInt(), i.readInt()};
+    }
+
+    /** @param animee vrai si le modèle joue une animation « mort » (le mod ne le fait pas tomber lui-même) */
+    public static byte[] mort(int instance, boolean animee) {
+        return ecrire(MORT, o -> { o.writeInt(instance); o.writeBoolean(animee); });
+    }
+
+    /** {numéro du modèle, 1 si animée} */
+    public static int[] lireMort(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new int[]{i.readInt(), i.readBoolean() ? 1 : 0};
+    }
+
+    public static byte[] signal(Signal s) {
+        return ecrire(SIGNAL, o -> {
+            o.writeInt(s.id());
+            o.writeByte(s.forme());
+            o.writeDouble(s.x());
+            o.writeDouble(s.y());
+            o.writeDouble(s.z());
+            o.writeFloat(s.dx());
+            o.writeFloat(s.dz());
+            o.writeFloat(s.rayon());
+            o.writeFloat(s.largeur());
+            o.writeInt(s.couleur());
+            o.writeInt(s.dureeMs());
+            o.writeInt(s.ecouleMs());
+        });
+    }
+
+    public static Signal lireSignal(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new Signal(i.readInt(), i.readUnsignedByte(), i.readDouble(), i.readDouble(), i.readDouble(), i.readFloat(), i.readFloat(),
+            i.readFloat(), i.readFloat(), i.readInt(), i.readInt(), i.readInt());
+    }
+
+    /** @param frappe vrai : le coup tombe (la zone éclate) ; faux : l'attaque est annulée (la zone s'efface) */
+    public static byte[] finSignal(int id, boolean frappe) {
+        return ecrire(SIGNAL_FIN, o -> { o.writeInt(id); o.writeBoolean(frappe); });
+    }
+
+    /** {numéro, 1 si le coup tombe} */
+    public static int[] lireFinSignal(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new int[]{i.readInt(), i.readBoolean() ? 1 : 0};
     }
 
     // ------------------------------------------------------------------ lecture

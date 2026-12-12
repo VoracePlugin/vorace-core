@@ -315,6 +315,49 @@ public final class VoraceAPI {
         if (plugin != null && plugin.modClient() != null) plugin.modClient().finSort(id, ou, genre, cible);
     }
 
+    // ------------------------------------------------------------------ mobs dessinés par le mod (1.29.0)
+
+    /**
+     * (1.29.0) Le mob a-t-il une cible ? Chez les joueurs qui ont le mod (0.11.0 et plus), les yeux de son modèle (cubes
+     * « oeil », « eye », « yeux »...) luisent doucement tant qu'il l'a. Sans effet sur un mob sans modèle animé.
+     */
+    public static boolean aggroModele(Entity base, boolean aggro) {
+        if (plugin == null || plugin.modeles() == null) return false;
+        fr.vorace.modeles.Modeles.Instance i = plugin.modeles().instance(base);
+        if (i == null) return false;
+        i.etatMod(aggro ? fr.vorace.mod.Protocole.AGGRO : 0);
+        return true;
+    }
+
+    /**
+     * (1.29.0) Annonce au sol la zone d'une attaque de mob : les joueurs proches qui ont le mod la voient se remplir, nette,
+     * en pixels, épousant les marches, jusqu'au coup.
+     *
+     * @param id        0 pour une nouvelle zone ; le numéro rendu pour la mettre à jour (un cône qui suit encore sa cible)
+     * @param forme     « cercle » (centré sur {@code centre}), « cone » (part de {@code centre} vers {@code direction},
+     *                  ouvert de {@code largeur} degrés), « ligne » (part de {@code centre}, large de {@code largeur} blocs)
+     * @param rayon     rayon du cercle, longueur du cône ou de la ligne (blocs)
+     * @param couleur   0xRRGGBB
+     * @param dureeTics temps du signal (la zone est pleine quand le coup tombe) ; {@code ecouleTics} déjà écoulés
+     * @return son numéro, positif si tous les joueurs proches la voient dessinée par leur mod (les particules du plugin ne
+     *         servent plus), négatif si certains ne la voient pas (garder les particules) ; 0 si personne ne la voit
+     */
+    public static int signalMob(int id, org.bukkit.Location centre, String forme, org.bukkit.util.Vector direction, double rayon,
+                                double largeur, int couleur, int dureeTics, int ecouleTics) {
+        if (plugin == null || plugin.modClient() == null) return 0;
+        int f = forme == null ? fr.vorace.mod.Protocole.CERCLE : switch (forme.toLowerCase(java.util.Locale.ROOT)) {
+            case "cone", "cône" -> fr.vorace.mod.Protocole.CONE;
+            case "ligne" -> fr.vorace.mod.Protocole.LIGNE;
+            default -> fr.vorace.mod.Protocole.CERCLE;
+        };
+        return plugin.modClient().signal(id, centre, f, direction, rayon, largeur, couleur, dureeTics, ecouleTics);
+    }
+
+    /** (1.29.0) Fin d'une zone annoncée par {@link #signalMob} : le coup tombe ({@code frappe}), ou l'attaque est annulée. */
+    public static void finSignalMob(int id, boolean frappe) {
+        if (plugin != null && plugin.modClient() != null) plugin.modClient().finSignal(id, frappe);
+    }
+
     /** Plus aucun coup prévu pour ce joueur : son mod ne prédit plus rien jusqu'à la prochaine annonce. */
     public static void annulerCoups(Player joueur) {
         if (plugin != null && plugin.pantins() != null) plugin.pantins().annoncerCoups(joueur, null, java.util.List.of(), 0, false, false);

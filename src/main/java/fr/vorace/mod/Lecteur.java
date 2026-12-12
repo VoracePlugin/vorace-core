@@ -63,6 +63,24 @@ public final class Lecteur {
         default double[] obstacle(double x, double y, double z, double dx, double dy, double dz, double longueur, double rayon) {
             return null;
         }
+
+        /** (0.11.0) Place de l'entité à cet instant de l'image {x, y, z}, ou null si le jeu ne la connaît pas. */
+        default double[] position(int entite) {
+            return null;
+        }
+
+        /**
+         * (0.11.0) Dessus du sol (hauteur en blocs) sous le point x, z, cherché depuis y vers le bas sur {@code descente} blocs
+         * (formes de collision des blocs, sans les liquides), ou NaN s'il n'y a rien.
+         */
+        default double sol(double x, double y, double z, double descente) {
+            return Double.NaN;
+        }
+
+        /** (0.11.0) Une boule de ce rayon autour de ce point peut-elle se voir à l'écran (champ de la caméra) ? */
+        default boolean visible(double x, double y, double z, double rayon) {
+            return true;
+        }
     }
 
     /** Reçoit la transformation d'une entité d'affichage (les objets passés sont réutilisés : les copier pour les garder). */
@@ -86,6 +104,15 @@ public final class Lecteur {
          * @param teinte 0 : aucune, 1 : éclair blanc, 2 : rouge des dégâts
          */
         default void corps(int instance, int modele, int base, Pose[] poses, Vector3f recul, double[] place, int teinte) {}
+
+        /**
+         * (0.11.0) Lueur d'un œil de mob qui a une cible : au point x, y, z du monde, de cette couleur, grande de {@code taille}
+         * blocs, de force 0 à 1 (elle pulse doucement).
+         */
+        default void lueur(double x, double y, double z, int couleur, float taille, float force) {}
+
+        /** (0.11.0) Un morceau d'un mob mort s'effrite : {@code nombre} éclats de son objet partent du point x, y, z du monde. */
+        default void eclats(Trace morceau, double x, double y, double z, int nombre) {}
     }
 
     /** Un morceau à dessiner par le mod lui-même (l'objet est réutilisé d'un appel à l'autre). */
@@ -160,6 +187,67 @@ public final class Lecteur {
     /** Entité du joueur de ce jeu (vue au dernier dessin). */
     private int moi = -1;
 
+    // ------------------------------------------------------------------ mobs (0.11.0)
+
+    /** Détails des squelettes de mobs ({@link Details}), leurs sous-arbres d'os, leurs petits os. */
+    private final Map<Integer, Details.Info> details = new HashMap<>();
+    private final Map<Integer, int[][]> arbres = new HashMap<>();
+    private final Map<Integer, boolean[]> petits = new HashMap<>();
+    /** Zones d'attaque annoncées au sol. */
+    private final Signaux signaux = new Signaux();
+    /** Mobs morts qui s'effondrent et s'effritent après leur fin. */
+    private final List<Cadavre> cadavres = new ArrayList<>();
+    /** Réglages du joueur (/voracemod) : pieds posés, yeux qui luisent, détails allégés au loin, éclats des morts. */
+    public boolean ancrage = true, lueurs = true, allege = true, effrite = true;
+    /** Au-delà de ces distances (blocs) : poses recalculées une image sur 2 (sur 3), petits os plus dessinés. */
+    public static final double LOIN_2 = 24, LOIN_3 = 40, LOIN_PETITS = 40, LOIN_PIEDS = 32, LOIN_YEUX = 48;
+    private int allegesDerniereImage, cachesDerniereImage;
+
+    public Signaux signaux() {
+        return signaux;
+    }
+
+    /** {modèles calculés moins souvent, modèles hors de l'écran} à la dernière image. */
+    public int[] allegement() {
+        return new int[]{allegesDerniereImage, cachesDerniereImage};
+    }
+
+    public int cadavres() {
+        return cadavres.size();
+    }
+
+    /** Un mob mort dont le mod garde la dernière pose : il tombe (sans animation « mort »), puis s'effrite. */
+    private static final class Cadavre {
+        final Instance i;
+        final Pose[] poses;
+        final double[] ou;
+        final float yaw, siege, hauteur;
+        final boolean animee;
+        final long debutNs;
+        final java.util.Set<Integer> eclates = new java.util.HashSet<>();
+        /** Seuil d'effritement propre à chaque morceau (0 à 1), tiré une fois. */
+        final Map<Integer, Float> seuils = new HashMap<>();
+
+        Cadavre(Instance i, long ns) {
+            this.i = i;
+            this.poses = Details.copie(i.dernieres);
+            this.ou = i.derniereOu.clone();
+            this.yaw = i.dernierYaw;
+            this.siege = i.dernierSiege;
+            this.animee = i.mortAnimee;
+            this.debutNs = ns;
+            float h = 0.5f;
+            for (Pose p : poses) if (p != null) h = Math.max(h, p.translation().y);
+            this.hauteur = h;
+        }
+
+        /** Chute (sans animation « mort »), attente, puis effritement (secondes). */
+        double chute() { return animee ? 0 : 0.45; }
+        double debutEffrite() { return animee ? 0.12 : 0.75; }
+        static final double EFFRITE = 1.1;
+        double fin() { return debutEffrite() + EFFRITE + 0.2; }
+    }
+
     public Sorts sorts() {
         return sorts;
     }
@@ -223,6 +311,17 @@ public final class Lecteur {
         /** Le mod dessine le corps du joueur avec son vrai skin ; teinte du corps. */
         boolean corps;
         int teinte;
+        /** (0.11.0) Drapeaux d'état ({@link Protocole#AGGRO}) ; lueur des yeux adoucie (0 à 1) ; mort annoncée. */
+        int etat;
+        float aggro;
+        boolean mourant, mortAnimee;
+        /** (0.11.0) Dernières poses dessinées (après les pieds posés), sa place, son lacet, son siège ; images comptées. */
+        Pose[] dernieres;
+        double[] derniereOu;
+        float dernierYaw, dernierSiege;
+        int images;
+        /** (0.11.0) Décalage adouci de chaque jambe vers le sol (blocs). */
+        float[] sols;
     }
 
     /** Le squelette de cette clé, ou null. */
@@ -249,6 +348,11 @@ public final class Lecteur {
         instances.clear();
         objets.clear();
         peaux.clear();
+        details.clear();
+        arbres.clear();
+        petits.clear();
+        signaux.vider();
+        cadavres.clear();
         annonce = null;
         prediction = null;
         aConfirmer = null;
@@ -485,7 +589,12 @@ public final class Lecteur {
             }
             case Protocole.FIN -> {
                 int id = Protocole.lireFin(message);
-                instances.remove(id);
+                Instance fini = instances.remove(id);
+                // (0.11.0) un mob mort : sa dernière pose reste, il tombe puis s'effrite
+                if (fini != null && fini.mourant && effrite && fini.dernieres != null && fini.derniereOu != null && !fini.morceaux.isEmpty()) {
+                    cadavres.add(new Cadavre(fini, maintenantNs));
+                    if (cadavres.size() > 64) cadavres.remove(0);
+                }
                 if (prediction != null && prediction.instance == id) prediction = null;
                 if (aConfirmer != null && aConfirmer.instance == id) aConfirmer = null;
             }
@@ -543,6 +652,30 @@ public final class Lecteur {
                 int[] g = Protocole.lireGel(message);
                 Instance i = instances.get(g[0]);
                 if (i != null) geler(i, g[1], maintenantNs);
+            }
+            case Protocole.DETAILS -> {
+                Map.Entry<Integer, Details.Info> e = Protocole.lireDetails(message);
+                details.put(e.getKey(), e.getValue());
+                petits.remove(e.getKey());
+            }
+            case Protocole.ETAT -> {
+                int[] v = Protocole.lireEtat(message);
+                Instance i = instances.get(v[0]);
+                if (i != null) i.etat = v[1];
+            }
+            case Protocole.MORT -> {
+                int[] v = Protocole.lireMort(message);
+                Instance i = instances.get(v[0]);
+                if (i != null) {
+                    i.mourant = true;
+                    i.mortAnimee = v[1] != 0;
+                    i.etat = 0;
+                }
+            }
+            case Protocole.SIGNAL -> signaux.recevoir(Protocole.lireSignal(message), maintenantNs);
+            case Protocole.SIGNAL_FIN -> {
+                int[] v = Protocole.lireFinSignal(message);
+                signaux.finir(v[0], v[1] != 0, maintenantNs);
             }
             default -> { /* message d'une version plus récente : ignoré */ }
         }
@@ -668,7 +801,8 @@ public final class Lecteur {
         float k = (float) (1 - Math.exp(-dt / DOUCEUR));
         Vector3f t = new Vector3f(), e = new Vector3f();
         Quaternionf g = new Quaternionf();
-        int pilotees = 0;
+        int pilotees = 0, alleges = 0, caches = 0;
+        double[] oeil = monde.oeil();
         Prediction pr = prediction;
         if (pr != null && maintenantNs - pr.departNs > PREDICTION_NS) {
             // le serveur n'a pas joué ce coup (clic refusé, annonce dépassée) : le geste s'efface
@@ -754,22 +888,209 @@ public final class Lecteur {
                 }
             }
             float taille = i.pantin.taille();
-            Pose[] poses = Animateur.posesCompletes(m, couches, yaw, taille, teteYaw, tetePitch, i.leve);
-            if (Math.abs(i.inclinaison) > 0.01f) poses = pencher(poses, i.inclinaison, yaw, taille);
             float siege = i.siege;
             if (siege != 0f && i.pantin.entiteBase() >= 0) {
                 float h = monde.hauteur(i.pantin.entiteBase());
                 if (!Float.isNaN(h)) siege = h;
             }
+            // (0.11.0) un mob dessiné par le mod : sa place dans le monde et sa distance à l'œil du joueur
+            boolean mob = !i.morceaux.isEmpty() && !i.pantin.joueur() && siege == 0f;
+            double[] ou = mob ? placeMonde(i, monde) : null;
+            double distance = Double.MAX_VALUE;
+            if (ou != null) {
+                if (oeil != null) distance = Math.sqrt(carre(ou[0] - oeil[0]) + carre(ou[1] - oeil[1]) + carre(ou[2] - oeil[2]));
+                // hors de l'écran : rien à calculer ni à dessiner (le jeu ne dessine pas non plus une entité qu'il ne voit pas)
+                float r = Math.max(1.5f, taille * 2.5f);
+                if (allege && !monde.visible(ou[0], ou[1] + r * 0.5, ou[2], r)) {
+                    caches++;
+                    pilotees++;
+                    continue;
+                }
+            }
+            Pose[] poses;
+            if (ou != null && allege && i.dernieres != null && distance > LOIN_2 && (i.images++ % (distance > LOIN_3 ? 3 : 2)) != 0
+                && Math.abs(enDegres(yaw - i.dernierYaw)) < 20f) {
+                // de loin, la pose de l'image d'avant (l'œil ne voit pas la différence, le calcul est 2 ou 3 fois moins souvent)
+                poses = i.dernieres;
+                alleges++;
+            } else {
+                poses = Animateur.posesCompletes(m, couches, yaw, taille, teteYaw, tetePitch, i.leve);
+                if (Math.abs(i.inclinaison) > 0.01f) poses = pencher(poses, i.inclinaison, yaw, taille);
+                if (ou != null && ancrage && !i.mourant && distance < LOIN_PIEDS) ancrer(i, m, poses, ou, yaw, taille, monde, dt);
+            }
+            if (ou != null) {
+                i.dernieres = poses;
+                i.derniereOu = ou;
+                i.dernierYaw = yaw;
+                i.dernierSiege = siege;
+            }
+            boolean[] sansPetits = ou != null && allege && distance > LOIN_PETITS ? petits(i.pantin.modele(), m) : null;
             for (Liaison l : i.liaisons.values()) {
                 if (l.os() < 0 || l.os() >= poses.length || poses[l.os()] == null) continue;
+                if (sansPetits != null && l.os() < sansPetits.length && sansPetits[l.os()]) continue;
                 Protocole.poser(l, poses[l.os()], Protocole.avant(l.drapeaux(), siege, i.pantin.recul(), yaw), t, g, e);
                 sortir(i, l, t, g, e, poseur);
             }
             if (i.corps) sortirCorps(i, poses, siege, yaw, poseur);
+            if (ou != null) yeux(i, m, poses, ou, distance, dt, maintenantNs, poseur);
             pilotees++;
         }
         piloteesDerniereImage = pilotees;
+        allegesDerniereImage = alleges;
+        cachesDerniereImage = caches;
+        // (0.11.0) les mobs morts : chute, puis effritement
+        for (Iterator<Cadavre> it = cadavres.iterator(); it.hasNext(); ) {
+            Cadavre c = it.next();
+            double age = (maintenantNs - c.debutNs) / 1e9;
+            if (age > c.fin() || !effrite) {
+                it.remove();
+                continue;
+            }
+            dessinerCadavre(c, age, poseur, t, g, e);
+        }
+        signaux.avancer(maintenantNs);
+    }
+
+    private static double carre(double x) {
+        return x * x;
+    }
+
+    /** Place d'un mob dans le monde : celle de son entité telle que le jeu la déplace, sinon la dernière place reçue. */
+    private double[] placeMonde(Instance i, Monde monde) {
+        double[] pl = i.place == null ? null : place(i, dernierDessinNs);
+        double[] pe = i.pantin.entiteBase() >= 0 ? monde.position(i.pantin.entiteBase()) : null;
+        if (pe != null && (pl == null || carre(pe[0] - pl[0]) + carre(pe[1] - pl[1]) + carre(pe[2] - pl[2]) < 4.0)) return pe;
+        return pl;
+    }
+
+    /** Petits os d'un squelette (pas dessinés de loin), ou null s'il n'en a pas. */
+    private boolean[] petits(int cle, ModeleBB m) {
+        Details.Info d = details.get(cle);
+        if (d == null || d.petits().length == 0) return null;
+        return petits.computeIfAbsent(cle, k -> {
+            boolean[] b = new boolean[m.parties().size()];
+            for (int p : d.petits()) if (p >= 0 && p < b.length) b[p] = true;
+            return b;
+        });
+    }
+
+    /**
+     * (0.11.0) Les pieds sur le sol : sous chaque pied, le dessus du bloc. Une marche plus basse sous un pied abaisse le corps
+     * (l'autre jambe se plie), une marche plus haute plie la jambe qui y pose le pied. Un pied levé par l'animation (le pas,
+     * le saut) compte de moins en moins ; un pied au-dessus du vide ne cherche pas le sol. Adouci dans le temps.
+     */
+    private void ancrer(Instance i, ModeleBB m, Pose[] poses, double[] ou, float yaw, float taille, Monde monde, double dt) {
+        Details.Info d = details.get(i.pantin.modele());
+        if (d == null || d.jambes().isEmpty()) return;
+        int n = d.jambes().size();
+        if (i.sols == null || i.sols.length != n) i.sols = new float[n];
+        float k = (float) (1 - Math.exp(-dt / 0.07));
+        float bas = 0f, ecart = 0f;
+        for (int j = 0; j < n; j++) {
+            Details.Jambe jb = d.jambes().get(j);
+            if (jb.pied() >= poses.length || jb.cuisse() >= poses.length || jb.tibia() >= poses.length) return;
+            Pose pied = poses[jb.pied()], cuisse = poses[jb.cuisse()], tibia = poses[jb.tibia()];
+            if (pied == null || cuisse == null || tibia == null) return;
+            float longueur = cuisse.translation().distance(tibia.translation()) + tibia.translation().distance(pied.translation());
+            float plante = pied.translation().y - jb.semelle() / 16f * taille;
+            double sol = monde.sol(ou[0] + pied.translation().x, ou[1] + 0.75, ou[2] + pied.translation().z, 1.75);
+            // pas de sol à moins d'un bloc sous le pied (bord du vide, saut) : il ne le cherche pas
+            float voulu = Double.isNaN(sol) ? 0f : (float) Math.max(-0.35 * longueur, Math.min(0.55, sol - ou[1]));
+            float poids = Math.max(0f, Math.min(1f, 1f - (Math.max(0f, plante) - 0.12f) / 0.3f));
+            voulu *= poids;
+            i.sols[j] += (voulu - i.sols[j]) * k;
+            bas = Math.min(bas, i.sols[j]);
+            ecart = Math.max(ecart, Math.abs(i.sols[j]));
+        }
+        if (ecart < 0.01f) return;
+        if (bas < 0f) Details.monter(poses, bas);
+        int[][] ar = arbres.computeIfAbsent(i.pantin.modele(), c -> Details.sousArbres(m));
+        double r = Math.toRadians(yaw);
+        Vector3f devant = new Vector3f((float) -Math.sin(r), 0f, (float) Math.cos(r));
+        for (int j = 0; j < n; j++) {
+            float monte = i.sols[j] - bas;
+            if (monte > 0.005f) Details.plier(poses, ar, d.jambes().get(j), monte, devant);
+        }
+    }
+
+    /**
+     * (0.11.0) Les yeux d'un mob qui a une cible luisent doucement : une lueur qui monte en une demi-seconde, pulse lentement
+     * (un battement toutes les 2,4 s, entre 55 et 100 % de sa force) et s'éteint en une seconde quand il lâche sa cible.
+     */
+    private void yeux(Instance i, ModeleBB m, Pose[] poses, double[] ou, double distance, double dt, long ns, Poseur poseur) {
+        float cible = lueurs && !i.mourant && (i.etat & Protocole.AGGRO) != 0 ? 1f : 0f;
+        i.aggro += (cible - i.aggro) * (float) (1 - Math.exp(-dt / (cible > i.aggro ? 0.5 : 0.9)));
+        if (i.aggro < 0.02f || distance > LOIN_YEUX) return;
+        Details.Info d = details.get(i.pantin.modele());
+        if (d == null || d.yeux().isEmpty()) return;
+        float pulse = (float) (0.775 + 0.225 * Math.sin(ns / 1e9 * 2 * Math.PI / 2.4 + i.pantin.instance() * 0.7));
+        float force = i.aggro * pulse;
+        Vector3f v = new Vector3f();
+        for (Details.Oeil o : d.yeux()) {
+            if (o.os() >= poses.length || o.os() >= m.parties().size() || poses[o.os()] == null) continue;
+            Details.point(poses[o.os()], m.parties().get(o.os()), o.x(), o.y(), o.z(), v);
+            float taille = Math.max(0.05f, o.taille() / 16f * i.pantin.taille());
+            poseur.lueur(ou[0] + v.x, ou[1] + v.y, ou[2] + v.z, o.couleur(), taille, force);
+        }
+    }
+
+    /**
+     * (0.11.0) Un mob mort : sans animation « mort », il tombe en arrière (sa dernière pose bascule autour de ses pieds, avec un
+     * petit rebond) ; puis il s'effrite du haut vers le bas, chaque morceau rapetisse et part en éclats de sa propre texture.
+     */
+    private void dessinerCadavre(Cadavre c, double age, Poseur poseur, Vector3f t, Quaternionf g, Vector3f e) {
+        Pose[] poses = c.poses;
+        float taille = c.i.pantin.taille();
+        if (c.chute() > 0) {
+            double u = Math.min(1, age / c.chute());
+            double angle = -88 * u * u;
+            if (u >= 1) {
+                double b = age - c.chute();
+                angle += 5 * Math.exp(-b * 10) * Math.sin(b * 28);
+            }
+            poses = Details.copie(c.poses);
+            double r = Math.toRadians(c.yaw);
+            Vector3f devant = new Vector3f((float) -Math.sin(r), 0f, (float) Math.cos(r));
+            Vector3f axe = new Vector3f(0f, 1f, 0f).cross(devant).normalize();
+            Quaternionf q = new Quaternionf().rotateAxis((float) Math.toRadians(angle), axe);
+            int[] tous = new int[poses.length];
+            for (int k = 0; k < tous.length; k++) tous[k] = k;
+            Details.tourner(poses, tous, new Vector3f(devant).mul(-0.1f * taille), q);
+            Details.monter(poses, (float) (0.12 * taille * u * u));
+        }
+        float pe = (float) Math.max(0, Math.min(1, (age - c.debutEffrite()) / Cadavre.EFFRITE));
+        for (Liaison l : c.i.liaisons.values()) {
+            if (l.os() < 0 || l.os() >= poses.length || poses[l.os()] == null) continue;
+            Protocole.Morceau mo = c.i.morceaux.get(l.entite());
+            if (mo == null || mo.objet() == 0) continue;
+            Protocole.poser(l, poses[l.os()], Protocole.avant(l.drapeaux(), c.siege, c.i.pantin.recul(), c.yaw), t, g, e);
+            if (e.x == 0f && e.y == 0f && e.z == 0f) continue;
+            final int os = l.os();
+            float seuil = c.seuils.computeIfAbsent(l.entite(), x -> {
+                // la tête part la première, les pieds en dernier, avec un peu de hasard d'un morceau à l'autre
+                float hn = Math.max(0f, Math.min(1f, c.poses[os].translation().y / c.hauteur));
+                float hasard = ((l.entite() * 0x9E3779B1) >>> 8 & 0xFFFF) / 65535f;
+                return 0.12f + 0.78f * (1f - hn) + 0.1f * hasard;
+            });
+            float s = Math.max(0f, Math.min(1f, (seuil - pe) / 0.12f));
+            trace.porte = false;
+            trace.suitBase = false;
+            trace.entite = mo.entite();
+            trace.objet = mo.objet();
+            trace.contexte = mo.contexte();
+            trace.lumiere = mo.lumiere();
+            trace.drapeaux = l.drapeaux();
+            trace.base = -1;
+            trace.x = c.ou[0];
+            trace.y = c.ou[1];
+            trace.z = c.ou[2];
+            if (s <= 0f) {
+                if (c.eclates.add(l.entite())) poseur.eclats(trace, c.ou[0] + t.x, c.ou[1] + t.y, c.ou[2] + t.z, 4);
+                continue;
+            }
+            e.mul(s);
+            poseur.dessiner(trace, t, g, e, l.droite());
+        }
     }
 
     /** Le coup parti au clic : son animation seule, le corps tourné comme le regard du joueur à l'instant même. */

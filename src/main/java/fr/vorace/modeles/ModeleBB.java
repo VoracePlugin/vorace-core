@@ -58,8 +58,13 @@ public record ModeleBB(String id, List<Partie> parties, List<Texture> textures, 
      * @param faces      faces par direction (north, south, east, west, up, down)
      * @param axe        axe de rotation propre au cube (x, y, z) ou null ; angle -45 à 45 par pas de 22.5
      * @param origine    centre de la rotation propre
+     * @param nom        nom du cube dans Blockbench (1.29.0 : les yeux « oeil_d », « eye_l »... sont reconnus), ou null
      */
-    public record Cube(double[] de, double[] a, Map<String, Face> faces, String axe, double angle, double[] origine) {}
+    public record Cube(double[] de, double[] a, Map<String, Face> faces, String axe, double angle, double[] origine, String nom) {
+        public Cube(double[] de, double[] a, Map<String, Face> faces, String axe, double angle, double[] origine) {
+            this(de, a, faces, axe, angle, origine, null);
+        }
+    }
 
     /** @param uv en pixels de la texture ; @param texture index dans textures() */
     public record Face(double[] uv, int texture, int rotation) {}

@@ -309,9 +309,9 @@ public final class LecteurBBModel {
         }
         boolean permis = axes == 0 || (axes == 1 && Math.abs(angle) <= 45 + 1e-6 && Math.abs(angle / 22.5 - Math.round(angle / 22.5)) < 1e-6);
         if (permis) {
-            cubes.add(new Cube(de, a, faces, axes == 0 ? null : axe, axes == 0 ? 0 : angle, origine));
+            cubes.add(new Cube(de, a, faces, axes == 0 ? null : axe, axes == 0 ? 0 : angle, origine, texte(c, "name", null)));
         } else {
-            detaches.add(new Partie(texte(c, "name", "cube"), null, parent, origine, rot, List.of(new Cube(de, a, faces, null, 0, origine)), 1));
+            detaches.add(new Partie(texte(c, "name", "cube"), null, parent, origine, rot, List.of(new Cube(de, a, faces, null, 0, origine, texte(c, "name", null))), 1));
         }
     }
 

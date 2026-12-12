@@ -47,7 +47,7 @@ public final class ModClient implements PluginMessageListener, Listener {
         /** Par modèle affiché : {version de ses entités, révision de ses liaisons, révision de ses objets} déjà envoyées. */
         final Map<Integer, int[]> instances = new HashMap<>();
         /** Objets déjà envoyés (pantins dessinés par le mod), et modèles dont ce joueur reçoit les images en ce moment. */
-        final Set<Integer> objets = new HashSet<>(), servis = new HashSet<>(), peaux = new HashSet<>();
+        final Set<Integer> objets = new HashSet<>(), servis = new HashSet<>(), peaux = new HashSet<>(), details = new HashSet<>();
         final List<Protocole.Image> lot = new ArrayList<>();
         long messages, octets;
         /** Dernière annonce de coups envoyée (pour ne pas la répéter), et son heure. */
@@ -598,8 +598,10 @@ public final class ModClient implements PluginMessageListener, Listener {
         animationsEcrites.clear();
         squelettesEcrits.clear();
         peauxEcrites.clear();
+        detailsEcrits.clear();
         tempsPrecedents.clear();
         for (Etat e : joueurs.values()) {
+            e.details.clear();
             e.squelettes.clear();
             e.animations.clear();
             e.instances.clear();
@@ -733,6 +735,16 @@ public final class ModClient implements PluginMessageListener, Listener {
             if (cle == null) clesModeles.put(i.modele, cle = suivant.getAndIncrement());
             final int c = cle;
             if (e.squelettes.add(c)) envoyer(e, squelettesEcrits.computeIfAbsent(c, k -> Protocole.squelette(c, i.modele)));
+            // (1.29.0) un mob dessiné par le mod : ses yeux, ses jambes, ses petits os (une fois par squelette)
+            boolean mobMod = i.dessinMod && !(i.pantin && i.base instanceof Player) && auMoins(e.version, MOD_MOBS);
+            if (mobMod && !e.details.contains(c)) {
+                byte[] d = detailsEcrits.computeIfAbsent(c, k -> {
+                    fr.vorace.mod.Details.Info info = fr.vorace.mod.Details.calculer(i.modele, ModClient::teinte);
+                    return info.vide() ? new byte[0] : Protocole.details(c, info);
+                });
+                e.details.add(c);
+                if (d.length > 0) envoyer(e, d);
+            }
             envoyer(e, Protocole.pantin(new Protocole.Pantin(i.idMod, c, i.base == null ? -1 : i.base.getEntityId(), i.tailleMod(), i.reculMod(),
                 i.pantin && i.base instanceof Player, i.entitesMod())));
             if (i.corpsMod) {
@@ -741,6 +753,7 @@ public final class ModClient implements PluginMessageListener, Listener {
                     new fr.vorace.mod.Corps.Peau(fr.vorace.mod.Corps.boites(i.modele, false), fr.vorace.mod.Corps.boites(i.modele, true)))));
                 envoyer(e, Protocole.corps(i.idMod, i.teinteMod));
             }
+            if (i.etatMod != 0 && auMoins(e.version, MOD_MOBS)) envoyer(e, Protocole.etat(i.idMod, i.etatMod));
         }
         // toutes les liaisons si le joueur découvre ces entités ou s'il a manqué des changements ; sinon seulement les nouvelles
         boolean suivi = !entier && connu[1] + i.liaisonsChangees.size() == i.revisionMod;
@@ -835,6 +848,117 @@ public final class ModClient implements PluginMessageListener, Listener {
         for (Etat e : joueurs.values()) if (e.instances.containsKey(i.idMod)) envoyer(e, m);
     }
 
+    // ------------------------------------------------------------------ mobs dessinés par le mod (1.29.0 / mod 0.11.0)
+
+    /** Version du mod qui sait les yeux, les jambes, la mort et les zones annoncées des mobs. */
+    static final int[] MOD_MOBS = {0, 11, 0};
+    private final Map<Integer, byte[]> detailsEcrits = new HashMap<>();
+    /** Zones annoncées : qui les a reçues (pour leur dire la fin), et à quel tic. */
+    private final Map<Integer, Object[]> signaux = new HashMap<>();
+
+    /** L'état d'un modèle a changé (le mob prend ou lâche une cible) : ceux qui le voient l'apprennent. */
+    void etat(Modeles.Instance i) {
+        if (!ecoute()) return;
+        byte[] m = Protocole.etat(i.idMod, i.etatMod);
+        for (Etat e : joueurs.values()) if (e.instances.containsKey(i.idMod) && auMoins(e.version, MOD_MOBS)) envoyer(e, m);
+    }
+
+    /** Le mob d'un modèle meurt ({@code animee} : il joue « mort ») : à sa fin, le mod le fait tomber puis s'effriter. */
+    void mort(Modeles.Instance i, boolean animee) {
+        if (!ecoute() || !i.dessinMod) return;
+        byte[] m = Protocole.mort(i.idMod, animee);
+        for (Etat e : joueurs.values()) if (e.instances.containsKey(i.idMod) && auMoins(e.version, MOD_MOBS)) envoyer(e, m);
+    }
+
+    /**
+     * Une zone d'attaque de mob annoncée au sol ({@link Protocole#SIGNAL}) : les joueurs proches qui ont un mod assez récent
+     * la dessinent. {@code id} 0 : nouvelle zone ; sinon la même zone, mise à jour (un cône qui suit encore sa cible).
+     *
+     * @return son numéro, positif si tous les joueurs à moins de 48 blocs la dessinent (le plugin n'a plus besoin de ses
+     *         particules), négatif si certains ne la voient pas ; 0 si personne ne la dessine
+     */
+    public int signal(int id, Location centre, int forme, org.bukkit.util.Vector dir, double rayon, double largeur, int couleur,
+                      int dureeTics, int ecouleTics) {
+        if (!actif || !dessinModeles || centre == null || centre.getWorld() == null) return 0;
+        boolean nouveau = id == 0 || !signaux.containsKey(Math.abs(id));
+        int n = nouveau ? suivant.getAndIncrement() : Math.abs(id);
+        double dx = dir == null ? 0 : dir.getX(), dz = dir == null ? 1 : dir.getZ();
+        byte[] m = Protocole.signal(new Protocole.Signal(n, forme, centre.getX(), centre.getY(), centre.getZ(), (float) dx, (float) dz,
+            (float) rayon, (float) largeur, couleur & 0xFFFFFF, Math.max(1, dureeTics) * 50, Math.max(0, ecouleTics) * 50));
+        @SuppressWarnings("unchecked") Set<UUID> recus = nouveau ? new HashSet<>() : (Set<UUID>) signaux.get(n)[0];
+        boolean tous = true;
+        double loin = Math.max(64, rayon + 48);
+        for (Player p : centre.getWorld().getPlayers()) {
+            double d2 = p.getLocation().distanceSquared(centre);
+            if (d2 > loin * loin) continue;
+            Etat e = joueurs.get(p.getUniqueId());
+            if (e == null || !auMoins(e.version, MOD_MOBS)) {
+                if (d2 < 48 * 48) tous = false;
+                continue;
+            }
+            envoyer(e, m);
+            recus.add(p.getUniqueId());
+        }
+        if (recus.isEmpty()) return 0;
+        signaux.put(n, new Object[]{recus, ticImages});
+        return tous ? n : -n;
+    }
+
+    /** Fin d'une zone annoncée : le coup tombe ({@code frappe}), ou l'attaque est annulée. */
+    public void finSignal(int id, boolean frappe) {
+        Object[] v = id == 0 ? null : signaux.remove(Math.abs(id));
+        if (v == null) return;
+        byte[] m = Protocole.finSignal(Math.abs(id), frappe);
+        @SuppressWarnings("unchecked") Set<UUID> recus = (Set<UUID>) v[0];
+        for (UUID u : recus) {
+            Etat e = joueurs.get(u);
+            if (e != null) envoyer(e, m);
+        }
+    }
+
+    /** Couleur d'un cube pour le mod (ses yeux) : la face la plus vive, moyenne de ses pixels opaques ; -1 si illisible. */
+    static int teinte(ModeleBB m, ModeleBB.Cube c) {
+        int meilleure = -1, clarte = -1;
+        for (ModeleBB.Face f : c.faces().values()) {
+            if (f.texture() < 0 || f.texture() >= m.textures().size()) continue;
+            ModeleBB.Texture t = m.textures().get(f.texture());
+            java.awt.image.BufferedImage im = image(t);
+            if (im == null) continue;
+            double kx = im.getWidth() / (double) Math.max(1, t.largeurUV()), ky = im.getHeight() / (double) Math.max(1, t.hauteurUV());
+            int x0 = (int) Math.floor(Math.min(f.uv()[0], f.uv()[2]) * kx), x1 = (int) Math.ceil(Math.max(f.uv()[0], f.uv()[2]) * kx);
+            int y0 = (int) Math.floor(Math.min(f.uv()[1], f.uv()[3]) * ky), y1 = (int) Math.ceil(Math.max(f.uv()[1], f.uv()[3]) * ky);
+            long r = 0, g = 0, b = 0, n = 0;
+            for (int y = Math.max(0, y0); y < Math.max(y1, y0 + 1) && y < im.getHeight(); y++) {
+                for (int x = Math.max(0, x0); x < Math.max(x1, x0 + 1) && x < im.getWidth(); x++) {
+                    int p = im.getRGB(x, y);
+                    if ((p >>> 24) < 128) continue;
+                    r += p >> 16 & 255;
+                    g += p >> 8 & 255;
+                    b += p & 255;
+                    n++;
+                }
+            }
+            if (n == 0) continue;
+            int coul = (int) (r / n) << 16 | (int) (g / n) << 8 | (int) (b / n);
+            int cl = (int) (r / n) * 3 + (int) (g / n) * 6 + (int) (b / n);
+            if (cl > clarte) { clarte = cl; meilleure = coul; }
+        }
+        return meilleure;
+    }
+
+    private static final Map<byte[], java.awt.image.BufferedImage> IMAGES = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    private static java.awt.image.BufferedImage image(ModeleBB.Texture t) {
+        if (t.png() == null || t.png().length == 0) return null;
+        return IMAGES.computeIfAbsent(t.png(), k -> {
+            try {
+                return javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(k));
+            } catch (java.io.IOException | RuntimeException e) {
+                return null;
+            }
+        });
+    }
+
     /** Le modèle n'existe plus. */
     void fin(Modeles.Instance i) {
         tempsPrecedents.remove(i.idMod);
@@ -852,6 +976,7 @@ public final class ModClient implements PluginMessageListener, Listener {
         ticImages++;
         // sorts dont le plugin de combat n'a jamais dit la fin (arrêté entre deux) : oubliés au bout de 20 s
         if (!sortsEnVol.isEmpty() && ticImages % 100 == 0) sortsEnVol.values().removeIf(v -> ticImages - (Long) v[1] > 400);
+        if (!signaux.isEmpty() && ticImages % 100 == 0) signaux.values().removeIf(v -> ticImages - (Long) v[1] > 600);
         for (Etat e : joueurs.values()) {
             if (e.lot.isEmpty()) continue;
             // au plus 200 modèles par message (bien en dessous de la limite d'un message de plugin)
