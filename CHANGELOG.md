@@ -1,5 +1,13 @@
 # Journal des changements
 
+## 1.28.3 (12 déc.) — mod 0.10.1 (inchangé)
+
+- **Arc au repos** (Antoine, 12 déc. : « que la ficelle, le fil, soit à côté de l'autre bras pour rapidement tirer » ; choix
+  « en travers devant le ventre ») : l'arc barre le devant du corps, le poing porté devant la hanche droite, les branches
+  presque à plat vers la gauche, la corde dessous, du côté de la main gauche (12 px au plus du poing gauche, 18,5 avant).
+  Tenue cherchée parmi 900 essais sur les 4 arcs de la forge (long, court, composite, de traque) : rien d'enfoncé dans le
+  corps au repos, en marchant, en courant, accroupi ni en sautant, et le passage au tir ne traverse plus le corps.
+
 ## 1.28.2 (12 déc.) — mod 0.10.1
 
 Retour d'Antoine du 12 déc. (tests, avec captures) :

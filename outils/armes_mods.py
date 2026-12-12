@@ -54,7 +54,7 @@ ARMES = {
     "orbe": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_uppercut_right")],
                  mains=""),
     "livre": dict(recharge=0.625, bras=(-48.0, -38.0), coups=[J("one_handed_punch", True), J("one_handed_punch"), J("one_handed_uppercut_right")]),
-    "arc": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
+    "arc": dict(recharge=0.625, bras=(-55.0, None), coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
     "arbalete": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
     "fronde": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
 }
@@ -283,7 +283,13 @@ def gestes_tir_mods():
     # tournée de 25° vers l'extérieur autour des branches : elle ne touche plus le bras (0 point de la corde dans le corps
     # au repos, en marchant, en courant, accroupi et en sautant)
     repos_arc, _ = tenue_du_jeu("repos", 0.0, "droit", "arc")
-    arc0 = poing_oriente("arc", repos_arc, _unite((0.0, 0.75, -0.66)), _unite((0.4, 0.61, 0.69)))
+    # (1.28.3, Antoine, 12 déc. : « que la ficelle soit à côté de l'autre bras pour rapidement tirer », choix « en travers
+    # devant le ventre ») : l'arc barre le devant du corps, le poing porté devant la hanche droite (bras levé de 55°), les
+    # branches presque à plat vers la gauche, la corde dessous, vers la main gauche (12 px au plus du poing gauche, 18,5
+    # avant). Retenu parmi 900 tenues mesurées sur les 4 arcs de la forge (long, court, composite, de traque) : rien
+    # d'enfoncé de plus d'1 px dans le corps au repos, en marchant, en courant, accroupi, accroupi en marchant ni en
+    # sautant. Une corde tournée vers le corps faisait rentrer les pointes des arcs courts dans la poitrine.
+    arc0 = poing_oriente("arc", repos_arc, _unite((-0.912, 0.38, -0.152)), _unite((-0.263, -0.829, -0.494)))
     # (1.26.1, Antoine : « l'arc bandé est dégueulasse comme avant ») : la visée d'Epic Fight (biped/combat/bow_aim_mid,
     # GPL-3.0) passée en miroir (Epic Fight tient l'arc de la main gauche, le pantin de la droite) : le bras de l'arc tendu
     # vers la cible, le corps tourné d'un tiers, la tête vers la cible ; l'arc debout dans le poing, la main gauche à
