@@ -986,7 +986,9 @@ T = 3.0
 # (1.28.2, Antoine, 12 déc. : « quand on bloque […] il bloque pas assez devant soi, il bloque un peu sur le côté ») : le poing
 # vient devant le milieu de la poitrine, l'avant-bras en travers (coude vers l'extérieur), le dos de la main vers l'avant :
 # l'écu (tenu par sa poignée, le haut dans l'axe du poing) est debout devant soi, face à l'adversaire
-GARDE_POING = ((1.0, 18.0, -4.5), (1.0, -0.2, 0.0))
+# (1.28.4) l'écu est maintenant tenu comme celui du jeu (miroir de la main droite) : le poing passe 2 px plus vers le milieu
+# pour que l'écu, debout face à l'adversaire, couvre le milieu de la poitrine (centre à 2,8 px du milieu, 4,7 avant)
+GARDE_POING = ((-1.0, 18.0, -4.5), (1.0, -0.2, 0.0))
 GARDE_BOUCLIER = geste(T, lambda t: {
     "buste": (5 + 0.5 * math.sin(PHI(t, T)), 8, 0),
     "droit": ((GARDE_POING[0][0], GARDE_POING[0][1] + 0.15 * math.sin(PHI(t, T)), GARDE_POING[0][2]), GARDE_POING[1]),

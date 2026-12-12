@@ -54,7 +54,7 @@ ARMES = {
     "orbe": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_uppercut_right")],
                  mains=""),
     "livre": dict(recharge=0.625, bras=(-48.0, -38.0), coups=[J("one_handed_punch", True), J("one_handed_punch"), J("one_handed_uppercut_right")]),
-    "arc": dict(recharge=0.625, bras=(-55.0, None), coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
+    "arc": dict(recharge=0.625, bras=(-30.0, None), coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
     "arbalete": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
     "fronde": dict(recharge=0.625, coups=[J("one_handed_punch"), J("one_handed_punch", True), J("one_handed_punch")]),
 }
@@ -151,7 +151,13 @@ BALANCE_ARME = {"marche": 0.2, "course": 0.15}
 # (1.28.2, Antoine, 12 déc. : l'écu « est trop loin du bras ») : le bras de l'écu porte l'avant-bras vers l'avant, coude plié
 # (comme un chevalier qui porte son écu), au lieu de pendre : l'écu est tenu au poing, collé à l'avant-bras, sans toucher le
 # sol ni les jambes
-ECU_BRAS = (-12.0, -55.0)
+# (1.28.4, Antoine, 12 déc. : l'écu « est bien quand il est dans la main principale, mais dans l'autre main […] il est un
+# peu décalé ») : l'écu de la main gauche est le miroir exact de celui de la main droite (bras du jeu, réglage du jeu) : le
+# bras qui le tient est celui de la main droite en miroir
+ECU_BRAS = (-18.0, None)
+# pendant les coups d'épée, le bras de l'écu est levé de 15° de plus qu'au repos : l'écu reste sur le côté, un peu devant,
+# sans toucher le sol quand le coup 3 se fend
+ECU_COUP_LEVE = -15.0
 
 
 def _f_cote(f, cote, ecu=False):
@@ -283,13 +289,13 @@ def gestes_tir_mods():
     # tournée de 25° vers l'extérieur autour des branches : elle ne touche plus le bras (0 point de la corde dans le corps
     # au repos, en marchant, en courant, accroupi et en sautant)
     repos_arc, _ = tenue_du_jeu("repos", 0.0, "droit", "arc")
-    # (1.28.3, Antoine, 12 déc. : « que la ficelle soit à côté de l'autre bras pour rapidement tirer », choix « en travers
-    # devant le ventre ») : l'arc barre le devant du corps, le poing porté devant la hanche droite (bras levé de 55°), les
-    # branches presque à plat vers la gauche, la corde dessous, vers la main gauche (12 px au plus du poing gauche, 18,5
-    # avant). Retenu parmi 900 tenues mesurées sur les 4 arcs de la forge (long, court, composite, de traque) : rien
-    # d'enfoncé de plus d'1 px dans le corps au repos, en marchant, en courant, accroupi, accroupi en marchant ni en
-    # sautant. Une corde tournée vers le corps faisait rentrer les pointes des arcs courts dans la poitrine.
-    arc0 = poing_oriente("arc", repos_arc, _unite((-0.912, 0.38, -0.152)), _unite((-0.263, -0.829, -0.494)))
+    # (1.28.3, Antoine, 12 déc. : « que la ficelle soit à côté de l'autre bras ») : essai en travers devant le ventre.
+    # (1.28.4, Antoine, 12 déc. : « il est tenu bizarrement […] regarde comment les gens ils tiennent des arcs ») : la tenue
+    # des archers au repos, « prêt à tirer » (low ready) : bras de l'arc détendu, un peu devant, l'arc incliné vers l'avant
+    # comme si la flèche visait le sol devant soi (branche du haut vers l'avant, à 50° de la verticale), la corde tournée
+    # vers soi. Retenue parmi 270 tenues de ce genre mesurées sur les 4 arcs de la forge : rien d'enfoncé dans le corps au
+    # repos, en marchant, en courant, accroupi ni en sautant, rien sous le sol.
+    arc0 = poing_oriente("arc", repos_arc, _unite((-0.18, 0.6, -0.78)), _unite((0.285, 0.79, 0.542)))
     # (1.26.1, Antoine : « l'arc bandé est dégueulasse comme avant ») : la visée d'Epic Fight (biped/combat/bow_aim_mid,
     # GPL-3.0) passée en miroir (Epic Fight tient l'arc de la main gauche, le pantin de la droite) : le bras de l'arc tendu
     # vers la cible, le corps tourné d'un tiers, la tête vers la cible ; l'arc debout dans le poing, la main gauche à
@@ -867,13 +873,15 @@ def coup_ef(nom, f, anim, haut, ecu=False):
             u = lisse_((t - conv - D) / RETOUR)
             k = {o: _melange_cle((v["rotation"], v["position"]), repos[o], u) for o, v in fin.items()}
         if ecu:
-            # (1.28.2, Antoine, 12 déc.) : le bras de l'écu ne suit plus le clip (il balayait l'écu devant le visage) : il
-            # monte en garde (l'écu debout devant soi) pendant le coup, puis revient ; il suit seulement le buste.
+            # (1.28.2, Antoine, 12 déc.) : le bras de l'écu ne suit plus le clip (il balayait l'écu devant le visage).
+            # (1.28.4, Antoine, 12 déc. : « pendant les 3 coups d'épée, en fait, le bouclier est devant nous, donc ça marche
+            # pas ») : il ne monte plus en garde non plus : il reste tenu sur le côté comme au repos, et suit le buste.
             for o in ("bras_gauche_haut", "bras_gauche_bas", "poing_gauche"):
                 if o in k:
-                    g = (_val("garde_bouclier_gauche", o, "rotation", 0.0), _val("garde_bouclier_gauche", o, "position", 0.0))
-                    k[o] = _melange_cle(repos[o], g, lisse_(t / conv) if t < conv else
-                                        1.0 if t <= conv + D else 1.0 - lisse_((t - conv - D) / RETOUR))
+                    k[o] = repos[o]
+            if "bras_gauche_haut" in k:
+                r_, p_ = repos["bras_gauche_haut"]
+                k["bras_gauche_haut"] = ((r_[0] + ECU_COUP_LEVE, r_[1], r_[2]), p_)
         images.append((t, garde_sol(k, f)))
     pistes = {}
     for o in images[0][1]:

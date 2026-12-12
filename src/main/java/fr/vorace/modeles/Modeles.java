@@ -158,12 +158,22 @@ public final class Modeles {
     }
 
     /**
-     * Écu dans le poing gauche : rotation de la plaque dans le repère du poing, et place de son centre (pixels). 1.28.2 : tenu
-     * par sa poignée comme le bouclier du jeu (le haut dans l'axe du poing, la face vers le dos de la main), la poignée au
-     * point de prise, 1,5 pixel vers l'extérieur : la plaque touche presque l'avant-bras.
+     * Écu dans le poing gauche. 1.28.4 (Antoine, 12 déc. : l'écu « est bien quand il est dans la main principale, mais dans
+     * l'autre main […] il est un peu décalé comme avant ») : c'est le miroir exact de l'écu tenu en main droite, que le jeu
+     * place lui-même (prise TENUE, 2 pixels devant le bout de l'avant-bras, puis le réglage « troisième personne, main
+     * droite » du modèle : translation (12,5 ; 6 ; -4), rotation y 90°). Le modèle de l'écu est symétrique (x de -7,8 à 7,8) :
+     * le miroir x → -x de cette chaîne est une vraie rotation, ECU_TENUE = W·TENUE·Ry(90°)·W (W : x → -x), et le point du
+     * modèle v va en ECU_PRISE + ECU_TENUE·v (pixels, repère du poing, après le bout de l'avant-bras).
      */
-    static final Quaternionf ECU_TENUE = new Quaternionf(TENUE).rotateY((float) (-Math.PI / 2));
-    static final Vector3f ECU_PRISE = new Vector3f(-5.0f, 0.0f, -2.0f);
+    static final Quaternionf ECU_TENUE;
+    static final Vector3f ECU_PRISE;
+    static {
+        Quaternionf q = new Quaternionf(TENUE).rotateY((float) (Math.PI / 2));
+        Vector3f c = new Vector3f(0f, 0f, -2f).add(new Quaternionf(TENUE).transform(new Vector3f(12.5f, 6f, -4f)))
+            .sub(new Quaternionf(q).transform(new Vector3f(8f, 8f, 8f)));
+        ECU_TENUE = new Quaternionf(q.x, -q.y, -q.z, q.w);
+        ECU_PRISE = new Vector3f(-c.x, c.y, c.z);
+    }
 
     /** Mode de jeu du joueur avant une caméra de cinéma (remis à sa connexion si le serveur s'est arrêté pendant). */
     public static final String CLE_CAMERA = "camera_mode";
@@ -3291,6 +3301,8 @@ public final class Modeles {
                     // coups. Mesuré sur toutes les animations à l'écu : aucun point de la plaque dans le bras, la tête, le corps
                     // ou les jambes. Le modèle est centré sur l'origine ; le jeu le dessine en NONE avec son décalage (-0,5,
                     // -0,5, -0,5), rendu ici par rot·(8, 8, 8).
+                    // 1.28.4 (« dans l'autre main […] il est un peu décalé ») : ECU_TENUE et ECU_PRISE sont le miroir de l'écu
+                    // tenu en main droite par le jeu (voir leur définition) ; le bras gauche prend la pose du bras droit.
                     float e = ech.x;
                     rot = new Quaternionf(p.rotation()).mul(ECU_TENUE);
                     tr.add(new Quaternionf(p.rotation()).transform(bout(a).add(ECU_PRISE).div(16f).mul(e)));
@@ -3674,7 +3686,9 @@ public final class Modeles {
         // 1.28.1
         "409c44c1879785d7cce17ae4b75eece1a43263fa1923ed71ffad7d46d6213b47",
         // 1.28.2
-        "ff25d29d6ad76f84dd3baa3ce0fef5dddc69de6f8afd41290571aa2abde80e02");
+        "ff25d29d6ad76f84dd3baa3ce0fef5dddc69de6f8afd41290571aa2abde80e02",
+        // 1.28.3
+        "6884e69333b993710a3740c9aa1f8986813130d5d1547390f4c4e8ed6b0cf99b");
 
     static String empreinte(byte[] octets) {
         try {

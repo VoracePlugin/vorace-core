@@ -1,5 +1,19 @@
 # Journal des changements
 
+## 1.28.4 (12 déc.) — mod 0.10.1 (inchangé)
+
+Retour d'Antoine du 12 déc. après-midi :
+- **Écu pendant les coups d'épée** (« pendant les 3 coups d'épée, en fait, le bouclier est devant nous, donc ça marche
+  pas ») : le bras de l'écu ne monte plus en garde pendant les coups ; il reste tenu sur le côté, un peu levé, et suit le
+  buste.
+- **Écu dans la main gauche** (« il est bien quand il est dans la main principale, mais dans l'autre main, bah, il est un
+  peu décalé comme avant ») : l'écu de la main gauche est maintenant le miroir exact de celui de la main droite (même bras,
+  même réglage du jeu). En garde, le poing vient 2 px plus vers le milieu : l'écu, debout face à l'adversaire, couvre le
+  milieu de la poitrine.
+- **Arc au repos** (« il est tenu bizarrement […] regarde comment les gens ils tiennent des arcs ») : la tenue des archers
+  au repos, « prêt à tirer » : bras détendu un peu devant, l'arc penché vers l'avant comme si la flèche visait le sol devant
+  soi, la corde tournée vers soi. Mesuré sur les 4 arcs de la forge : rien dans le corps, rien sous le sol.
+
 ## 1.28.3 (12 déc.) — mod 0.10.1 (inchangé)
 
 - **Arc au repos** (Antoine, 12 déc. : « que la ficelle, le fil, soit à côté de l'autre bras pour rapidement tirer » ; choix
