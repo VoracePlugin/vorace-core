@@ -3,14 +3,17 @@
 	"package": "fr.vorace.client.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
+		"ClientPacketListenerMixin",
 		"DisplayAccessor",
 		"EntityRenderStateMixin",
 		"EntityRendererInvoker",
 		"EntityRendererMixin",
 		"InventoryScreenMixin",
 		"ItemInHandRendererMixin",
+		"LivingEntityMixin",
 		"LivingEntityRendererMixin",
-		"LocalPlayerMixin"
+		"LocalPlayerMixin",
+		"ParticleEngineMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

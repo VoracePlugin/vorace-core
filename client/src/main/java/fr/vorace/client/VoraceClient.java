@@ -111,6 +111,8 @@ public final class VoraceClient implements ClientModInitializer {
     private final RenduRubans renduRubans = new RenduRubans();
     /** (0.11.0) Zones d'attaque des mobs au sol, lueur de leurs yeux. */
     private final RenduMobs renduMobs = new RenduMobs();
+    /** (0.12.0) Nos effets maison, à la place des particules de Minecraft. */
+    private final ParticulesBabel particules = new ParticulesBabel();
     private long eclatsEnTout;
     /** À cette image, à la première personne : les bras du corps animé remplacent la main du jeu (voir {@link #cacheMain}). */
     private boolean brasDuCorps;
@@ -130,7 +132,8 @@ public final class VoraceClient implements ClientModInitializer {
             + " animations=" + lecteur.animations() + " affichages=" + posees + " poses=" + poseesEnTout + " dessines=" + dessines
             + " morceaux=" + dessinesEnTout + " corps=" + corpsDessines.size() + " corpsEnTout=" + corpsEnTout + " capes=" + capesEnTout + " quads=" + quadsEnTout + " images=" + images
             + " bras=" + (brasDuCorps ? "corps" : "jeu") + " carte=" + (carteEnMain(Minecraft.getInstance().player) ? "oui" : "non")
-            + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions() + " " + sorts() + " " + mobs();
+            + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions() + " " + sorts() + " " + mobs()
+            + " effets=" + particules.vivants() + " remplacees=" + particules.remplacees + " grains=" + particules.grainsEnTout;
     }
 
     /** (0.11.0) Mobs : allégés, hors de l'écran, morts qui s'effritent, éclats, zones annoncées. */
@@ -217,6 +220,45 @@ public final class VoraceClient implements ClientModInitializer {
      */
     public static volatile boolean dansInventaire;
 
+    /**
+     * (0.12.0) Une particule envoyée par le serveur : vrai si nos effets maison la remplacent (le jeu ne la dessine pas).
+     * Seulement sur un serveur Vorace, et sur le fil du jeu (le paquet passe d'abord par le fil du réseau).
+     */
+    public static boolean particuleDuServeur(net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket p) {
+        VoraceClient v = ici;
+        Minecraft jeu = Minecraft.getInstance();
+        if (v == null || v.serveur == null || !jeu.isSameThread()) return false;
+        try {
+            return v.particules.duServeur(jeu.level, p.getParticle(), p.getX(), p.getY(), p.getZ(), p.getXDist(), p.getYDist(), p.getZDist(),
+                p.getMaxSpeed(), p.getCount());
+        } catch (RuntimeException e) {
+            if (v.erreurs++ < 5) JOURNAL.warn("Effet maison impossible", e);
+            return false;
+        }
+    }
+
+    /** (0.12.0) Un émetteur du jeu posé sur une entité (coup critique, totem) : vrai si nos effets le remplacent. */
+    public static boolean particulesSurEntite(Entity e, net.minecraft.core.particles.ParticleOptions o) {
+        VoraceClient v = ici;
+        if (v == null || v.serveur == null) return false;
+        try {
+            return v.particules.surEntite(e, o);
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    /** (0.12.0) La bouffée de fumée d'un mob qui meurt : vrai si nos effets la remplacent. */
+    public static boolean poussiereDeMort(Entity e) {
+        VoraceClient v = ici;
+        if (v == null || v.serveur == null) return false;
+        try {
+            return v.particules.mort(e);
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
     @Override
     public void onInitializeClient() {
         version = FabricLoader.getInstance().getModContainer("vorace_client")
@@ -243,6 +285,7 @@ public final class VoraceClient implements ClientModInitializer {
             lecteur.vider();
             objetsLus.clear();
             aDessiner.clear();
+            particules.vider();
             serveur = null;
         }));
         WorldRenderEvents.START.register(this::dessiner);
@@ -260,6 +303,12 @@ public final class VoraceClient implements ClientModInitializer {
                 renduRubans.dessiner(contexte, lecteur.rubans(), System.nanoTime());
             } catch (RuntimeException e) {
                 if (erreurs++ < 5) JOURNAL.warn("Dessin des traînées impossible", e);
+            }
+            try {
+                particules.dessiner(contexte, Minecraft.getInstance().level, System.nanoTime());
+            } catch (RuntimeException e) {
+                particules.vider();
+                if (erreurs++ < 5) JOURNAL.warn("Dessin des effets maison impossible", e);
             }
             try {
                 renduMobs.dessiner(contexte, lecteur.signaux(), Minecraft.getInstance().level, System.nanoTime());
@@ -306,6 +355,13 @@ public final class VoraceClient implements ClientModInitializer {
                 .then(ClientCommandManager.literal("effrite").executes(c -> {
                     lecteur.effrite = !lecteur.effrite;
                     c.getSource().sendFeedback(Component.literal("Vorace Client : mobs morts qui tombent et s'effritent " + (lecteur.effrite ? "remis" : "coupés") + "."));
+                    return 1;
+                }))
+                .then(ClientCommandManager.literal("particules").executes(c -> {
+                    particules.actif = !particules.actif;
+                    if (!particules.actif) particules.vider();
+                    c.getSource().sendFeedback(Component.literal("Vorace Client : effets maison à la place des particules de Minecraft "
+                        + (particules.actif ? "remis" : "coupés (particules du jeu)") + " (" + particules.remplacees + " remplacées depuis la connexion)."));
                     return 1;
                 }))
                 .then(ClientCommandManager.literal("bascule").executes(c -> {

@@ -1,5 +1,18 @@
 # Journal des changements
 
+## mod 0.12.0 (14 déc.) — nos effets maison à la place des particules de Minecraft
+
+Demande d'Antoine (14 déc. : « je veux qu'on n'utilise aucune particule de Minecraft […] crée un catalogue »). Le plugin
+ne change pas (Vorace 1.29.1) : tout se passe dans le mod.
+- `ParticulesBabel` : catalogue de 22 effets (étincelle, impact, balayage, blessure, sang, onde, éclats de sol, poussière,
+  fumée, lueur, rage, soin, braise, âme, arcane, givre, arc électrique, pétales, éclaboussure, déflagration, bénédiction,
+  poudre colorée), en pixels de 1/16 de bloc face à la caméra, couleurs par paliers, lueur douce pour ce qui brille, la
+  lumière du lieu pour le reste (fumée, poussière). Planche : https://claude.ai/artifact/22rvvATgNaAwAcaRJoG83v
+- Chaque particule envoyée par le serveur (paquet `ClientboundLevelParticlesPacket`) d'une sorte connue est remplacée par
+  son effet ; les autres restent celles du jeu. Les étincelles des coups critiques (émetteur sur l'entité), le totem et
+  la fumée d'un mob qui meurt aussi. Les particules du décor faites par le jeu (torches, pluie, blocs cassés) ne changent pas.
+- `/voracemod particules` coupe ou remet le remplacement ; `/voracemod` donne les compteurs.
+
 ## 1.29.1 (14 déc.) — mod 0.11.1 : retours d'Antoine sur les mobs
 
 - Yeux en combat plus visibles : cœur de lueur plus grand et plus fort (90 %), deux halos, posés un peu plus devant l'œil ;
