@@ -1014,8 +1014,8 @@ public final class Lecteur {
     }
 
     /**
-     * (0.11.0) Les yeux d'un mob qui a une cible luisent doucement : une lueur qui monte en une demi-seconde, pulse lentement
-     * (un battement toutes les 2,4 s, entre 55 et 100 % de sa force) et s'éteint en une seconde quand il lâche sa cible.
+     * (0.11.0) Les yeux d'un mob qui a une cible luisent : une lueur qui monte en une demi-seconde, pulse (0.11.1 : un battement
+     * toutes les 1,6 s, entre 30 et 100 % de sa force, plus visible) et s'éteint en une seconde quand il lâche sa cible.
      */
     private void yeux(Instance i, ModeleBB m, Pose[] poses, double[] ou, double distance, double dt, long ns, Poseur poseur) {
         float cible = lueurs && !i.mourant && (i.etat & Protocole.AGGRO) != 0 ? 1f : 0f;
@@ -1023,7 +1023,7 @@ public final class Lecteur {
         if (i.aggro < 0.02f || distance > LOIN_YEUX) return;
         Details.Info d = details.get(i.pantin.modele());
         if (d == null || d.yeux().isEmpty()) return;
-        float pulse = (float) (0.775 + 0.225 * Math.sin(ns / 1e9 * 2 * Math.PI / 2.4 + i.pantin.instance() * 0.7));
+        float pulse = (float) (0.65 + 0.35 * Math.sin(ns / 1e9 * 2 * Math.PI / 1.6 + i.pantin.instance() * 0.7));
         float force = i.aggro * pulse;
         Vector3f v = new Vector3f();
         for (Details.Oeil o : d.yeux()) {

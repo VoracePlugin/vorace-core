@@ -91,12 +91,14 @@ final class RenduMobs {
         double vx = cx - l.x(), vy = cy - l.y(), vz = cz - l.z();
         double d = Math.sqrt(vx * vx + vy * vy + vz * vz);
         if (d < 1e-3) return;
-        double k = Math.min(0.06, d * 0.5) / d;
+        double k = Math.min(0.1, d * 0.5) / d;
         double x = l.x() + vx * k, y = l.y() + vy * k, z = l.z() + vz * k;
-        float coeur = Math.max(0.07f, l.taille() * 1.3f);
-        int col = eclaircir(l.couleur(), 0.35f);
-        carre(x, y, z, coeur, haut, gauche, col, 0.5f * l.force());
-        carre(x, y, z, coeur * 3f, haut, gauche, col, 0.13f * l.force());
+        // (0.11.1) plus visible : un cœur plus grand et plus fort, un halo plus large
+        float coeur = Math.max(0.1f, l.taille() * 1.8f);
+        int col = eclaircir(l.couleur(), 0.3f);
+        carre(x, y, z, coeur, haut, gauche, col, 0.9f * l.force());
+        carre(x, y, z, coeur * 2f, haut, gauche, col, 0.35f * l.force());
+        carre(x, y, z, coeur * 4f, haut, gauche, col, 0.14f * l.force());
     }
 
     private void carre(double x, double y, double z, float cote, Vector3f haut, Vector3f gauche, int coul, float alpha) {
@@ -141,7 +143,7 @@ final class RenduMobs {
         float bordLarg = Math.max(CARREAU * 1.01f, Math.min(0.4f, z.rayon * 0.12f));
         // battement léger du bord pendant le signal (plus rapide à la fin)
         float bat = (float) (0.85 + 0.15 * Math.sin(ns / 1e9 * (6 + 10 * p)));
-        int coul = z.couleur, clair = eclaircir(z.couleur, 0.45f);
+        int coul = z.couleur, clair = eclaircir(z.couleur, 0.2f);
         for (int ix = ix0; ix < ix1; ix++) {
             for (int iz = iz0; iz < iz1; iz++) {
                 double px = (ix + 0.5) * CARREAU, pz = (iz + 0.5) * CARREAU;
@@ -177,7 +179,7 @@ final class RenduMobs {
                 if (voile) {
                     // le voile : le bord franc, l'intérieur pâle avant d'être rempli, puis plein en damier léger
                     col = coul;
-                    a = bord ? 0.62f * bat : plein ? (damier ? 0.36f : 0.29f) : 0.09f;
+                    a = bord ? 0.8f * bat : plein ? (damier ? 0.46f : 0.38f) : 0.12f;
                     a *= efface;
                 } else {
                     // la lueur : le bord, le front qui avance, l'éclat du coup

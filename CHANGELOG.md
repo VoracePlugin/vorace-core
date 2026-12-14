@@ -1,5 +1,12 @@
 # Journal des changements
 
+## 1.29.1 (14 déc.) — mod 0.11.1 : retours d'Antoine sur les mobs
+
+- Yeux en combat plus visibles : cœur de lueur plus grand et plus fort (90 %), deux halos, posés un peu plus devant l'œil ;
+  battement toutes les 1,6 s entre 30 et 100 % (avant : 2,4 s, 55-100 %).
+- Zones au sol : rouge plus franc (lueur moins éclaircie), voile plus opaque (bord 80 %, intérieur rempli 38-46 %).
+- Côté VoraceMob 1.17.1 : zones seulement pour les vraies attaques de zone, rouge par défaut plus vif.
+
 ## 1.29.0 (12 déc.) — mod 0.11.0 : les mobs rendus par le mod
 
 Demande d'Antoine (12 déc. : « fais tout ce que tu as mis […] juste les yeux qui pulsent, fais attention »). Tout est
