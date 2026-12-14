@@ -1,5 +1,20 @@
 # Journal des changements
 
+## 1.30.0 (14 déc.) — mod 0.12.1 : effets maison en « lumière nette »
+
+Retour d'Antoine sur la 0.12.0 (14 déc. 14 h 40 : « ça fait moche, jeu basique […] pas du tout les DA du Babel »). Les
+carrés de pixels sont remplacés par des formes lisses et lumineuses, façon SAO / INFERNO, avec beaucoup moins d'éléments
+(nouvelle planche, même lien) : traits blancs effilés (touche, critique, onde, bénédiction), éclats de verre qui tournent en
+3D (sang, morceaux du sol à sa couleur, givre, eau, pétales, poudre), entaille rouge lumineuse sur la cible (cœurs noirs →
+coupure), croissant lisse (balayage), anneaux fins, flash en étoile à quatre branches, bouffées à facettes (poussière,
+fumée), flammes en losanges (feu, âme), signes tracés au trait (rage, cœur, croix de soin, runes, flocon), zigzags.
+- Un seul effet par paquet pour les coups (critique, touche, coupure, balayage, rage), plafonds par paquet pour le reste.
+- Ce qui touche une cible est avancé vers la caméra (on le voit devant le mob, pas dans son corps).
+- Ultimes du Guerrier refaits dans la même DA : cercles fins, runes tracées, épée de lumière lisse, colonne en fondu
+  (Aube) ; fissures lumineuses, morceaux du sol, poussière (Colosse) ; trois croissants lisses et vent en traits (Tempête) ;
+  cercle de sang, flammes rouges (Avatar).
+- Mort d'un mob : quelques bouffées pâles seulement (la mort des mobs dessinés est faite par leur modèle).
+
 ## 1.30.0 (14 déc.) — mod 0.12.0 : nos effets maison à la place des particules de Minecraft
 
 Demande d'Antoine (14 déc. : « je veux qu'on n'utilise aucune particule de Minecraft […] crée un catalogue »). Tout se
