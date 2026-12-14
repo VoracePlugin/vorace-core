@@ -98,7 +98,7 @@ public final class VoraceClient implements ClientModInitializer {
     private long poseesEnTout, images;
 
     /** Un morceau d'un pantin que le mod dessine lui-même à cette image (pas d'entité d'affichage dans le jeu). */
-    private record Dessin(ItemStack objet, ItemDisplayContext contexte, Matrix4f matrice, double x, double y, double z, int lumiere) {}
+    private record Dessin(ItemStack objet, ItemDisplayContext contexte, Matrix4f matrice, double x, double y, double z, int lumiere, float rouge) {}
 
     private final java.util.List<Dessin> aDessiner = new java.util.ArrayList<>();
 
@@ -161,6 +161,19 @@ public final class VoraceClient implements ClientModInitializer {
      * Le bras du joueur se lève (le jeu prévient le serveur au même instant). Si le serveur a annoncé le coup que ce clic
      * donnera, son animation part ici tout de suite.
      */
+    /**
+     * (0.11.2) Combien le jeu élargit la boîte qu'il vise pour cette entité (Entity.getPickRadius) : pour un mob dessiné par le
+     * mod, de quoi atteindre la largeur de son corps (au plus 0,6 bloc de chaque côté). Le serveur accepte le coup (il ne
+     * vérifie que la distance à la boîte, avec 3 blocs de marge).
+     */
+    public static float elargissement(Entity e) {
+        VoraceClient m = ici;
+        if (m == null || !m.actif || e == null) return 0f;
+        float demi = m.lecteur.demiLargeurMob(e.getId());
+        if (demi <= 0f) return 0f;
+        return Math.max(0f, Math.min(0.6f, demi - e.getBbWidth() / 2f));
+    }
+
     public static void brasLeve(InteractionHand main) {
         VoraceClient m = ici;
         if (m == null || !m.actif || !m.prediction || m.serveur == null || main != InteractionHand.MAIN_HAND) return;
@@ -523,7 +536,9 @@ public final class VoraceClient implements ClientModInitializer {
                 pile.translate(d.x() - camera.x, d.y() - camera.y, d.z() - camera.z);
                 pile.mulPose(d.matrice());
                 pile.mulPose(Axis.YP.rotation((float) Math.PI));
-                jeu.getItemRenderer().renderStatic(d.objet(), d.contexte(), d.lumiere(), OverlayTexture.NO_OVERLAY, pile, tampons, jeu.level, 0);
+                // (0.11.2) un mob touché rougit comme une créature du jeu (le jeu ne teinte pas un objet dessiné)
+                MultiBufferSource t = d.rouge() > 0f ? Teinte.rouge(tampons, d.rouge()) : tampons;
+                jeu.getItemRenderer().renderStatic(d.objet(), d.contexte(), d.lumiere(), OverlayTexture.NO_OVERLAY, pile, t, jeu.level, 0);
                 pile.popPose();
             }
         } catch (RuntimeException e) {
@@ -679,9 +694,15 @@ public final class VoraceClient implements ClientModInitializer {
                         } else if (Double.isNaN(x)) return;
                         lumiere = LevelRenderer.getLightColor(monde, BlockPos.containing(x, y + 1.0, z));
                     }
+                    float rouge = 0f;
+                    if (!m.porte && (porteur != null ? porteur : monde.getEntity(m.base)) instanceof LivingEntity vivant
+                        && !(vivant instanceof Player) && vivant.hurtTime > 0) {
+                        // (0.11.2) coup reçu : rouge franc qui s'efface pendant les 10 tics de l'animation de dégâts du jeu
+                        rouge = Math.max(0f, Math.min(1f, (vivant.hurtTime - partiel) / Math.max(1f, vivant.hurtDuration)));
+                    }
                     aDessiner.add(new Dessin(objet, CONTEXTES[m.contexte >= 0 && m.contexte < CONTEXTES.length ? m.contexte : 0],
                         new Matrix4f().translation(translation).rotate(gauche).scale(echelle).rotate(droite), x, y, z,
-                        m.lumiere ? LightTexture.FULL_BRIGHT : lumiere));
+                        m.lumiere ? LightTexture.FULL_BRIGHT : lumiere, rouge));
                 }
 
                 @Override

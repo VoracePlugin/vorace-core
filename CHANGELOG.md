@@ -1,9 +1,9 @@
 # Journal des changements
 
-## mod 0.12.0 (14 déc.) — nos effets maison à la place des particules de Minecraft
+## 1.30.0 (14 déc.) — mod 0.12.0 : nos effets maison à la place des particules de Minecraft
 
-Demande d'Antoine (14 déc. : « je veux qu'on n'utilise aucune particule de Minecraft […] crée un catalogue »). Le plugin
-ne change pas (Vorace 1.29.1) : tout se passe dans le mod.
+Demande d'Antoine (14 déc. : « je veux qu'on n'utilise aucune particule de Minecraft […] crée un catalogue »). Tout se
+passe dans le mod ; le plugin ne change pas (contient 1.29.2 des mobs).
 - `ParticulesBabel` : catalogue de 22 effets (étincelle, impact, balayage, blessure, sang, onde, éclats de sol, poussière,
   fumée, lueur, rage, soin, braise, âme, arcane, givre, arc électrique, pétales, éclaboussure, déflagration, bénédiction,
   poudre colorée), en pixels de 1/16 de bloc face à la caméra, couleurs par paliers, lueur douce pour ce qui brille, la
@@ -12,6 +12,14 @@ ne change pas (Vorace 1.29.1) : tout se passe dans le mod.
   son effet ; les autres restent celles du jeu. Les étincelles des coups critiques (émetteur sur l'entité), le totem et
   la fumée d'un mob qui meurt aussi. Les particules du décor faites par le jeu (torches, pluie, blocs cassés) ne changent pas.
 - `/voracemod particules` coupe ou remet le remplacement ; `/voracemod` donne les compteurs.
+
+## 1.29.2 (14 déc.) — mod 0.11.2 : on voit quand on touche un mob
+
+- Un mob dessiné par le mod rougit quand il prend un coup, comme une créature du jeu (le jeu ne teinte pas un objet
+  dessiné : `Teinte` rougit chaque sommet pendant le `hurtTime` de son entité de base).
+- Le jeu vise un mob dessiné par le mod sur la largeur de son corps (`EntityPickMixin` : `getPickRadius` + jusqu'à 0,6 bloc,
+  d'après la plus petite largeur x/z des cubes du modèle, `Lecteur.demiLargeurMob`). Le serveur accepte ces coups (il ne
+  vérifie que la distance à la boîte, 3 blocs de marge).
 
 ## 1.29.1 (14 déc.) — mod 0.11.1 : retours d'Antoine sur les mobs
 
