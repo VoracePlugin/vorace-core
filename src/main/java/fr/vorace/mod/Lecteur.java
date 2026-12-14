@@ -198,6 +198,8 @@ public final class Lecteur {
     private final Map<Integer, Float> largeursMobs = new HashMap<>();
     /** Zones d'attaque annoncées au sol. */
     private final Signaux signaux = new Signaux();
+    /** (1.30.0) Grands effets reçus depuis la dernière image (le mod les reprend et vide la liste). */
+    private final List<Protocole.Effet> effets = new ArrayList<>();
     /** Mobs morts qui s'effondrent et s'effritent après leur fin. */
     private final List<Cadavre> cadavres = new ArrayList<>();
     /** Réglages du joueur (/voracemod) : pieds posés, yeux qui luisent, détails allégés au loin, éclats des morts. */
@@ -205,6 +207,11 @@ public final class Lecteur {
     /** Au-delà de ces distances (blocs) : poses recalculées une image sur 2 (sur 3), petits os plus dessinés. */
     public static final double LOIN_2 = 24, LOIN_3 = 40, LOIN_PETITS = 40, LOIN_PIEDS = 32, LOIN_YEUX = 48;
     private int allegesDerniereImage, cachesDerniereImage;
+
+    /** (1.30.0) Grands effets reçus depuis la dernière image : à prendre puis vider. */
+    public List<Protocole.Effet> effets() {
+        return effets;
+    }
 
     public Signaux signaux() {
         return signaux;
@@ -357,6 +364,7 @@ public final class Lecteur {
         demiLargeurs.clear();
         largeursMobs.clear();
         signaux.vider();
+        effets.clear();
         cadavres.clear();
         annonce = null;
         prediction = null;
@@ -678,6 +686,9 @@ public final class Lecteur {
                     i.mortAnimee = v[1] != 0;
                     i.etat = 0;
                 }
+            }
+            case Protocole.EFFET -> {
+                if (effets.size() < 64) effets.add(Protocole.lireEffet(message));
             }
             case Protocole.SIGNAL -> signaux.recevoir(Protocole.lireSignal(message), maintenantNs);
             case Protocole.SIGNAL_FIN -> {

@@ -353,6 +353,23 @@ public final class VoraceAPI {
         return plugin.modClient().signal(id, centre, f, direction, rayon, largeur, couleur, dureeTics, ecouleTics);
     }
 
+    /**
+     * (1.30.0) Un grand effet maison dessiné par le mod des joueurs proches (ultimes : « aube », « colosse », « tempete »,
+     * « avatar »), en pixels comme les sorts.
+     *
+     * @param nom     le nom de l'effet
+     * @param lieu    le point au sol (centre de la zone) ; si {@code suivie} n'est pas nul, l'effet la suit
+     * @param dir     direction au sol (peut être nulle)
+     * @param rayon   rayon de la zone (blocs)
+     * @param duree   durée (secondes) : incantation de l'Aube, tempête, aura de l'Avatar
+     * @param couleur 0xRRGGBB, ou -1 pour la couleur de l'effet
+     * @return vrai si tous les joueurs proches le voient dessiné (les particules du plugin ne servent plus)
+     */
+    public static boolean effetMod(String nom, org.bukkit.Location lieu, org.bukkit.util.Vector dir, double rayon, double duree, int couleur,
+                                   org.bukkit.entity.Entity suivie) {
+        return plugin != null && plugin.modClient() != null && plugin.modClient().effet(nom, lieu, dir, rayon, duree, couleur, suivie);
+    }
+
     /** (1.29.0) Fin d'une zone annoncée par {@link #signalMob} : le coup tombe ({@code frappe}), ou l'attaque est annulée. */
     public static void finSignalMob(int id, boolean frappe) {
         if (plugin != null && plugin.modClient() != null) plugin.modClient().finSignal(id, frappe);

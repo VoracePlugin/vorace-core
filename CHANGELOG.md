@@ -12,6 +12,11 @@ passe dans le mod ; le plugin ne change pas (contient 1.29.2 des mobs).
   son effet ; les autres restent celles du jeu. Les étincelles des coups critiques (émetteur sur l'entité), le totem et
   la fumée d'un mob qui meurt aussi. Les particules du décor faites par le jeu (torches, pluie, blocs cassés) ne changent pas.
 - `/voracemod particules` coupe ou remet le remplacement ; `/voracemod` donne les compteurs.
+- **Grands effets** (message `EFFET`, `VoraceAPI.effetMod`) : les ultimes du Guerrier dessinés par le mod en pixels de
+  lumière (Matsuri Cœur 0.63.0) : « aube » (cercle de runes dorées, Épée de l'Aube qui tombe du ciel et se plante, colonne
+  de lumière, cadres qui montent), « colosse » (fissures qui rougeoient, trois ondes, éclats à la couleur du sol,
+  poussière), « tempete » (trois croissants d'acier qui tournent autour du joueur, vent qui tourbillonne), « avatar »
+  (éclat rouge, cercle de sang sous les pieds, aura de braises rouges). Envoyé aux mods 0.12.0 et plus.
 
 ## 1.29.2 (14 déc.) — mod 0.11.2 : on voit quand on touche un mob
 

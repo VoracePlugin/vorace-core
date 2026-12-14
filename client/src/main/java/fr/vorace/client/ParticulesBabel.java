@@ -2,6 +2,7 @@ package fr.vorace.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import fr.vorace.mod.Protocole;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -119,6 +120,7 @@ final class ParticulesBabel {
     void vider() {
         grains.clear();
         rages.clear();
+        ultimes.clear();
     }
 
     // ================================================================== ce qui arrive du jeu
@@ -493,6 +495,452 @@ final class ParticulesBabel {
         g.cols = new int[]{mel(coul, alea.nextBoolean() ? 0xFFFFFF : 0x000000, (float) e(0, 0.2))}; g.rebond = 0.35f; g.pal = 0.2f;
     }
 
+
+    // ================================================================== les grands effets (ultimes)
+
+    /** Un grand effet en cours (ultime) : son message, son point (qui suit l'entité), son âge. */
+    static final class Ultime {
+        final Protocole.Effet e;
+        double x, y, z;
+        float age, emis;
+        final long graine;
+        int etape;
+        /** Couleur du sol sous l'effet (éclats du Colosse). */
+        int sol = 0x808080;
+        /** Fissures du Colosse : pour chacune, les points (x, z) relatifs au centre. */
+        double[][][] fissures;
+
+        Ultime(Protocole.Effet e, long graine) {
+            this.e = e;
+            this.graine = graine;
+            x = e.x();
+            y = e.y();
+            z = e.z();
+        }
+
+        float duree() {
+            return Math.max(0.05f, e.duree());
+        }
+
+        float rayon() {
+            return Math.max(0.5f, e.rayon());
+        }
+    }
+
+    private final List<Ultime> ultimes = new ArrayList<>();
+    long ultimesEnTout;
+
+    /** Un grand effet arrive du serveur. */
+    void recevoir(Protocole.Effet e, ClientLevel monde) {
+        if (!actif || ultimes.size() >= 32) return;
+        Ultime u = new Ultime(e, alea.nextLong());
+        if (monde != null) {
+            if (e.entite() < 0) u.y = sol(monde, u.x, u.y + 0.6, u.z);
+            mp.set(u.x, u.y - 0.5, u.z);
+            try {
+                int c = monde.getBlockState(mp).getMapColor(monde, mp).col;
+                if (c != 0) u.sol = c;
+            } catch (RuntimeException ex) {
+                // couleur par défaut
+            }
+        }
+        ultimes.add(u);
+        ultimesEnTout++;
+    }
+
+    /** Fait vivre un grand effet pendant dt : il suit son entité et sème ses grains. Faux quand il est fini. */
+    private boolean pas(Ultime u, ClientLevel monde, float dt) {
+        if (u.e.entite() >= 0 && monde != null) {
+            Entity en = monde.getEntity(u.e.entite());
+            if (en != null) {
+                u.x = en.getX();
+                u.y = en.getY();
+                u.z = en.getZ();
+            }
+        }
+        float avant = u.age;
+        u.age += dt;
+        return switch (u.e.nom()) {
+            case "aube" -> aube(u, avant, dt);
+            case "colosse" -> colosse(u, monde, avant, dt);
+            case "tempete" -> tempete(u, avant, dt);
+            case "avatar" -> avatar(u, avant, dt);
+            default -> false;
+        };
+    }
+
+    /** Vrai une seule fois, quand l'âge passe l'instant t. */
+    private static boolean passe(Ultime u, float avant, float t) {
+        return avant < t && u.age >= t;
+    }
+
+    /** Combien de grains semer à cette image pour en avoir {@code parSeconde}. */
+    private static int debit(Ultime u, float dt, float parSeconde) {
+        u.emis += dt * parSeconde;
+        int n = (int) u.emis;
+        u.emis -= n;
+        return n;
+    }
+
+    // ---- Pilier de l'Aube : cercle de runes dorées pendant l'incantation, puis une colonne de lumière qui s'abat
+
+    private static final int[] AUBE = {0xFFFFFF, 0xFFF1B0, 0xFFD24A};
+
+    private boolean aube(Ultime u, float avant, float dt) {
+        float d = u.duree(), r = u.rayon();
+        if (u.age < d) {
+            for (int i = debit(u, dt, 45); i > 0; i--) {
+                double a = alea.nextDouble() * Math.PI * 2;
+                Grain g = grain(u.x + Math.cos(a) * r, u.y + 0.05, u.z + Math.sin(a) * r);
+                if (g == null) break;
+                g.vy = e(0.6, 1.4); g.vie = (float) e(0.6, 1); g.t0 = 1.5f; g.t1 = 1; g.cols = LUEUR; g.lum = true; g.scint = true;
+            }
+        }
+        if (passe(u, avant, d)) {
+            flash(u.x, u.y + 1, u.z, 10, 40, 0.18f, new int[]{0xFFFFFF, 0xFFF1B0});
+            onde(u.x, u.y, u.z, r * 1.2, AUBE);
+            for (int i = 0; i < 70; i++) {
+                double a = alea.nextDouble() * Math.PI * 2, rr = Math.sqrt(alea.nextDouble()) * r;
+                Grain g = grain(u.x + Math.cos(a) * rr, u.y + e(0, 2), u.z + Math.sin(a) * rr);
+                if (g == null) break;
+                g.vy = e(2, 6); g.fr = 1.2f; g.vie = (float) e(0.9, 1.6); g.t0 = (float) e(1, 2.5); g.t1 = 1; g.cols = AUBE; g.lum = true; g.scint = true;
+            }
+            for (int i = 0; i < 24; i++) {
+                Grain g = grain(u.x, u.y + 0.3, u.z);
+                if (g == null) break;
+                double[] s = sphere(e(4, 8));
+                g.vx = s[0]; g.vy = Math.abs(s[1]) + 2; g.vz = s[2]; g.g = -10; g.fr = 1;
+                g.vie = (float) e(0.6, 1); g.t0 = 2; g.t1 = 1; g.cols = OR; g.lum = true;
+            }
+        }
+        if (u.age > d && u.age < d + 1.1f) {
+            // grains qui montent le long de la colonne
+            for (int i = debit(u, dt, 60); i > 0; i--) {
+                double a = alea.nextDouble() * Math.PI * 2, rr = r * 0.3 * Math.sqrt(alea.nextDouble());
+                Grain g = grain(u.x + Math.cos(a) * rr, u.y + e(0, 6), u.z + Math.sin(a) * rr);
+                if (g == null) break;
+                g.vy = e(4, 9); g.vie = (float) e(0.4, 0.8); g.t0 = 1.5f; g.t1 = 1; g.cols = AUBE; g.lum = true;
+            }
+        }
+        return u.age < d + 1.5f;
+    }
+
+    // ---- Frappe du colosse : le sol se brise (fissures qui rougeoient), ondes, éclats du sol, poussière
+
+    private static final int[] COLOSSE_ONDE = {0xFFFFFF, 0xFFE6B0, 0xC9A06A};
+    private static final int[] BRUN = {0xB59A78, 0x8D7658, 0x5E4E3A};
+
+    private boolean colosse(Ultime u, ClientLevel monde, float avant, float dt) {
+        float r = u.rayon();
+        if (u.fissures == null) {
+            Random h = new Random(u.graine);
+            int n = 9 + h.nextInt(4);
+            u.fissures = new double[n][][];
+            for (int k = 0; k < n; k++) {
+                double a = (k + h.nextDouble() * 0.6) * Math.PI * 2 / n, l = r * (0.65 + h.nextDouble() * 0.4);
+                int pas = (int) Math.max(6, l * 6);
+                double[][] pts = new double[pas + 1][2];
+                double x = 0, z = 0;
+                for (int i = 0; i <= pas; i++) {
+                    pts[i][0] = x;
+                    pts[i][1] = z;
+                    double b = a + (h.nextDouble() - 0.5) * 1.1;
+                    x += Math.cos(b) * l / pas;
+                    z += Math.sin(b) * l / pas;
+                }
+                u.fissures[k] = pts;
+            }
+        }
+        if (u.etape == 0) {
+            u.etape = 1;
+            flash(u.x, u.y + 0.4, u.z, 12, 44, 0.16f, new int[]{0xFFFFFF, 0xFFF1C0});
+            onde(u.x, u.y, u.z, r, COLOSSE_ONDE);
+            for (int i = 0; i < 60; i++) {
+                double a = alea.nextDouble() * Math.PI * 2, rr = alea.nextDouble() * r * 0.7;
+                Grain g = grain(u.x + Math.cos(a) * rr, u.y + 0.15, u.z + Math.sin(a) * rr);
+                if (g == null) break;
+                g.vx = Math.cos(a) * e(1, 4); g.vy = e(3, 8); g.vz = Math.sin(a) * e(1, 4); g.g = -20;
+                g.vie = (float) e(0.9, 1.4); g.t0 = (float) e(2, 4.5); g.t1 = 2; g.rebond = 0.3f; g.pal = 0.2f;
+                g.cols = new int[]{mel(u.sol, alea.nextBoolean() ? 0xFFFFFF : 0x000000, (float) e(0, 0.25))};
+            }
+            for (int i = 0; i < 36; i++) {
+                double a = i * Math.PI * 2 / 36;
+                Grain g = grain(u.x + Math.cos(a) * 0.6, u.y + 0.2, u.z + Math.sin(a) * 0.6);
+                if (g == null) break;
+                g.vx = Math.cos(a) * e(4, 7); g.vy = e(0.3, 1); g.vz = Math.sin(a) * e(4, 7); g.fr = 2.2f;
+                g.vie = (float) e(0.9, 1.4); g.t0 = 3; g.t1 = 8; g.cols = POUSSIERE; g.pal = 0.7f;
+            }
+            for (int i = 0; i < 14; i++) {
+                Grain g = grain(u.x + e(-0.5, 0.5), u.y + 0.3, u.z + e(-0.5, 0.5));
+                if (g == null) break;
+                g.vx = e(-0.4, 0.4); g.vy = e(1.5, 3.5); g.vz = e(-0.4, 0.4); g.fr = 1.5f;
+                g.vie = (float) e(1, 1.6); g.t0 = 4; g.t1 = 10; g.cols = BRUN; g.pal = 0.8f; g.tour = (float) e(-2, 2);
+            }
+        }
+        if (passe(u, avant, 0.12f)) onde(u.x, u.y, u.z, r * 0.6, BRUN);
+        if (passe(u, avant, 0.25f)) onde(u.x, u.y, u.z, r * 1.15, new int[]{0xFFE6B0, 0xC9A06A});
+        return u.age < Math.max(1.8f, u.duree());
+    }
+
+    // ---- Tempête de lames : trois croissants d'acier qui tournent autour de lui, un tourbillon de vent, la poussière
+
+    private boolean tempete(Ultime u, float avant, float dt) {
+        float r = u.rayon(), d = u.duree();
+        if (u.age < d) {
+            // le vent qui tourne et monte
+            for (int i = debit(u, dt, 70); i > 0; i--) {
+                double a = alea.nextDouble() * Math.PI * 2, rr = e(0.4, r * 0.9);
+                Grain g = grain(u.x + Math.cos(a) * rr, u.y + e(0, 0.4), u.z + Math.sin(a) * rr);
+                if (g == null) break;
+                double v = e(5, 9);
+                g.vx = -Math.sin(a) * v + Math.cos(a) * 0.8; g.vy = e(1.5, 3.5); g.vz = Math.cos(a) * v + Math.sin(a) * 0.8; g.fr = 2;
+                g.vie = (float) e(0.35, 0.6); g.t0 = (float) e(1, 2); g.t1 = 1; g.pal = 0.5f;
+                g.cols = alea.nextInt(3) == 0 ? ARGENT : new int[]{0xE6E2DA, 0xB8B3AA, 0x8E8A82};
+                g.lum = g.cols == ARGENT;
+            }
+            // la traînée des croissants : des étincelles d'acier qui restent un instant derrière les lames
+            double ang = u.age * Math.PI * 2 * 3;
+            for (int k = 0; k < 3; k++) {
+                double a = ang + k * Math.PI * 2 / 3;
+                for (int j = 0; j < 2; j++) {
+                    double b = a - j * 0.12;
+                    Grain g = grain(u.x + Math.cos(b) * r * 0.75, u.y + 1 + Math.sin(b * 2 + k) * 0.15, u.z + Math.sin(b) * r * 0.75);
+                    if (g == null) break;
+                    g.vie = 0.18f; g.t0 = 2; g.t1 = 1; g.cols = ARGENT; g.lum = true;
+                }
+            }
+            if (avant == 0 || (int) (avant / 0.12f) != (int) (u.age / 0.12f)) {
+                for (int i = 0; i < 3; i++) {
+                    double a = alea.nextDouble() * Math.PI * 2;
+                    Grain g = grain(u.x + Math.cos(a) * 0.5, u.y + 0.05, u.z + Math.sin(a) * 0.5);
+                    if (g == null) break;
+                    g.vx = Math.cos(a) * e(1.5, 3); g.vy = e(0.2, 0.6); g.vz = Math.sin(a) * e(1.5, 3); g.fr = 3;
+                    g.vie = (float) e(0.5, 0.8); g.t0 = 2; g.t1 = 5; g.cols = POUSSIERE; g.pal = 0.7f;
+                }
+            }
+        }
+        return u.age < d + 0.3f;
+    }
+
+    // ---- Avatar du sang : éclat rouge, cercle de sang sous ses pieds, puis une aura de braises rouges et noires
+
+    private static final int[] SANG_VIF = {0xFF5050, 0xFF1E1E, 0xA00010, 0x3A0006};
+
+    private boolean avatar(Ultime u, float avant, float dt) {
+        float d = Math.max(1.2f, u.duree());
+        if (u.etape == 0) {
+            u.etape = 1;
+            flash(u.x, u.y + 1.1, u.z, 10, 34, 0.16f, new int[]{0xFFFFFF, 0xFF6060});
+            onde(u.x, u.y, u.z, 3.5, new int[]{0xFF6060, 0xFF1E1E, 0x8A0010});
+            for (int i = 0; i < 40; i++) {
+                Grain g = grain(u.x, u.y + 1.1, u.z);
+                if (g == null) break;
+                double[] s = sphere(e(3, 7));
+                g.vx = s[0]; g.vy = s[1] * 0.7 + 1.5; g.vz = s[2]; g.g = -12; g.fr = 1.5f;
+                g.vie = (float) e(0.5, 0.9); g.t0 = (float) e(2, 3); g.t1 = 1; g.cols = SANG_VIF; g.rebond = 0; g.flaque = true;
+            }
+            sang(u.x, u.y + 1.3, u.z, 10);
+        }
+        // l'aura : braises rouges et noires qui montent autour de lui, plus fortes au début
+        float force = u.age < 1.2f ? 90 : 22;
+        for (int i = debit(u, dt, force); i > 0; i--) {
+            double a = alea.nextDouble() * Math.PI * 2, rr = e(0.25, 0.6);
+            Grain g = grain(u.x + Math.cos(a) * rr, u.y + e(0, 1.9), u.z + Math.sin(a) * rr);
+            if (g == null) break;
+            g.vx = Math.cos(a) * 0.2; g.vy = e(0.8, 1.8); g.vz = Math.sin(a) * 0.2;
+            g.vie = (float) e(0.4, 0.8); g.t0 = (float) e(1, 2); g.t1 = 1; g.cols = SANG_VIF; g.lum = alea.nextInt(4) != 0;
+        }
+        return u.age < d;
+    }
+
+    // ---- dessin des grands effets (ce qui n'est pas fait de grains : cercles, colonne, fissures)
+
+    private void dessiner(Ultime u) {
+        float t = u.age, d = u.duree(), r = u.rayon();
+        switch (u.e.nom()) {
+            case "aube" -> {
+                // cercle de runes : il monte en 0,25 s, tourne, brille fort à l'impact puis s'efface en 1 s
+                float a = t < d ? Math.min(1, t / 0.25f) : Math.max(0, 1 - (t - d) / 1.1f);
+                if (t >= d && t < d + 0.15f) a = 1.6f;
+                double y = u.y + 0.04;
+                anneau(u.x, y, u.z, r, (int) (r * 22), 1.5, t * 0.4, 0xFFD24A, a);
+                anneau(u.x, y, u.z, r - 0.18, (int) (r * 16), 1, -t * 0.4, 0xFFF1B0, a * 0.8f);
+                runes(u.x, y, u.z, r * 0.78, 12, -t * 0.6, 0xFFE08A, a);
+                cadre(u.x, y, u.z, r * 0.5, t * 0.9, 0xFFF1B0, a);
+                cadre(u.x, y, u.z, r * 0.5, t * 0.9 + Math.PI / 4, 0xFFD24A, a * 0.8f);
+                if (!voile) halo(u.x, y + 0.1, u.z, r * 0.6, 0xFFD24A, a * 0.3f);
+                // l'Épée de l'Aube : une épée de lumière qui tombe du ciel et se plante au centre (0,3 s avant l'impact)
+                if (t >= d - 0.3f && t < d + 1.6f) {
+                    float chute = Math.max(0, (d - t) / 0.3f);
+                    float ae = t < d + 1.2f ? 1 : Math.max(0, 1 - (t - d - 1.2f) / 0.4f);
+                    epee(u.x, u.y - 0.35 + 12 * chute * chute, u.z, Math.max(1, r * 0.55), ae);
+                }
+                if (t >= d) {
+                    // la colonne : elle tombe du ciel en 0,1 s, reste, puis s'amincit et s'éteint
+                    float k = t - d;
+                    double bas = u.y + Math.max(0, 16 * (1 - k / 0.1));
+                    float fin = k < 0.8f ? 1 : Math.max(0, 1 - (k - 0.8f) / 0.5f);
+                    double l = Math.min(1.4, r * 0.35) * (0.85 + 0.15 * Math.sin(k * 40)) * (0.4 + 0.6 * fin);
+                    colonne(u.x, bas, u.y + 16, u.z, l * 2.2, 0xFFD24A, 0.22f * fin);
+                    colonne(u.x, bas, u.y + 16, u.z, l, 0xFFF1B0, 0.6f * fin);
+                    colonne(u.x, bas, u.y + 16, u.z, l * 0.35, 0xFFFFFF, 0.95f * fin);
+                    // cadres de lumière qui montent le long de la colonne
+                    for (int i = 0; i < 5; i++) {
+                        double h = ((k * 6 + i * 2.4) % 12);
+                        cadre(u.x, u.y + h, u.z, l * 1.3, k * 3 + i, 0xFFF1B0, fin * (float) (1 - h / 12));
+                    }
+                }
+            }
+            case "colosse" -> {
+                // les fissures : sombres, avec un cœur qui rougeoit puis s'éteint ; tout s'efface à la fin
+                float a = t < 1.2f ? 1 : Math.max(0, 1 - (t - 1.2f) / 0.6f);
+                float braise = Math.max(0, 1 - t / 0.9f);
+                float ouvre = Math.min(1, t / 0.12f);
+                if (u.fissures == null) return;
+                for (double[][] f : u.fissures) {
+                    int n = (int) Math.ceil(f.length * ouvre);
+                    for (int i = 0; i + 1 < n; i++) {
+                        double[] p0 = f[i], p1 = f[i + 1];
+                        float ep = (float) (1 - i / (double) f.length);
+                        for (int s = 0; s < 3; s++) {
+                            double q = s / 3.0, x = u.x + p0[0] + (p1[0] - p0[0]) * q, z = u.z + p0[1] + (p1[1] - p0[1]) * q;
+                            if (voile) plat(x, u.y + 0.03, z, PX * (1 + ep * 1.5), 0x1A140E, a * 0.9f);
+                            else if (braise > 0) plat(x, u.y + 0.035, z, PX * (0.5 + ep), mel(0xFF7A2A, 0xFFE6B0, braise), braise * ep);
+                        }
+                    }
+                }
+            }
+            case "tempete" -> {
+                // trois croissants d'acier qui tournent (3 tours par seconde), chacun penché à sa façon
+                float a = Math.min(1, t / 0.15f) * (t < d ? 1 : Math.max(0, 1 - (t - d) / 0.3f));
+                double ang = t * Math.PI * 2 * 3;
+                for (int k = 0; k < 3; k++) {
+                    double a0 = ang + k * Math.PI * 2 / 3;
+                    for (int i = 0; i < 12; i++) {
+                        double b = a0 - i * 0.07, h = u.y + 1 + Math.sin(b * 2 + k) * 0.15 + (k - 1) * 0.25;
+                        double rr = r * 0.75 - Math.abs(i - 4) * 0.015;
+                        float al = a * (1 - i / 12f);
+                        face(u.x + Math.cos(b) * rr, h, u.z + Math.sin(b) * rr, PX * (i < 3 ? 1.2 : 0.8), 0, i < 2 ? 0xFFFFFF : 0xC8D6E4, voile ? al * 0.5f : al);
+                    }
+                }
+                anneau(u.x, u.y + 0.04, u.z, r, (int) (r * 18), 1, -t * 2, 0xB8B3AA, a * 0.5f);
+            }
+            case "avatar" -> {
+                // cercle de sang sous ses pieds : vif 1,2 s puis il reste à peine, en battant, jusqu'à la fin
+                float a = t < 1.2f ? Math.min(1, t / 0.15f) : 0.25f + 0.15f * (float) Math.sin(t * 6);
+                if (t > d - 0.5f) a *= Math.max(0, (d - t) / 0.5f);
+                double y = u.y + 0.04;
+                anneau(u.x, y, u.z, 1.6, 34, 1.5, t * 1.5, 0xFF1E1E, a);
+                runes(u.x, y, u.z, 1.25, 8, -t * 2, 0xFF5050, a);
+                cadre(u.x, y, u.z, 0.75, t * 3, 0xA00010, a);
+                if (!voile) halo(u.x, y + 0.1, u.z, 1.4, 0xFF1E1E, a * 0.3f);
+            }
+            default -> { }
+        }
+    }
+
+    /** n pixels à plat sur un cercle (taille en pixels de 1/16), tourné de rot. */
+    private void anneau(double x, double y, double z, double r, int n, double taille, double rot, int coul, float a) {
+        if (a <= 0.01f) return;
+        n = Math.max(8, n);
+        for (int i = 0; i < n; i++) {
+            double b = rot + i * Math.PI * 2 / n;
+            plat(x + Math.cos(b) * r, y, z + Math.sin(b) * r, PX * taille / 2, coul, voile ? Math.min(1, a) * 0.5f : Math.min(1, a));
+        }
+    }
+
+    /** Un cadre carré à plat (demi-côté r), en pixels espacés de 2/16, tourné de rot. */
+    private void cadre(double x, double y, double z, double r, double rot, int coul, float a) {
+        if (a <= 0.01f || r <= 0) return;
+        double cs = Math.cos(rot), sn = Math.sin(rot);
+        int n = (int) Math.max(2, r * 8);
+        for (int cote = 0; cote < 4; cote++) {
+            for (int i = 0; i < n; i++) {
+                double s = -r + 2 * r * i / n, px, pz;
+                switch (cote) {
+                    case 0 -> { px = s; pz = -r; }
+                    case 1 -> { px = r; pz = s; }
+                    case 2 -> { px = -s; pz = r; }
+                    default -> { px = -r; pz = -s; }
+                }
+                plat(x + px * cs - pz * sn, y, z + px * sn + pz * cs, PX * 0.6, coul, voile ? Math.min(1, a) * 0.5f : Math.min(1, a));
+            }
+        }
+    }
+
+    /** n runes en pixels couchées au sol sur un cercle, lisibles de l'extérieur, tournées de rot. */
+    private void runes(double x, double y, double z, double r, int n, double rot, int coul, float a) {
+        if (a <= 0.01f) return;
+        double cas = PX * 1.4;
+        for (int k = 0; k < n; k++) {
+            double b = rot + k * Math.PI * 2 / n;
+            double cx0 = x + Math.cos(b) * r, cz0 = z + Math.sin(b) * r;
+            double tx = -Math.sin(b), tz = Math.cos(b), rx = Math.cos(b), rz = Math.sin(b);   // tangente, rayon
+            String[] m = MOTIFS[RUNE + (int) ((k * 7 + 3) % 8)];
+            int h = m.length, w = m[0].length();
+            for (int j = 0; j < h; j++) {
+                for (int i = 0; i < w; i++) {
+                    if (m[j].charAt(i) != '#') continue;
+                    double u0 = (i - (w - 1) / 2.0) * cas, v0 = -(j - (h - 1) / 2.0) * cas;
+                    plat(cx0 + tx * u0 + rx * v0, y, cz0 + tz * u0 + rz * v0, cas / 2, coul, voile ? Math.min(1, a) * 0.5f : Math.min(1, a));
+                }
+            }
+        }
+    }
+
+    /** Une colonne verticale de lumière face à la caméra (de y0 à y1, large de l), lueur seulement. */
+    private void colonne(double x, double y0, double y1, double z, double l, int coul, float a) {
+        if (voile || a <= 0.01f || y1 <= y0) return;
+        double dx = x - cx, dz = z - cz, n = Math.sqrt(dx * dx + dz * dz);
+        double rx = n < 1e-4 ? 1 : -dz / n * l / 2, rz = n < 1e-4 ? 0 : dx / n * l / 2;
+        // en tranches, transparente aux deux bouts
+        int tranches = 8;
+        for (int i = 0; i < tranches; i++) {
+            double ya = y0 + (y1 - y0) * i / tranches, yb = y0 + (y1 - y0) * (i + 1) / tranches;
+            float aa = a * bout(i / (float) tranches), ab = a * bout((i + 1) / (float) tranches);
+            v(x - rx, ya, z - rz, coul, aa);
+            v(x + rx, ya, z + rz, coul, aa);
+            v(x + rx, yb, z + rz, coul, ab);
+            v(x - rx, yb, z - rz, coul, ab);
+            quads++;
+        }
+    }
+
+    /** L'Épée de l'Aube : une épée de lumière pointe en bas (pointe en y), face à la caméra, longue de 4,6 × e blocs. */
+    private void epee(double x, double y, double z, double e, float a) {
+        if (a <= 0.01f) return;
+        double lame = 3.2 * e;
+        // la pointe en trois marches, puis la lame
+        double[][] pieces = {
+            {0, 0.2, 0.12}, {0.2, 0.4, 0.26}, {0.4, 0.6, 0.36}, {0.6, lame / e, 0.44},       // lame (bas, haut, largeur) en unités de e
+            {lame / e, lame / e + 0.25, 1.5},                                                 // garde
+            {lame / e + 0.25, lame / e + 1.1, 0.18},                                          // poignée
+            {lame / e + 1.1, lame / e + 1.4, 0.36}};                                          // pommeau
+        for (int i = 0; i < pieces.length; i++) {
+            double y0 = y + pieces[i][0] * e, y1 = y + pieces[i][1] * e, w = pieces[i][2] * e;
+            int bord = i < 4 ? 0xFFD24A : 0xE0A030, coeur = i < 4 ? 0xFFFFFF : 0xFFE6A0;
+            rect(x, y0, y1, z, w, bord, voile ? a * 0.55f : a * 0.7f);
+            rect(x, y0, y1, z, w * 0.45, coeur, voile ? a * 0.6f : a);
+        }
+        if (!voile) halo(x, y + lame * 0.5, z, 1.6 * e, 0xFFD24A, a * 0.35f);
+    }
+
+    /** Un rectangle vertical face à la caméra (de y0 à y1, large de w). */
+    private void rect(double x, double y0, double y1, double z, double w, int coul, float a) {
+        if (a <= 0.01f || y1 <= y0) return;
+        double dx = x - cx, dz = z - cz, n = Math.sqrt(dx * dx + dz * dz);
+        double rx = n < 1e-4 ? w / 2 : -dz / n * w / 2, rz = n < 1e-4 ? 0 : dx / n * w / 2;
+        v(x - rx, y0, z - rz, coul, a);
+        v(x + rx, y0, z + rz, coul, a);
+        v(x + rx, y1, z + rz, coul, a);
+        v(x - rx, y1, z - rz, coul, a);
+        quads++;
+    }
+
+    private static float bout(float f) {
+        return Math.min(1, Math.min(f * 8, (1 - f) * 2.5f));
+    }
+
     // ================================================================== vie des grains
 
     private Grain grain(double x, double y, double z) {
@@ -594,11 +1042,15 @@ final class ParticulesBabel {
     void dessiner(WorldRenderContext contexte, ClientLevel monde, long ns) {
         float dt = dernierNs == 0 ? 0 : (float) Math.max(0, Math.min(0.05, (ns - dernierNs) / 1e9));
         dernierNs = ns;
-        if (grains.isEmpty()) return;
+        if (grains.isEmpty() && ultimes.isEmpty()) return;
+        for (Iterator<Ultime> it = ultimes.iterator(); it.hasNext(); ) {
+            Ultime u = it.next();
+            if (!pas(u, monde, dt)) it.remove();
+        }
         avancer(monde, dt);
         PoseStack pile = contexte.matrixStack();
         MultiBufferSource tampons = contexte.consumers();
-        if (pile == null || tampons == null || grains.isEmpty()) return;
+        if (pile == null || tampons == null || (grains.isEmpty() && ultimes.isEmpty())) return;
         Camera camera = contexte.camera();
         Vec3 cam = camera.getPosition();
         cx = cam.x;
@@ -610,6 +1062,7 @@ final class ParticulesBabel {
         for (int passe = 0; passe < 2; passe++) {
             voile = passe == 0;
             c = tampons.getBuffer(voile ? RenduVorace.VOILE : RenduVorace.LUEUR);
+            for (Ultime u : ultimes) dessiner(u);
             for (Grain g : grains) {
                 if (g.deb > 0) continue;
                 if (!voile && !g.lum) continue;

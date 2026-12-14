@@ -852,6 +852,8 @@ public final class ModClient implements PluginMessageListener, Listener {
 
     /** Version du mod qui sait les yeux, les jambes, la mort et les zones annoncées des mobs. */
     static final int[] MOD_MOBS = {0, 11, 0};
+    /** (1.30.0) Mod qui dessine les grands effets maison (message EFFET). */
+    static final int[] MOD_EFFETS = {0, 12, 0};
     private final Map<Integer, byte[]> detailsEcrits = new HashMap<>();
     /** Zones annoncées : qui les a reçues (pour leur dire la fin), et à quel tic. */
     private final Map<Integer, Object[]> signaux = new HashMap<>();
@@ -902,6 +904,32 @@ public final class ModClient implements PluginMessageListener, Listener {
         if (recus.isEmpty()) return 0;
         signaux.put(n, new Object[]{recus, ticImages});
         return tous ? n : -n;
+    }
+
+    /**
+     * (1.30.0) Un grand effet maison (ultime) : envoyé aux joueurs à moins de 64 blocs (plus le rayon) dont le mod le dessine.
+     *
+     * @return vrai si tous les joueurs à moins de 48 blocs le voient dessiné (le plugin n'a plus besoin de ses particules)
+     */
+    public boolean effet(String nom, Location lieu, org.bukkit.util.Vector dir, double rayon, double duree, int couleur, org.bukkit.entity.Entity suivie) {
+        if (!actif || nom == null || lieu == null || lieu.getWorld() == null) return false;
+        double dx = dir == null ? 0 : dir.getX(), dz = dir == null ? 1 : dir.getZ();
+        byte[] m = Protocole.effet(new Protocole.Effet(nom, suivie == null ? -1 : suivie.getEntityId(), lieu.getX(), lieu.getY(), lieu.getZ(),
+            (float) dx, (float) dz, (float) rayon, (float) duree, couleur));
+        boolean tous = true, un = false;
+        double loin = Math.max(64, rayon + 48);
+        for (Player p : lieu.getWorld().getPlayers()) {
+            double d2 = p.getLocation().distanceSquared(lieu);
+            if (d2 > loin * loin) continue;
+            Etat e = joueurs.get(p.getUniqueId());
+            if (e == null || !auMoins(e.version, MOD_EFFETS)) {
+                if (d2 < 48 * 48) tous = false;
+                continue;
+            }
+            envoyer(e, m);
+            un = true;
+        }
+        return un && tous;
     }
 
     /** Fin d'une zone annoncée : le coup tombe ({@code frappe}), ou l'attaque est annulée. */

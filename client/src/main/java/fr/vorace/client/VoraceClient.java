@@ -133,7 +133,7 @@ public final class VoraceClient implements ClientModInitializer {
             + " morceaux=" + dessinesEnTout + " corps=" + corpsDessines.size() + " corpsEnTout=" + corpsEnTout + " capes=" + capesEnTout + " quads=" + quadsEnTout + " images=" + images
             + " bras=" + (brasDuCorps ? "corps" : "jeu") + " carte=" + (carteEnMain(Minecraft.getInstance().player) ? "oui" : "non")
             + " erreurs=" + erreurs + " pilotage=" + (actif ? "oui" : "non") + " " + predictions() + " " + sorts() + " " + mobs()
-            + " effets=" + particules.vivants() + " remplacees=" + particules.remplacees + " grains=" + particules.grainsEnTout;
+            + " ultimes=" + particules.ultimesEnTout + " effets=" + particules.vivants() + " remplacees=" + particules.remplacees + " grains=" + particules.grainsEnTout;
     }
 
     /** (0.11.0) Mobs : allégés, hors de l'écran, morts qui s'effritent, éclats, zones annoncées. */
@@ -318,6 +318,10 @@ public final class VoraceClient implements ClientModInitializer {
                 if (erreurs++ < 5) JOURNAL.warn("Dessin des traînées impossible", e);
             }
             try {
+                if (!lecteur.effets().isEmpty()) {
+                    for (fr.vorace.mod.Protocole.Effet ef : lecteur.effets()) particules.recevoir(ef, Minecraft.getInstance().level);
+                    lecteur.effets().clear();
+                }
                 particules.dessiner(contexte, Minecraft.getInstance().level, System.nanoTime());
             } catch (RuntimeException e) {
                 particules.vider();

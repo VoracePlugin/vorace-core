@@ -119,6 +119,11 @@ public final class Protocole {
     public static final byte SIGNAL = 23;
     /** (1.29.0) Fin d'une zone annoncée : le coup tombe (éclair de la zone), ou l'attaque est annulée (elle s'efface). */
     public static final byte SIGNAL_FIN = 24;
+    /**
+     * (1.30.0) Un grand effet maison dessiné par le mod (ultime d'une classe : « aube », « colosse », « tempete », « avatar »),
+     * posé sur un point ou attaché à une entité, pour une durée donnée.
+     */
+    public static final byte EFFET = 25;
 
     /** État d'un modèle : le mob a une cible. */
     public static final int AGGRO = 1;
@@ -633,6 +638,33 @@ public final class Protocole {
      */
     public record Signal(int id, int forme, double x, double y, double z, float dx, float dz, float rayon, float largeur, int couleur,
                          int dureeMs, int ecouleMs) {}
+
+    /**
+     * (1.30.0) Un grand effet maison. {@code entite} : l'entité qu'il suit (-1 : posé au point) ; (dx, dz) : direction au sol ;
+     * {@code rayon} en blocs ; {@code duree} en secondes ; {@code couleur} 0xRRGGBB (-1 : celle de l'effet).
+     */
+    public record Effet(String nom, int entite, double x, double y, double z, float dx, float dz, float rayon, float duree, int couleur) {}
+
+    public static byte[] effet(Effet e) {
+        return ecrire(EFFET, o -> {
+            o.writeUTF(e.nom());
+            o.writeInt(e.entite());
+            o.writeDouble(e.x());
+            o.writeDouble(e.y());
+            o.writeDouble(e.z());
+            o.writeFloat(e.dx());
+            o.writeFloat(e.dz());
+            o.writeFloat(e.rayon());
+            o.writeFloat(e.duree());
+            o.writeInt(e.couleur());
+        });
+    }
+
+    public static Effet lireEffet(byte[] message) throws IOException {
+        DataInputStream i = contenu(message);
+        return new Effet(i.readUTF(), i.readInt(), i.readDouble(), i.readDouble(), i.readDouble(), i.readFloat(), i.readFloat(), i.readFloat(),
+            i.readFloat(), i.readInt());
+    }
 
     public static byte[] details(int cle, Details.Info d) {
         byte[] corps = ecrire((byte) 0, o -> {
