@@ -1,5 +1,13 @@
 # Journal des changements
 
+## 1.29.2 (14 déc.) — mod 0.11.2 : on voit quand on touche un mob
+
+- Un mob dessiné par le mod rougit quand il prend un coup, comme une créature du jeu (le jeu ne teinte pas un objet
+  dessiné : `Teinte` rougit chaque sommet pendant le `hurtTime` de son entité de base).
+- Le jeu vise un mob dessiné par le mod sur la largeur de son corps (`EntityPickMixin` : `getPickRadius` + jusqu'à 0,6 bloc,
+  d'après la plus petite largeur x/z des cubes du modèle, `Lecteur.demiLargeurMob`). Le serveur accepte ces coups (il ne
+  vérifie que la distance à la boîte, 3 blocs de marge).
+
 ## 1.29.1 (14 déc.) — mod 0.11.1 : retours d'Antoine sur les mobs
 
 - Yeux en combat plus visibles : cœur de lueur plus grand et plus fort (90 %), deux halos, posés un peu plus devant l'œil ;

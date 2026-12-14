@@ -193,6 +193,9 @@ public final class Lecteur {
     private final Map<Integer, Details.Info> details = new HashMap<>();
     private final Map<Integer, int[][]> arbres = new HashMap<>();
     private final Map<Integer, boolean[]> petits = new HashMap<>();
+    /** (0.11.2) Demi-largeur du corps de chaque squelette de mob (blocs, à la taille 1), et celle de chaque mob dessiné (par entité). */
+    private final Map<Integer, Float> demiLargeurs = new HashMap<>();
+    private final Map<Integer, Float> largeursMobs = new HashMap<>();
     /** Zones d'attaque annoncées au sol. */
     private final Signaux signaux = new Signaux();
     /** Mobs morts qui s'effondrent et s'effritent après leur fin. */
@@ -351,6 +354,8 @@ public final class Lecteur {
         details.clear();
         arbres.clear();
         petits.clear();
+        demiLargeurs.clear();
+        largeursMobs.clear();
         signaux.vider();
         cadavres.clear();
         annonce = null;
@@ -526,6 +531,7 @@ public final class Lecteur {
             case Protocole.SQUELETTE -> {
                 Map.Entry<Integer, ModeleBB> e = Protocole.lireSquelette(message);
                 squelettes.put(e.getKey(), e.getValue());
+                demiLargeurs.remove(e.getKey());
             }
             case Protocole.ANIMATION -> {
                 Map.Entry<Integer, Animation> e = Protocole.lireAnimation(message);
@@ -657,6 +663,7 @@ public final class Lecteur {
                 Map.Entry<Integer, Details.Info> e = Protocole.lireDetails(message);
                 details.put(e.getKey(), e.getValue());
                 petits.remove(e.getKey());
+                demiLargeurs.remove(e.getKey());
             }
             case Protocole.ETAT -> {
                 int[] v = Protocole.lireEtat(message);
@@ -802,6 +809,7 @@ public final class Lecteur {
         Vector3f t = new Vector3f(), e = new Vector3f();
         Quaternionf g = new Quaternionf();
         int pilotees = 0, alleges = 0, caches = 0;
+        largeursMobs.clear();
         double[] oeil = monde.oeil();
         Prediction pr = prediction;
         if (pr != null && maintenantNs - pr.departNs > PREDICTION_NS) {
@@ -896,6 +904,7 @@ public final class Lecteur {
             // (0.11.0) un mob dessiné par le mod : sa place dans le monde et sa distance à l'œil du joueur
             boolean mob = !i.morceaux.isEmpty() && !i.pantin.joueur() && siege == 0f;
             double[] ou = mob ? placeMonde(i, monde) : null;
+            if (mob && i.pantin.entiteBase() >= 0) largeursMobs.put(i.pantin.entiteBase(), demiLargeur(i.pantin.modele(), m) * taille);
             double distance = Double.MAX_VALUE;
             if (ou != null) {
                 if (oeil != null) distance = Math.sqrt(carre(ou[0] - oeil[0]) + carre(ou[1] - oeil[1]) + carre(ou[2] - oeil[2]));
@@ -964,6 +973,33 @@ public final class Lecteur {
     }
 
     /** Petits os d'un squelette (pas dessinés de loin), ou null s'il n'en a pas. */
+    /**
+     * (0.11.2) Demi-largeur du corps d'un mob dessiné par le mod (blocs), à cette image, ou 0. La boîte de coups du jeu est celle
+     * de l'entité de base (étroite : un zombie agrandi) : le jeu la vise un peu plus large, comme le modèle qu'on voit.
+     */
+    public float demiLargeurMob(int entite) {
+        Float l = largeursMobs.get(entite);
+        return l == null ? 0f : l;
+    }
+
+    /** Demi-largeur d'un squelette au repos : la plus petite des deux largeurs (x, z) de ses cubes, pour ne pas compter une arme tendue. */
+    private float demiLargeur(int cle, ModeleBB m) {
+        Float l = demiLargeurs.get(cle);
+        if (l != null) return l;
+        double x0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, z0 = Double.MAX_VALUE, z1 = -Double.MAX_VALUE;
+        for (ModeleBB.Partie p : m.parties()) {
+            for (ModeleBB.Cube c : p.cubes()) {
+                x0 = Math.min(x0, Math.min(c.de()[0], c.a()[0]));
+                x1 = Math.max(x1, Math.max(c.de()[0], c.a()[0]));
+                z0 = Math.min(z0, Math.min(c.de()[2], c.a()[2]));
+                z1 = Math.max(z1, Math.max(c.de()[2], c.a()[2]));
+            }
+        }
+        float v = x1 < x0 ? 0f : (float) (Math.min(x1 - x0, z1 - z0) / 32.0);
+        demiLargeurs.put(cle, v);
+        return v;
+    }
+
     private boolean[] petits(int cle, ModeleBB m) {
         Details.Info d = details.get(cle);
         if (d == null || d.petits().length == 0) return null;
