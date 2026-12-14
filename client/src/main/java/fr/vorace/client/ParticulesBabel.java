@@ -48,7 +48,14 @@ final class ParticulesBabel {
 
     // les formes
     private static final int TRAIT = 0, ECLAT = 1, LIGNE = 2, ANNEAU = 3, ETOILE = 4, BOUFFEE = 5, FLAMME = 6, TRACE = 7,
-        ZIG = 8, ARC = 9;
+        ZIG = 8, ARC = 9,
+        CUBE = 10, NUAGE = 11, FEU = 12, PETALE = 13, GOUTTE = 14, BOULE = 15, POINT = 16;
+
+    // palettes des flammes : cœur, corps, bord, bord en fin de vie
+    private static final int[] FEU_PAL = {0xFFF8D8, 0xFFC84A, 0xFF6A1A, 0xA8200C};
+    private static final int[] AME_PAL = {0xF0FFFF, 0x9FF0FF, 0x3EC8E0, 0x123A66};
+    private static final int[] SANG_PAL = {0xFFE0E0, 0xFF6060, 0xFF1E1E, 0x3A0006};
+    private static final int[] EXPLOSION = {0xFFF6D0, 0xFFC040, 0xFF7A20, 0xD8380C, 0x5A1808};
 
     /** Signes tracés au trait, dans un carré de -1 à 1 (y vers le bas, comme sur la planche). */
     private static final float[][][] RAGE = {
@@ -86,7 +93,8 @@ final class ParticulesBabel {
         float r0, r1;                // anneau : rayons ; arc : angles
         float[][][] pts;             // signe tracé
         int zig;
-        boolean lum = true, plat, scint, tache, pose, bat;
+        int[] pal;                   // flammes, boules de feu
+        boolean lum = true, plat, scint, tache, pose, bat, disparait;
     }
 
     private final List<Grain> grains = new ArrayList<>();
@@ -155,8 +163,12 @@ final class ParticulesBabel {
                 placer(p, x, y, z, dx, dy, dz, vitesse, seule);
                 un(monde, o, t, p, seule, i, m);
             }
-            if (t == ParticleTypes.SPLASH) anneau(x, y, z, 0.1f, 0.8f, 0.035f, 0.4f, 0x9FD8FF, true);
-            if (t == ParticleTypes.BLOCK && n >= 4) bouffee(x, y, z, 0, 0.2, 0, 0xCFC8BC, 0.35f, 0.2f, 0.9f, 0.9f);
+            if (t == ParticleTypes.SPLASH) {
+                anneau(x, y, z, 0.1f, 0.7f, 0.03f, 0.5f, 0x9FD8FF, true);
+                Grain r2 = anneau(x, y, z, 0.1f, 1.2f, 0.02f, 0.7f, 0x9FD8FF, true);
+                if (r2 != null) r2.deb = 0.15f;
+            }
+            if (t == ParticleTypes.BLOCK && n >= 4) nuage(x, y, z, 0, 0.25, 0, 0xD8D2C6, 0.35f, 0.2f, 0.8f, 1f);
         }
         remplacees++;
         return true;
@@ -168,14 +180,14 @@ final class ParticulesBabel {
         if (t == ParticleTypes.SMOKE || t == ParticleTypes.LARGE_SMOKE) return 7;
         if (t == ParticleTypes.END_ROD) return 9;
         if (t == ParticleTypes.HEART || t == ParticleTypes.HAPPY_VILLAGER) return 5;
-        if (t == ParticleTypes.FLAME || t == ParticleTypes.LAVA) return 9;
-        if (t == ParticleTypes.SOUL || t == ParticleTypes.SOUL_FIRE_FLAME) return 8;
+        if (t == ParticleTypes.FLAME || t == ParticleTypes.LAVA) return 7;
+        if (t == ParticleTypes.SOUL || t == ParticleTypes.SOUL_FIRE_FLAME) return 7;
         if (t == ParticleTypes.ENCHANT || t == ParticleTypes.WITCH || t == ParticleTypes.PORTAL || t == ParticleTypes.REVERSE_PORTAL) return 7;
         if (t == ParticleTypes.SNOWFLAKE) return 8;
         if (t == ParticleTypes.ELECTRIC_SPARK) return 4;
         if (t == ParticleTypes.CHERRY_LEAVES) return 9;
-        if (t == ParticleTypes.SPLASH) return 9;
-        if (t == ParticleTypes.DUST || t == ParticleTypes.DUST_COLOR_TRANSITION) return 10;
+        if (t == ParticleTypes.SPLASH) return 12;
+        if (t == ParticleTypes.DUST || t == ParticleTypes.DUST_COLOR_TRANSITION) return 16;
         if (t == ParticleTypes.BLOCK) return 12;
         return 0;
     }
@@ -203,13 +215,17 @@ final class ParticulesBabel {
         return true;
     }
 
-    /** La bouffée de fumée du jeu quand un mob meurt : quelques bouffées pâles, discrètes. */
+    /**
+     * La bouffée de fumée du jeu quand un mob meurt. Antoine (14 déc.) : pas d'effet spécial, le mob tombe et s'effrite
+     * (animation du modèle) ; seulement un peu de poussière au sol.
+     */
     boolean mort(Entity e) {
         if (!actif || e == null) return false;
         AABB b = e.getBoundingBox();
-        for (int i = 0; i < 5; i++) {
-            bouffee(b.minX + alea.nextDouble() * b.getXsize(), b.minY + alea.nextDouble() * b.getYsize() * 0.6, b.minZ + alea.nextDouble() * b.getZsize(),
-                e(-0.5, 0.5), e(0.2, 0.6), e(-0.5, 0.5), 0xCFC8BC, 0.45f, 0.12f, 0.4f, (float) e(0.7, 0.9));
+        for (int i = 0; i < 4; i++) {
+            Grain g = nuage(b.minX + alea.nextDouble() * b.getXsize(), b.minY + 0.1, b.minZ + alea.nextDouble() * b.getZsize(),
+                e(-0.6, 0.6), e(0.1, 0.3), e(-0.6, 0.6), 0xD8D2C6, 0.4f, 0.12f, (float) e(0.35, 0.5), (float) e(0.8, 1));
+            g.deb = (float) e(0, 0.2);
         }
         return true;
     }
@@ -233,8 +249,8 @@ final class ParticulesBabel {
     private void un(ClientLevel monde, ParticleOptions o, ParticleType<?> t, double[] p, boolean seule, int i, int n) {
         double x = p[0], y = p[1], z = p[2];
         if (t == ParticleTypes.CLOUD || t == ParticleTypes.POOF) {
-            bouffee(x, y, z, seule ? p[3] : e(-0.8, 0.8), (seule ? p[4] : 0) + e(0.2, 0.6), seule ? p[5] : e(-0.8, 0.8),
-                0xCFC8BC, 0.55f, 0.12f, 0.4f, (float) e(0.7, 0.9)).deb = (float) e(0, 0.12);
+            nuage(x, y, z, seule ? p[3] : e(-0.8, 0.8), (seule ? p[4] : 0) + e(0.2, 0.6), seule ? p[5] : e(-0.8, 0.8),
+                0xD8D2C6, 0.5f, 0.12f, 0.4f, (float) e(0.7, 0.9)).deb = (float) e(0, 0.12);
         } else if (t == ParticleTypes.SMOKE || t == ParticleTypes.LARGE_SMOKE) {
             boolean grosse = t == ParticleTypes.LARGE_SMOKE;
             Grain g = bouffee(x, y, z, e(-0.2, 0.2), e(0.8, 1.3), e(-0.2, 0.2), 0x3A3836, 0.7f, grosse ? 0.25f : 0.15f, grosse ? 0.65f : 0.5f, (float) e(1, 1.4));
@@ -248,18 +264,27 @@ final class ParticulesBabel {
             g.scint = true; g.deb = (float) e(0, 0.3);
         } else if (t == ParticleTypes.HEART || t == ParticleTypes.HAPPY_VILLAGER) {
             boolean coeur = t == ParticleTypes.HEART;
-            Grain g = trace(x, y, z, coeur ? COEUR : CROIX, coeur ? 0.14f : 0.12f, coeur ? 0xFF7A9A : 0x7DFFA0, 0.035f, 1.1f);
+            Grain g = trace(x, y, z, coeur ? COEUR : CROIX, coeur ? 0.14f : 0.12f, coeur ? 0xFF2A3A : 0x7DFFA0, 0.035f, 1.1f);
             if (g == null) return;
             g.vy = 0.7; g.balance = (float) e(0, 6); g.deb = i * 0.12f;
         } else if (t == ParticleTypes.FLAME || t == ParticleTypes.LAVA) {
-            Grain g = flamme(x, y, z, (float) e(0.15, 0.28), 0xFFF2B0, 0xFF7A1A, 0xA01E10);
+            if (t == ParticleTypes.LAVA || i % 3 == 2) {
+                // une braise qui monte (la lave : qui jaillit et retombe)
+                Grain b = point(x, y, z, e(-0.3, 0.3), e(1.2, 2.2), e(-0.3, 0.3), (float) e(0.015, 0.025), 0xFFB040, (float) e(0.6, 1));
+                if (b != null && t == ParticleTypes.LAVA) { b.vy = e(2, 4); b.g = -9; b.vx = e(-1, 1); b.vz = e(-1, 1); }
+                return;
+            }
+            Grain g = feu(x, y, z, (float) e(0.2, 0.34), FEU_PAL);
             if (g == null) return;
-            g.vx = e(-0.15, 0.15); g.vy = e(1, 1.8); g.vz = e(-0.15, 0.15); g.deb = (float) e(0, 0.3);
-            if (t == ParticleTypes.LAVA) { g.vy = e(2, 4); g.g = -9; g.vx = e(-1, 1); g.vz = e(-1, 1); }
+            g.vx = e(-0.1, 0.1); g.vy = e(0.5, 1); g.vz = e(-0.1, 0.1); g.deb = (float) e(0, 0.3);
         } else if (t == ParticleTypes.SOUL || t == ParticleTypes.SOUL_FIRE_FLAME) {
-            Grain g = flamme(x, y, z, (float) e(0.14, 0.24), 0xE8FFFF, 0x3EC8E0, 0x123A66);
+            if (i % 3 == 2) {
+                point(x, y, z, 0, e(0.8, 1.4), 0, 0.018f, 0x9FF0FF, 1);
+                return;
+            }
+            Grain g = feu(x, y, z, (float) e(0.18, 0.3), AME_PAL);
             if (g == null) return;
-            g.vy = e(0.7, 1.2); g.balance = (float) e(0, 6); g.deb = (float) e(0, 0.3);
+            g.vy = e(0.5, 1); g.vie = 0.9f; g.balance = (float) e(0, 6); g.deb = (float) e(0, 0.3);
         } else if (t == ParticleTypes.ENCHANT || t == ParticleTypes.WITCH || t == ParticleTypes.PORTAL || t == ParticleTypes.REVERSE_PORTAL) {
             // une rune qui part d'un peu plus loin et converge vers le point
             double[] d = sphere(e(1.1, 1.6));
@@ -283,14 +308,12 @@ final class ParticulesBabel {
             g.vie = 0.14f; g.l = (float) e(0.5, 0.9); g.rot = (float) e(0, Math.PI * 2); g.zig = 1 + alea.nextInt(1 << 20);
             g.deb = i * 0.09f; g.c = 0xFFFFFF; g.c2 = 0x7FE8FF;
         } else if (t == ParticleTypes.CHERRY_LEAVES) {
-            Grain g = eclat(x, y, z, 0.3, -0.4, 0.1, (float) e(0.07, 0.1), 0xFFD0E0, 0xE0709A, false);
-            if (g == null) return;
-            g.g = 0; g.fr = 0; g.vie = 1.6f; g.vr = 3; g.balance = (float) e(0, 6); g.rebond = -1; g.deb = (float) e(0, 0.6);
+            Grain g = petale(x, y, z);
+            if (g != null) g.deb = (float) e(0, 0.6);
         } else if (t == ParticleTypes.SPLASH) {
             double a = e(0, Math.PI * 2), h = e(1, 2.5);
-            Grain g = eclat(x, y, z, Math.cos(a) * h, e(3, 5), Math.sin(a) * h, (float) e(0.06, 0.1), 0xE8F8FF, 0x3A8AD8, true);
-            if (g == null) return;
-            g.g = -16; g.vie = 0.8f;
+            Grain g = goutte(x, y, z, Math.cos(a) * h, e(3, 5.2), Math.sin(a) * h, (float) e(0.035, 0.06), 0xEEFAFF, 0x3F97E6);
+            if (g != null) g.disparait = true;
         } else if (t == ParticleTypes.DUST || t == ParticleTypes.DUST_COLOR_TRANSITION) {
             int coul;
             float taille;
@@ -401,10 +424,10 @@ final class ParticulesBabel {
     void sang(double x, double y, double z, int n) {
         for (int i = 0; i < n; i++) {
             double a = e(0, Math.PI * 2), h = e(0.5, 2.5);
-            Grain g = eclat(x + e(-0.1, 0.1), y + e(-0.15, 0.15), z + e(-0.1, 0.1), Math.cos(a) * h, e(0.5, 2.5), Math.sin(a) * h,
-                (float) e(0.07, 0.12), 0xFF5A5A, 0x7A0610, false);
+            Grain g = goutte(x + e(-0.1, 0.1), y + e(-0.15, 0.15), z + e(-0.1, 0.1), Math.cos(a) * h, e(0.5, 2.5), Math.sin(a) * h,
+                (float) e(0.035, 0.055), 0xFF7070, 0x8A0A14);
             if (g == null) return;
-            g.g = -14; g.vie = 1; g.rebond = 0; g.tache = true; g.deb = (float) e(0, 0.15);
+            g.g = -14; g.tache = true; g.deb = (float) e(0, 0.15);
         }
     }
 
@@ -420,39 +443,50 @@ final class ParticulesBabel {
         }
     }
 
-    /** Déflagration : flash, sphère de traits orange, anneaux, éclats, fumée sombre qui reste. */
+    /**
+     * Déflagration : une vraie explosion. Flash, boule de feu qui gonfle (blanc, jaune, orange, rouge), onde de choc,
+     * débris, étincelles, puis une fumée noire qui monte.
+     */
     void deflagration(ClientLevel monde, double x, double y, double z) {
-        double yc = y + 0.9, s = sol(monde, x, y, z);
-        etoile(x, yc, z, 2.4f, 0.22f, 0xFFFFFF, 0xFFC070, 0.3f);
-        anneau(x, yc, z, 0.2f, 1.8f, 0.07f, 0.35f, 0xFFD090, false);
-        anneau(x, s + 0.05, z, 0.2f, 3f, 0.06f, 0.5f, 0xFFB060, true);
-        for (int i = 0; i < 22; i++) {
-            double[] d = sphere(e(6, 12));
-            trait(x, yc, z, d[0], d[1] * 0.8, d[2], (float) e(0.2, 0.35), (float) e(0.5, 0.9), (float) e(0.045, 0.065), 0xFFF2C0, 0xFF7A2A);
+        double yc = y + 0.8, s = sol(monde, x, y, z);
+        etoile(x, yc, z, 2.2f, 0.14f, 0xFFFFFF, 0xFFD090, 0.3f);
+        anneau(x, yc, z, 0.3f, 2.2f, 0.05f, 0.3f, 0xFFF0D0, false);
+        anneau(x, s + 0.05, z, 0.2f, 3.2f, 0.06f, 0.5f, 0xFFB060, true);
+        for (int i = 0; i < 11; i++) {
+            double[] d = sphere(e(0, 0.45));
+            Grain g = boule(x + d[0], yc - 0.2 + d[1] * 0.8, z + d[2], d[0] * 3, e(0.4, 1.4), d[2] * 3, (float) e(0.15, 0.3), (float) e(0.6, 1), (float) e(0.45, 0.75), false);
+            if (g != null) g.deb = (float) e(0, 0.08);
         }
-        for (int i = 0; i < 6; i++) {
-            Grain g = eclat(x, yc, z, e(-3, 3), e(1, 4), e(-3, 3), (float) e(0.1, 0.16), 0xFFE0A0, 0xC04A1A, true);
-            if (g != null) g.rebond = 0.3f;
+        for (int i = 0; i < 9; i++) {
+            Grain g = boule(x + e(-0.5, 0.5), y + e(0.5, 1.1), z + e(-0.5, 0.5), e(-0.3, 0.3), e(0.6, 1.2), e(-0.3, 0.3), 0.4f, (float) e(1.1, 1.6), (float) e(1.4, 2), true);
+            if (g != null) { g.fr = 0.6f; g.deb = (float) e(0.25, 0.45); }
         }
-        for (int i = 0; i < 7; i++) {
-            Grain g = bouffee(x + e(-0.6, 0.6), y + e(0.4, 1.2), z + e(-0.6, 0.6), e(-0.3, 0.3), e(0.4, 0.8), e(-0.3, 0.3),
-                0x2E2B29, 0.75f, 0.25f, 0.65f, (float) e(1.1, 1.5));
-            if (g == null) break;
-            g.fr = 0.8f; g.deb = (float) e(0.1, 0.25); g.vr = (float) e(-1.5, 1.5);
+        for (int i = 0; i < 8; i++) {
+            double a = e(0, Math.PI * 2), h = e(2, 4);
+            cube(x, y + 0.5, z, Math.cos(a) * h, e(3, 6), Math.sin(a) * h, (float) e(0.05, 0.09), 0x3A3532);
+        }
+        for (int i = 0; i < 14; i++) {
+            double[] d = sphere(e(6, 11));
+            Grain g = trait(x, yc, z, d[0], d[1] * 0.8, d[2], (float) e(0.25, 0.45), (float) e(0.25, 0.45), 0.035f, 0xFFF2C0, 0xFF7A2A);
+            g.g = -6;
         }
     }
 
-    /** Petite explosion : flash, quelques traits chauds, une bouffée. */
+    /** Petite explosion : flash, petite boule de feu, quelques étincelles, un peu de fumée. */
     void explosion(double x, double y, double z, boolean fumee) {
-        etoile(x, y, z, 1.1f, 0.16f, 0xFFFFFF, 0xFFC070, 0.2f);
-        for (int i = 0; i < 8; i++) {
+        etoile(x, y, z, 1.1f, 0.12f, 0xFFFFFF, 0xFFC070, 0.2f);
+        for (int i = 0; i < 4; i++) {
+            double[] d = sphere(e(0, 0.25));
+            boule(x + d[0], y + d[1], z + d[2], d[0] * 3, e(0.3, 0.9), d[2] * 3, 0.12f, (float) e(0.35, 0.55), (float) e(0.35, 0.55), false);
+        }
+        for (int i = 0; i < 6; i++) {
             double[] d = sphere(e(5, 9));
-            trait(x, y, z, d[0], d[1], d[2], (float) e(0.18, 0.28), (float) e(0.4, 0.7), 0.045f, 0xFFF2C0, 0xFF7A2A);
+            trait(x, y, z, d[0], d[1], d[2], (float) e(0.18, 0.28), (float) e(0.3, 0.5), 0.035f, 0xFFF2C0, 0xFF7A2A);
         }
         if (fumee) {
             for (int i = 0; i < 2; i++) {
-                Grain g = bouffee(x + e(-0.3, 0.3), y, z + e(-0.3, 0.3), 0, e(0.4, 0.8), 0, 0x2E2B29, 0.7f, 0.2f, 0.55f, 1.1f);
-                if (g != null) g.deb = 0.1f;
+                Grain g = boule(x + e(-0.3, 0.3), y, z + e(-0.3, 0.3), 0, e(0.4, 0.8), 0, 0.25f, 0.7f, 1.2f, true);
+                if (g != null) g.deb = 0.15f;
             }
         }
     }
@@ -480,14 +514,17 @@ final class ParticulesBabel {
     void poudre(double x, double y, double z, int coul, float taille) {
         int r = (coul >> 16) & 0xFF, v = (coul >> 8) & 0xFF, b = coul & 0xFF;
         if (r > 110 && v < 60 && b < 60) {
-            Grain g = eclat(x, y, z, e(-0.3, 0.3), e(-0.2, 0.6), e(-0.3, 0.3), (float) Math.max(0.05, 0.06 * taille), mel(coul, 0xFFFFFF, 0.3f), mel(coul, 0x200000, 0.5f), false);
+            Grain g = goutte(x, y, z, e(-0.3, 0.3), e(-0.2, 0.6), e(-0.3, 0.3), (float) Math.max(0.03, 0.035 * taille), mel(coul, 0xFFFFFF, 0.3f), mel(coul, 0x200000, 0.4f));
             if (g == null) return;
-            g.g = -12; g.vie = 1; g.rebond = 0; g.tache = true;
+            g.g = -12; g.tache = true;
             return;
         }
-        Grain g = eclat(x, y, z, e(-0.2, 0.2), e(-0.1, 0.3), e(-0.2, 0.2), (float) (e(0.05, 0.08) * Math.max(0.6, Math.min(2, taille))), 0xFFFFFF, coul, true);
-        if (g == null) return;
-        g.g = 0; g.fr = 0; g.vr = 2; g.vie = (float) e(0.7, 1.1); g.rebond = -1;
+        // une vraie poudre : de tout petits grains ronds qui flottent et scintillent
+        float t = (float) Math.max(0.6, Math.min(2, taille));
+        for (int i = 0; i < 2; i++) {
+            point(x + e(-0.08, 0.08), y + e(-0.08, 0.08), z + e(-0.08, 0.08), e(-0.15, 0.15), e(-0.05, 0.25), e(-0.15, 0.15),
+                (float) e(0.012, 0.026) * t, coul, (float) e(0.8, 1.3));
+        }
     }
 
     /** Éclat de sol : un vrai petit morceau du bloc (sa couleur), qui saute et rebondit, sans lumière. */
@@ -504,9 +541,7 @@ final class ParticulesBabel {
     }
 
     private void morceau(double x, double y, double z, double vx, double vy, double vz, int coul) {
-        Grain g = eclat(x, y, z, vx, vy, vz, (float) e(0.1, 0.18), mel(coul, 0xFFFFFF, 0.25f), mel(coul, 0x000000, 0.4f), false);
-        if (g == null) return;
-        g.g = -20; g.vie = (float) e(0.8, 1.2); g.rebond = 0.3f;
+        cube(x, y, z, vx, vy, vz, (float) e(0.05, 0.1), mel(coul, alea.nextBoolean() ? 0xFFFFFF : 0x000000, (float) e(0, 0.15)));
     }
 
     // ---------------------------------------------------------------- fabriques de formes
@@ -562,6 +597,73 @@ final class ParticulesBabel {
         Grain g = grain(FLAMME, x, y, z);
         if (g == null) return null;
         g.s0 = s; g.vie = (float) e(0.5, 0.7); g.c = c; g.c2 = c2; g.c3 = c3;
+        return g;
+    }
+
+    /** Un petit cube du bloc (demi-côté s), éclairé sur ses faces, qui tourne, saute et rebondit. */
+    private Grain cube(double x, double y, double z, double vx, double vy, double vz, float s, int coul) {
+        Grain g = grain(CUBE, x, y, z);
+        if (g == null) return null;
+        g.vx = vx; g.vy = vy; g.vz = vz; g.g = -20; g.fr = 0.4f; g.vie = (float) e(0.9, 1.3); g.s0 = s; g.c = coul; g.lum = false;
+        g.rebond = 0.3f; g.rot = (float) e(0, Math.PI * 2); g.vr = (float) e(6, 11) * (alea.nextBoolean() ? 1 : -1);
+        double[] a = sphere(1);
+        g.ax = a[0]; g.ay = a[1]; g.az = a[2];
+        return g;
+    }
+
+    /** Un petit nuage rond et doux (trois disques fondus), qui gonfle et se dissipe. */
+    private Grain nuage(double x, double y, double z, double vx, double vy, double vz, int c, float a, float s0, float s1, float vie) {
+        Grain g = grain(NUAGE, x, y, z);
+        if (g == null) return new Grain();
+        g.vx = vx; g.vy = vy; g.vz = vz; g.fr = 2; g.c = c; g.a = a; g.s0 = s0; g.s1 = s1; g.vie = vie; g.lum = false;
+        g.rot = (float) e(0, Math.PI * 2);
+        return g;
+    }
+
+    /** Une vraie flamme en goutte (bord, corps, cœur) qui danse ; pal = cœur, corps, bord, bord en fin de vie. */
+    private Grain feu(double x, double y, double z, float s, int[] pal) {
+        Grain g = grain(FEU, x, y, z);
+        if (g == null) return null;
+        g.s0 = s; g.vie = (float) e(0.6, 0.8); g.pal = pal; g.fr = 0.5f; g.r0 = (float) e(0, Math.PI * 2);
+        return g;
+    }
+
+    /** Un pétale de cerisier (encoche au bout) qui plane, tourne et se retourne. */
+    private Grain petale(double x, double y, double z) {
+        Grain g = grain(PETALE, x, y, z);
+        if (g == null) return null;
+        g.vx = 0.3; g.vy = -0.35; g.vz = 0.1; g.vie = 1.8f; g.s0 = 0.08f; g.c = 0xFFE2EC; g.c2 = 0xF27FA8; g.lum = false;
+        g.balance = (float) e(0, 6); g.rot = (float) e(0, Math.PI * 2); g.vr = (float) e(-3, 3);
+        g.r0 = (float) e(0, Math.PI * 2); g.r1 = (float) e(3, 6);
+        double[] a = sphere(1);
+        g.ax = a[0]; g.ay = Math.abs(a[1]) * 0.3 + 0.7; g.az = a[2];
+        double n = Math.sqrt(g.ax * g.ax + g.ay * g.ay + g.az * g.az);
+        g.ax /= n; g.ay /= n; g.az /= n;
+        return g;
+    }
+
+    /** Une vraie goutte (tête ronde, queue le long de sa vitesse, reflet clair). */
+    private Grain goutte(double x, double y, double z, double vx, double vy, double vz, float s, int c, int c2) {
+        Grain g = grain(GOUTTE, x, y, z);
+        if (g == null) return null;
+        g.vx = vx; g.vy = vy; g.vz = vz; g.g = -16; g.vie = 1.2f; g.s0 = s; g.c = c; g.c2 = c2; g.lum = false; g.rebond = 0;
+        return g;
+    }
+
+    /** Une boule de feu qui gonfle et passe du blanc au rouge (additive), ou de fumée noire qui monte. */
+    private Grain boule(double x, double y, double z, double vx, double vy, double vz, float s0, float s1, float vie, boolean fumee) {
+        Grain g = grain(BOULE, x, y, z);
+        if (g == null) return null;
+        g.vx = vx; g.vy = vy; g.vz = vz; g.fr = 2; g.s0 = s0; g.s1 = s1; g.vie = vie; g.lum = !fumee; g.pal = EXPLOSION;
+        g.c = 0x2A2725; g.a = 0.8f;
+        return g;
+    }
+
+    /** Un tout petit grain rond lumineux (poudre, braise). */
+    private Grain point(double x, double y, double z, double vx, double vy, double vz, float s, int c, float vie) {
+        Grain g = grain(POINT, x, y, z);
+        if (g == null) return null;
+        g.vx = vx; g.vy = vy; g.vz = vz; g.s0 = s; g.c = c; g.vie = vie; g.scint = true;
         return g;
     }
 
@@ -725,8 +827,8 @@ final class ParticulesBabel {
             }
             for (int i = 0; i < 14; i++) {
                 double a = i * Math.PI * 2 / 14 + e(-0.1, 0.1);
-                Grain g = bouffee(u.x + Math.cos(a) * 0.6, u.y + 0.2, u.z + Math.sin(a) * 0.6, Math.cos(a) * e(4, 7), e(0.3, 1), Math.sin(a) * e(4, 7),
-                    0xCFC8BC, 0.5f, 0.2f, 0.7f, (float) e(0.9, 1.4));
+                Grain g = nuage(u.x + Math.cos(a) * 0.6, u.y + 0.2, u.z + Math.sin(a) * 0.6, Math.cos(a) * e(4, 7), e(0.3, 1), Math.sin(a) * e(4, 7),
+                    0xD8D2C6, 0.5f, 0.2f, 0.7f, (float) e(0.9, 1.4));
                 g.fr = 2.2f;
             }
             for (int i = 0; i < 6; i++) {
@@ -755,8 +857,8 @@ final class ParticulesBabel {
             if (avant == 0 || (int) (avant / 0.15f) != (int) (u.age / 0.15f)) {
                 for (int i = 0; i < 2; i++) {
                     double a = alea.nextDouble() * Math.PI * 2;
-                    bouffee(u.x + Math.cos(a) * 0.5, u.y + 0.1, u.z + Math.sin(a) * 0.5, Math.cos(a) * e(1.5, 3), e(0.2, 0.6), Math.sin(a) * e(1.5, 3),
-                        0xCFC8BC, 0.45f, 0.12f, 0.45f, (float) e(0.5, 0.8));
+                    nuage(u.x + Math.cos(a) * 0.5, u.y + 0.1, u.z + Math.sin(a) * 0.5, Math.cos(a) * e(1.5, 3), e(0.2, 0.6), Math.sin(a) * e(1.5, 3),
+                        0xD8D2C6, 0.45f, 0.12f, 0.45f, (float) e(0.5, 0.8));
                 }
             }
         }
@@ -782,7 +884,7 @@ final class ParticulesBabel {
         if (u.age < d - 0.2f) {
             for (int i = debit(u, dt, force); i > 0; i--) {
                 double a = alea.nextDouble() * Math.PI * 2, rr = e(0.3, 0.6);
-                Grain g = flamme(u.x + Math.cos(a) * rr, u.y + e(0, 1.6), u.z + Math.sin(a) * rr, (float) e(0.1, 0.18), 0xFFC0C0, 0xFF1E1E, 0x3A0006);
+                Grain g = feu(u.x + Math.cos(a) * rr, u.y + e(0, 1.6), u.z + Math.sin(a) * rr, (float) e(0.12, 0.2), SANG_PAL);
                 if (g == null) break;
                 g.vy = e(0.8, 1.6); g.balance = (float) e(0, 6);
             }
@@ -1031,8 +1133,13 @@ final class ParticulesBabel {
             g.z += g.vz * dt;
             if (g.rebond >= 0 && g.vy < 0 && monde != null) {
                 double s = solSous(monde, g.x, g.y, g.z);
-                if (!Double.isNaN(s) && ny < s + 0.03) {
-                    ny = s + 0.03;
+                double bas = g.forme == CUBE ? g.s0 * 0.8 : 0;
+                if (!Double.isNaN(s) && ny < s + 0.03 + bas) {
+                    ny = s + 0.03 + bas;
+                    if (g.disparait) {
+                        it.remove();
+                        continue;
+                    }
                     if (g.tache) {
                         // la goutte s'écrase : elle reste à plat, s'étale un peu et s'efface
                         g.pose = true;
@@ -1152,14 +1259,7 @@ final class ParticulesBabel {
             case ECLAT -> {
                 double s = g.s0;
                 if (g.pose) {
-                    // tache au sol : un hexagone plat qui s'étale un peu
-                    double r = s * (1.1 + 0.4 * Math.min(1, k * 4));
-                    for (int i = 0; i < 6; i++) {
-                        double a0 = g.rot * 0.2 + i * Math.PI / 3, a1 = a0 + Math.PI / 3;
-                        double sy = i % 2 == 0 ? 1 : 0.75;
-                        quad(x, y, z, x, y, z, x + Math.cos(a0) * r, y, z + Math.sin(a0) * r * sy, x + Math.cos(a1) * r, y, z + Math.sin(a1) * r * sy,
-                            eclaire(g.c2, x, y, z), 0.85f * fade);
-                    }
+                    tache(g, x, y, z, s, k, fade);
                     return;
                 }
                 // triangle de verre qui tourne dans un plan qui bascule
@@ -1292,8 +1392,212 @@ final class ParticulesBabel {
                     pz = nz;
                 }
             }
+            case CUBE -> {
+                // un vrai petit cube : 6 faces tournées autour de son axe, éclairées d'en haut
+                double h = g.s0, ca = Math.cos(g.rot), sa = Math.sin(g.rot);
+                double[][] cs = new double[8][3];
+                for (int i = 0; i < 8; i++) {
+                    double[] q = {(i & 1) == 0 ? -h : h, (i & 2) == 0 ? -h : h, (i & 4) == 0 ? -h : h};
+                    double[] r = tourne(q, g.ax, g.ay, g.az, ca, sa);
+                    cs[i][0] = x + r[0]; cs[i][1] = y + r[1]; cs[i][2] = z + r[2];
+                }
+                int[][] faces = {{0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 6, 7, 5}};
+                double[][] normales = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
+                int base = eclaire(g.c, x, y, z);
+                for (int f = 0; f < 6; f++) {
+                    double[] n = tourne(normales[f], g.ax, g.ay, g.az, ca, sa);
+                    double l = Math.max(0, n[0] * -0.28 + n[1] * 0.87 + n[2] * 0.4);
+                    float sh = (float) (0.5 + 0.55 * l);
+                    int cf = sh >= 1 ? mel(base, 0xFFFFFF, sh - 1) : mel(0, base, sh);
+                    int[] q = faces[f];
+                    quad(cs[q[0]][0], cs[q[0]][1], cs[q[0]][2], cs[q[1]][0], cs[q[1]][1], cs[q[1]][2],
+                        cs[q[2]][0], cs[q[2]][1], cs[q[2]][2], cs[q[3]][0], cs[q[3]][1], cs[q[3]][2], cf, fade);
+                }
+            }
+            case NUAGE -> {
+                // trois disques doux qui se fondent, le haut un peu plus clair
+                double s = g.s0 + (g.s1 - g.s0) * ease(k);
+                float al = g.a * (float) Math.pow(1 - k, 1.3);
+                int coul = eclaire(g.c, x, y, z);
+                double[][] off = {{0, 0, 1}, {Math.cos(g.rot) * 0.45, Math.sin(g.rot) * 0.25 + 0.1, 0.75}, {Math.cos(g.rot + 2.4) * 0.5, Math.sin(g.rot + 2.4) * 0.2 + 0.05, 0.7}};
+                for (double[] o : off) {
+                    double px = x - gauche.x * o[0] * s + haut.x * o[1] * s, py = y - gauche.y * o[0] * s + haut.y * o[1] * s, pz = z - gauche.z * o[0] * s + haut.z * o[1] * s;
+                    disque(px, py, pz, s * o[2], mel(coul, 0xFFFFFF, 0.12f), al, coul, al * 0.7f, coul, 0);
+                }
+            }
+            case FEU -> {
+                double sc = g.s0 * (1 - k * 0.6);
+                double fl = 1 + 0.18 * Math.sin(g.age * 26 + g.r0) + 0.08 * Math.sin(g.age * 41 + g.r0 * 2);
+                double sw = Math.sin(g.age * 9 + g.r0) * sc * 0.35;
+                float f2 = k < 0.12f ? k / 0.12f : fade;
+                int[] pal = g.pal;
+                int bord = k < 0.6f ? pal[2] : pal[3];
+                if (lueur) {
+                    halo(x, y + sc * 0.6, z, sc * 1.6, pal[2], 0.3f * f2);
+                    goutteFeu(x, y, z, sc * 0.62, sc * 2.3 * fl, 0, sw, bord, 0.85f * f2);
+                    goutteFeu(x, y, z, sc * 0.42, sc * 1.6 * fl, sc * 0.02, sw, pal[1], 0.9f * f2);
+                }
+                goutteFeu(x, y, z, sc * 0.22, sc * 0.95 * fl, sc * 0.05, sw, pal[0], f2 * av);
+            }
+            case PETALE -> {
+                // pétale à plat dans son plan, qui tourne et se retourne (largeur × |cos|)
+                double s = g.s0, ca = Math.cos(g.rot), sa = Math.sin(g.rot);
+                double[] e1 = tourne(new double[]{1, 0, 0}, g.ax, g.ay, g.az, ca, sa);
+                double[] e2 = tourne(new double[]{0, 0, 1}, g.ax, g.ay, g.az, ca, sa);
+                double fl = Math.max(0.15, Math.abs(Math.cos(g.r0 + g.age * g.r1)));
+                double[][] contour = contourPetale();
+                int cb = eclaire(g.c2, x, y, z), ch = eclaire(g.c, x, y, z), cp = eclaire(0xFFF4F8, x, y, z);
+                for (int i = 0; i < contour.length; i++) {
+                    double[] a = contour[i], b = contour[(i + 1) % contour.length];
+                    double ax = x + e1[0] * a[0] * s * fl + e2[0] * a[1] * s, ay = y + e1[1] * a[0] * s * fl + e2[1] * a[1] * s, az = z + e1[2] * a[0] * s * fl + e2[2] * a[1] * s;
+                    double bx = x + e1[0] * b[0] * s * fl + e2[0] * b[1] * s, by = y + e1[1] * b[0] * s * fl + e2[1] * b[1] * s, bz = z + e1[2] * b[0] * s * fl + e2[2] * b[1] * s;
+                    int c0 = a[1] < -0.3 ? cp : a[1] > 0.5 ? cb : ch, c1 = b[1] < -0.3 ? cp : b[1] > 0.5 ? cb : ch;
+                    v(x, y, z, ch, fade);
+                    v(x, y, z, ch, fade);
+                    v(ax, ay, az, c0, fade);
+                    v(bx, by, bz, c1, fade);
+                    quads++;
+                }
+            }
+            case GOUTTE -> {
+                double s = g.s0;
+                if (g.pose) {
+                    tache(g, x, y, z, s * 1.6, k, fade);
+                    return;
+                }
+                double vx = g.vx, vy = g.vy, vz = g.vz, sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
+                if (sp < 1e-3) { vx = 0; vy = -1; vz = 0; sp = 1; }
+                double dx = vx / sp, dy = vy / sp, dz = vz / sp, L = s + Math.min(sp * 0.035, s * 4);
+                double mx = x - cx, my = y - cy, mz = z - cz;
+                double sx = dy * mz - dz * my, sy = dz * mx - dx * mz, sz = dx * my - dy * mx, n = Math.sqrt(sx * sx + sy * sy + sz * sz);
+                if (n < 1e-9) return;
+                sx /= n; sy /= n; sz /= n;
+                int c2 = eclaire(g.c2, x, y, z), c1 = eclaire(g.c, x, y, z);
+                // la queue, puis la tête ronde, puis le reflet
+                quad(x - dx * L, y - dy * L, z - dz * L, x - dx * L, y - dy * L, z - dz * L, x + sx * s, y + sy * s, z + sz * s, x - sx * s, y - sy * s, z - sz * s, c2, 0.25f * fade);
+                v(x - dx * L, y - dy * L, z - dz * L, c2, 0.15f * fade);
+                v(x - dx * L, y - dy * L, z - dz * L, c2, 0.15f * fade);
+                v(x + sx * s, y + sy * s, z + sz * s, c2, 0.95f * fade);
+                v(x - sx * s, y - sy * s, z - sz * s, c2, 0.95f * fade);
+                quads++;
+                disque(x, y, z, s, c2, 0.95f * fade, c2, 0.95f * fade, c2, 0.9f * fade);
+                disque(x + (sx - dx) * s * 0.3, y + (sy - dy) * s * 0.3, z + (sz - dz) * s * 0.3, s * 0.32, c1, 0.9f * fade, c1, 0.6f * fade, c1, 0);
+            }
+            case BOULE -> {
+                double s = g.s0 + (g.s1 - g.s0) * ease(k);
+                if (!g.lum) {
+                    float al = g.a * (k < 0.15f ? k / 0.15f : 1 - k);
+                    int c0 = eclaire(0x4A4542, x, y, z), c1 = eclaire(g.c, x, y, z);
+                    disque(x, y, z, s, c0, al, c1, al * 0.85f, c1, 0);
+                } else {
+                    int[] pal = g.pal;
+                    int i = Math.min(pal.length - 2, (int) (k * (pal.length - 1)));
+                    if (lueur) disque(x, y, z, s, pal[i], fade, pal[i + 1], 0.8f * fade, pal[i + 1], 0);
+                    else disque(x, y, z, s * 0.6, pal[i + 1], 0.35f * fade, pal[i + 1], 0.2f * fade, pal[i + 1], 0);
+                }
+            }
+            case POINT -> {
+                double s = g.s0 * (g.scint ? (0.65 + 0.35 * Math.abs(Math.sin(g.age * 11 + g.x * 13))) : 1);
+                if (lueur) halo(x, y, z, s * 3.5, g.c, 0.45f * fade);
+                disque(x, y, z, s, g.c, fade * av, g.c, fade * av, g.c, fade * av);
+                if (lueur) disque(x, y, z, s * 0.45, 0xFFFFFF, 0.7f * fade, 0xFFFFFF, 0.7f * fade, 0xFFFFFF, 0.7f * fade);
+            }
             default -> { }
         }
+    }
+
+    /** La tache d'une goutte écrasée : un rond plat qui s'étale un peu, à la lumière du lieu. */
+    private void tache(Grain g, double x, double y, double z, double s, float k, float fade) {
+        double r = s * (1.1 + 0.4 * Math.min(1, k * 4));
+        int coul = eclaire(g.c2, x, y, z);
+        int n = 10;
+        for (int i = 0; i < n; i++) {
+            double a0 = g.rot * 0.2 + i * Math.PI * 2 / n, a1 = a0 + Math.PI * 2 / n;
+            double r0 = r * (i % 3 == 0 ? 1.15 : 0.95), r1 = r * ((i + 1) % 3 == 0 ? 1.15 : 0.95);
+            quad(x, y, z, x, y, z, x + Math.cos(a0) * r0, y, z + Math.sin(a0) * r0 * 0.85, x + Math.cos(a1) * r1, y, z + Math.sin(a1) * r1 * 0.85, coul, 0.85f * fade);
+        }
+    }
+
+    /** Un disque face à la caméra : couleur au centre, à mi-rayon et au bord (pour les fondus doux). */
+    private void disque(double x, double y, double z, double r, int c0, float a0, int c1, float a1, int c2, float a2) {
+        if ((a0 <= 0.003f && a1 <= 0.003f) || r <= 0) return;
+        int n = 12;
+        double h = r * 0.55;
+        for (int i = 0; i < n; i++) {
+            double b0 = i * Math.PI * 2 / n, b1 = (i + 1) * Math.PI * 2 / n;
+            double u0x = gauche.x * Math.cos(b0) + haut.x * Math.sin(b0), u0y = gauche.y * Math.cos(b0) + haut.y * Math.sin(b0), u0z = gauche.z * Math.cos(b0) + haut.z * Math.sin(b0);
+            double u1x = gauche.x * Math.cos(b1) + haut.x * Math.sin(b1), u1y = gauche.y * Math.cos(b1) + haut.y * Math.sin(b1), u1z = gauche.z * Math.cos(b1) + haut.z * Math.sin(b1);
+            v(x, y, z, c0, a0);
+            v(x, y, z, c0, a0);
+            v(x + u0x * h, y + u0y * h, z + u0z * h, c1, a1);
+            v(x + u1x * h, y + u1y * h, z + u1z * h, c1, a1);
+            v(x + u0x * h, y + u0y * h, z + u0z * h, c1, a1);
+            v(x + u1x * h, y + u1y * h, z + u1z * h, c1, a1);
+            v(x + u1x * r, y + u1y * r, z + u1z * r, c2, a2);
+            v(x + u0x * r, y + u0y * r, z + u0z * r, c2, a2);
+            quads += 2;
+        }
+    }
+
+    /**
+     * Une flamme en goutte, debout, face à la caméra : base ronde de rayon r, pointe à la hauteur h (qui ondule de sw),
+     * le tout remonté de dy.
+     */
+    private void goutteFeu(double x, double y, double z, double r, double h, double dy, double sw, int coul, float a) {
+        if (a <= 0.003f) return;
+        double dx = x - cx, dz = z - cz, n = Math.sqrt(dx * dx + dz * dz);
+        double sx = n < 1e-4 ? -gauche.x : -dz / n, sz = n < 1e-4 ? -gauche.z : dx / n;
+        // contour (u à droite, v en haut) : pointe → flanc droit (Bézier) → demi-cercle du bas → flanc gauche
+        List<double[]> c = new ArrayList<>();
+        int m = 8;
+        for (int i = 0; i <= m; i++) {
+            double t = i / (double) m;
+            c.add(bezier(t, sw, h, sw * 0.6 + r * 0.25, h * 0.55, r * 1.05, r * 0.55, r, 0));
+        }
+        for (int i = 1; i < m; i++) {
+            double b = -Math.PI * i / m;
+            c.add(new double[]{Math.cos(b) * r, Math.sin(b) * r});
+        }
+        for (int i = 0; i <= m; i++) {
+            double t = i / (double) m;
+            c.add(bezier(t, -r, 0, -r * 1.05, r * 0.55, sw * 0.6 - r * 0.25, h * 0.55, sw, h));
+        }
+        double oy = y + dy, cvy = r * 0.3;
+        for (int i = 0; i + 1 < c.size(); i++) {
+            double[] p = c.get(i), q = c.get(i + 1);
+            v(x, oy + cvy, z, coul, a);
+            v(x, oy + cvy, z, coul, a);
+            v(x + sx * p[0], oy + p[1], z + sz * p[0], coul, a * (p[1] > h * 0.6 ? 0.5f : 1));
+            v(x + sx * q[0], oy + q[1], z + sz * q[0], coul, a * (q[1] > h * 0.6 ? 0.5f : 1));
+            quads++;
+        }
+    }
+
+    private static double[] bezier(double t, double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3) {
+        double u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+        return new double[]{a * x0 + b * x1 + c * x2 + d * x3, a * y0 + b * y1 + c * y2 + d * y3};
+    }
+
+    private static double[][] contourPetaleCache;
+
+    /** Le contour d'un pétale de cerisier, dans un carré de -1 à 1 (v vers le haut : la pointe encochée). */
+    private static double[][] contourPetale() {
+        if (contourPetaleCache != null) return contourPetaleCache;
+        List<double[]> c = new ArrayList<>();
+        int m = 7;
+        // base (0,-1) → flanc droit → lobe droit (0.18, 0.9), encoche (0, 0.62), lobe gauche, flanc gauche
+        for (int i = 0; i <= m; i++) c.add(bezier(i / (double) m, 0, -1, 0.95, -0.35, 0.75, 0.9, 0.18, 0.9));
+        c.add(new double[]{0, 0.62});
+        for (int i = 0; i < m; i++) c.add(bezier(i / (double) m, -0.18, 0.9, -0.75, 0.9, -0.95, -0.35, 0, -1));
+        contourPetaleCache = c.toArray(new double[0][]);
+        return contourPetaleCache;
+    }
+
+    /** Rotation de q autour de l'axe unitaire (ax, ay, az), d'angle (cos ca, sin sa) (Rodrigues). */
+    private static double[] tourne(double[] q, double ax, double ay, double az, double ca, double sa) {
+        double d = ax * q[0] + ay * q[1] + az * q[2];
+        double cx = ay * q[2] - az * q[1], cy = az * q[0] - ax * q[2], cz = ax * q[1] - ay * q[0];
+        return new double[]{q[0] * ca + cx * sa + ax * d * (1 - ca), q[1] * ca + cy * sa + ay * d * (1 - ca), q[2] * ca + cz * sa + az * d * (1 - ca)};
     }
 
     /** Un croissant lisse : arc de rayon R dans le plan (avant, côté), de l'angle a0 à a1, effilé aux deux bouts. */

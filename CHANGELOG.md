@@ -1,5 +1,19 @@
 # Journal des changements
 
+## 1.30.0 (14 déc.) — mod 0.12.2 : retours d'Antoine sur la planche
+
+Avis d'Antoine (14 déc. 16 h 26) : gardés tels quels fumée, lueur, rage, bénédiction, arcanes, givre, arcs électriques ;
+refaits (planche v3, même lien) :
+- éclats de sol = vrais petits cubes 3D éclairés sur leurs faces, à la couleur du bloc, qui tournent et rebondissent ;
+- poussière = petits nuages ronds et doux (trois disques fondus) ;
+- flammes et âmes = vraies flammes en goutte (bord, corps, cœur) qui dansent, avec quelques braises ;
+- pétales = vrais pétales de cerisier (encoche), qui planent, tournent et se retournent ;
+- éclaboussure = couronne de vraies gouttes (tête ronde, queue, reflet) et ronds dans l'eau ; le sang aussi en gouttes ;
+- déflagration = vraie explosion (boule de feu blanc → rouge, onde de choc, débris, étincelles, fumée noire qui monte) ;
+- poudre colorée = vraie poudre (tout petits grains ronds qui scintillent) ;
+- cœurs de soin en rouge ;
+- mort d'un monstre : plus d'effet, seulement un peu de poussière au sol (le modèle tombe et s'effrite).
+
 ## 1.30.0 (14 déc.) — mod 0.12.1 : effets maison en « lumière nette »
 
 Retour d'Antoine sur la 0.12.0 (14 déc. 14 h 40 : « ça fait moche, jeu basique […] pas du tout les DA du Babel »). Les
