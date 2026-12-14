@@ -1,7 +1,7 @@
 {
-  "version": "0.11.0",
-  "fichier": "mod/vorace-client-0.11.0.jar",
-  "sha256": "4de1fbbfb6461760307b9dc02e10563deaefb682cfd5ef3456f46f9601310e50",
+  "version": "0.11.1",
+  "fichier": "mod/vorace-client-0.11.1.jar",
+  "sha256": "9da37dc08f9916c6fc06bc6f6c9cba37c8141c5d797792a75ed383bc894efbf5",
   "minecraft": "1.21.4",
-  "source": "d3152590f3f22f6f6b42c472f6a89f9906957f1a"
+  "source": "fcd237528296ac57e0e8c8a1b6fff575f2661b31"
 }
