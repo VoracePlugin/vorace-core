@@ -1,5 +1,21 @@
 # Journal des changements
 
+
+## 1.30.1 (nuit du 15 au 16 déc.) — mod 0.13.0 : les ultimes des autres classes en effets maison
+
+- **Mod 0.13.0** : 24 nouveaux grands effets (message `EFFET`), dans la DA des ultimes du Guerrier (lumière nette, vraies
+  flammes, cubes du sol, nuages ronds, pétales, gouttes, arcs électriques). Leur nom est celui de l'animation de l'ultime :
+  Archer (fleche_traqueuse, baliste, fleche_de_l_astre : charge de lumière puis rayon de 30 blocs), Assassin
+  (requiem_des_lames : huit lames qui tournent ; lune_noire : lune noire cerclée de violet, ombres et entailles ; rapine ;
+  chasse_a_l_homme), Mage (convergence : cercle qui change de couleur, feu, eau, foudre, terre ; armee_des_morts ;
+  choeur_des_esprits ; grand_sceau), Prêtre (passage_des_ames, voute_des_fideles : voûte dorée), Spadassin (mille_petales,
+  lance_celeste : éclair bleu qui tombe, danse_des_cent_bottes, lames_de_l_ombre), Tank (forteresse : dôme de boucliers
+  dorés, bastion_inebranlable, egide_celeste : ailes de lumière, fend_la_terre : faille qui rougeoit), Pugiliste
+  (danse_du_phenix, chute_du_titan, mille_cometes). Les quatre du Guerrier répondent aussi au nom de leur animation
+  (pilier_de_l_aube, frappe_du_colosse, tempete_de_lames, avatar_du_sang), pour les classes avancées qui les reprennent.
+- **Équipement invisible** (`vorace:equipment/vide`) : le jeu refusait un équipement sans couche (« layers » vide, erreur dans
+  le journal) ; il a maintenant une couche qui pointe sur une image toute transparente.
+
 ## 1.30.0 (14 déc.) — mod 0.12.2 : retours d'Antoine sur la planche
 
 Avis d'Antoine (14 déc. 16 h 26) : gardés tels quels fumée, lueur, rage, bénédiction, arcanes, givre, arcs électriques ;

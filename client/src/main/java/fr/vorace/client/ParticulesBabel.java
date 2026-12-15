@@ -740,11 +740,11 @@ final class ParticulesBabel {
         float avant = u.age;
         u.age += dt;
         return switch (u.e.nom()) {
-            case "aube" -> aube(u, avant, dt);
-            case "colosse" -> colosse(u, avant);
-            case "tempete" -> tempete(u, avant, dt);
-            case "avatar" -> avatar(u, dt);
-            default -> false;
+            case "aube", "pilier_de_l_aube" -> aube(u, avant, dt);
+            case "colosse", "frappe_du_colosse" -> colosse(u, avant);
+            case "tempete", "tempete_de_lames" -> tempete(u, avant, dt);
+            case "avatar", "avatar_du_sang" -> avatar(u, dt);
+            default -> recette(u, avant, dt);   // (mod 0.13.0) ultimes des autres classes
         };
     }
 
@@ -892,12 +892,681 @@ final class ParticulesBabel {
         return u.age < d;
     }
 
+    // ================================================================== ultimes des autres classes (recettes)
+    //
+    // (mod 0.13.0) Les ultimes de l'Archer, de l'Assassin, du Mage, du Prêtre, du Spadassin, du Tank et du Pugiliste dans la
+    // même DA que ceux du Guerrier (lumière nette, vraies flammes, cubes du sol, nuages ronds). Le nom du grand effet est
+    // l'identifiant de la compétence (Matsuri Cœur 0.64.0) ; les instants suivent les anciens effets fx_* de leurs animations.
+
+    private static final int[] AME_CYAN = AME_PAL;
+    private static final int OMBRE = 0x241A33, VIOLET = 0xB48CFF, VIOLET_FONCE = 0x5B2FCF, CYAN = 0x7FE8FF, BLEU = 0x4AA8FF,
+        ROSE = 0xFF9FC4, VERT = 0x9CFF7A, VERT_FONCE = 0x2FA84F, ROUGE = 0xFF3A3A, ACIER = 0xA8C4E0, BOIS = 0x8A5A2B,
+        BRUN = 0x6E5E4A, POUSSIERE = 0xD8D2C6;
+
+    /** L'avant (dx, dz) de l'effet, à plat et normé. */
+    private static double[] avant(Ultime u) {
+        double fx = u.e.dx(), fz = u.e.dz(), n = Math.sqrt(fx * fx + fz * fz);
+        return n < 1e-4 ? new double[]{0, 1} : new double[]{fx / n, fz / n};
+    }
+
+    /** Opacité d'une forme qui apparaît en {@code entree} s à partir de t0 et s'efface en {@code sortie} s avant t1. */
+    private static float fondu(float t, float t0, float t1, float entree, float sortie) {
+        if (t < t0 || t > t1) return 0;
+        float a = entree <= 0 ? 1 : Math.min(1, (t - t0) / entree);
+        float b = sortie <= 0 ? 1 : Math.min(1, (t1 - t) / sortie);
+        return Math.max(0, Math.min(a, b));
+    }
+
+    /** Flash net : étoile à quatre branches et anneau fin debout. */
+    private void flash(double x, double y, double z, float s, int c, int c2) {
+        etoile(x, y, z, s, 0.2f, c, c2, 0.2f);
+        anneau(x, y, z, 0.2f, s * 0.9f, 0.04f, 0.3f, c2, false);
+    }
+
+    /** Traits qui jaillissent en étoile d'un point. */
+    private void jaillir(double x, double y, double z, int n, double v, int c, int c2) {
+        for (int i = 0; i < n; i++) {
+            double[] s = sphere(e(v * 0.6, v));
+            Grain g = trait(x, y, z, s[0], s[1] * 0.6 + 0.5, s[2], (float) e(0.2, 0.35), (float) e(0.35, 0.6), 0.035f, c, c2);
+            g.g = -4;
+        }
+    }
+
+    /** Le sol se soulève : onde, petits cubes à la couleur du sol, nuages ronds qui roulent, fumée. */
+    private void secousse(Ultime u, double x, double y, double z, double r, int c, int c2, int cubes) {
+        onde(x, y, z, r, c, c2);
+        for (int i = 0; i < cubes; i++) {
+            double a = alea.nextDouble() * Math.PI * 2, rr = alea.nextDouble() * r * 0.6;
+            morceau(x + Math.cos(a) * rr, y + 0.15, z + Math.sin(a) * rr, Math.cos(a) * e(1, 4), e(3, 7), Math.sin(a) * e(1, 4), u.sol);
+        }
+        for (int i = 0; i < 10; i++) {
+            double a = i * Math.PI * 2 / 10 + e(-0.15, 0.15);
+            Grain g = nuage(x + Math.cos(a) * 0.5, y + 0.2, z + Math.sin(a) * 0.5, Math.cos(a) * e(3, 6), e(0.3, 1), Math.sin(a) * e(3, 6),
+                POUSSIERE, 0.5f, 0.2f, 0.65f, (float) e(0.8, 1.3));
+            g.fr = 2.2f;
+        }
+    }
+
+    /** Bouffées d'ombre (fumée sombre et ronde) autour d'un point. */
+    private void ombre(double x, double y, double z, int n, float s) {
+        for (int i = 0; i < n; i++) {
+            Grain g = nuage(x + e(-0.4, 0.4), y + e(0.2, 1.6), z + e(-0.4, 0.4), e(-0.8, 0.8), e(0.2, 0.9), e(-0.8, 0.8),
+                OMBRE, 0.75f, s * 0.5f, s, (float) e(0.7, 1.1));
+            g.fr = 2;
+        }
+    }
+
+    /** Un croissant de lumière (lame) posé comme une entaille, qui s'efface vite. */
+    private void entaille(double x, double y, double z, double fx, double fz, float r, int c, int c2) {
+        Grain g = grain(ARC, x - fx * r * 0.6, y, z - fz * r * 0.6);
+        if (g == null) return;
+        double t = e(-0.6, 0.6), ct = Math.cos(t), st = Math.sin(t);
+        g.ax = fx; g.ay = 0; g.az = fz;
+        g.bx = -fz * ct; g.by = st; g.bz = fx * ct;
+        boolean sens = alea.nextBoolean();
+        g.r0 = sens ? -1.2f : 1.2f; g.r1 = -g.r0;
+        g.s0 = r; g.w = 0.3f; g.vie = 0.32f; g.c = c; g.c2 = c2;
+    }
+
+    /** Un arc électrique (zigzag) qui claque. */
+    private void claque(double x, double y, double z, float l, float deb) {
+        Grain g = grain(ZIG, x, y, z);
+        if (g == null) return;
+        g.vie = 0.16f; g.l = l; g.rot = (float) e(0, Math.PI * 2); g.zig = 1 + alea.nextInt(1 << 20);
+        g.deb = deb; g.c = 0xFFFFFF; g.c2 = 0x7FE8FF;
+    }
+
+    /** Une étoile filante qui tombe du ciel sur (x, y, z), puis claque. */
+    private void comete(double x, double y, double z, int c, int c2, float vie) {
+        double h = e(7, 10), dx = e(-2, 2), dz = e(-2, 2);
+        Grain g = trait(x + dx, y + h, z + dz, -dx / vie, -h / vie, -dz / vie, vie, 1.4f, 0.07f, c, c2);
+        g.fr = 0;
+        Grain t = etoile(x, y + 0.3, z, 0.9f, 0.18f, 0xFFFFFF, c2, 0);
+        if (t != null) t.deb = vie;
+    }
+
+    /** Fait vivre la recette d'un ultime (formes semées) ; faux quand il est fini ou inconnu. */
+    private boolean recette(Ultime u, float avant, float dt) {
+        float t = u.age, d = u.duree(), r = u.rayon();
+        double[] f = avant(u);
+        double fx = f[0], fz = f[1], x = u.x, y = u.y, z = u.z;
+        switch (u.e.nom()) {
+            // ------------------------------------------------------------ Archer
+            case "fleche_traqueuse" -> {
+                // la flèche serpente devant lui, en lumière verte, et laisse une traînée de feuilles de lumière
+                if (passe(u, avant, 0.4f)) flash(x, y + 1.4, z, 0.8f, 0xFFFFFF, VERT);
+                if (t >= 0.5f && t < 1.3f) {
+                    for (int i = debit(u, dt, 50); i > 0; i--) {
+                        double k = (t - 0.5f) * 30, ondule = Math.sin(k * 0.8) * 0.6;
+                        double px = x + fx * k - fz * ondule, pz = z + fz * k + fx * ondule;
+                        Grain g = point(px, y + 1.4 + Math.cos(k * 0.6) * 0.3, pz, e(-0.2, 0.2), e(0, 0.3), e(-0.2, 0.2), (float) e(0.03, 0.05), VERT, (float) e(0.4, 0.7));
+                        if (g == null) break;
+                    }
+                }
+                return t < 1.6f;
+            }
+            case "baliste" -> {
+                if (passe(u, avant, 0.3f)) {
+                    for (int i = 0; i < 6; i++) nuage(x + fx * 1.2 + e(-0.5, 0.5), y + 0.2, z + fz * 1.2 + e(-0.5, 0.5), e(-1, 1), e(0.2, 0.6), e(-1, 1), POUSSIERE, 0.5f, 0.2f, 0.6f, 0.9f);
+                }
+                if (passe(u, avant, 0.5f)) {
+                    for (int i = 0; i < 10; i++) cube(x + fx * 1.2, y + 0.4, z + fz * 1.2, e(-2, 2), e(2, 5), e(-2, 2), (float) e(0.04, 0.07), BOIS);
+                }
+                if (passe(u, avant, 0.8f)) {
+                    flash(x + fx * 1.2, y + 0.8, z + fz * 1.2, 1.2f, 0xFFFFFF, 0xFFE08A);
+                    anneau(x + fx * 1.2, y + 0.05, z + fz * 1.2, 0.2f, 2.2f, 0.05f, 0.5f, 0xFFE08A, true);
+                }
+                return t < 1.6f;
+            }
+            case "fleche_de_l_astre" -> {
+                // 1,5 s de charge : la lumière converge vers l'arc ; puis le rayon de 30 blocs (dessiné) et l'onde
+                double hx = x + fx * 0.7, hy = y + 1.45, hz = z + fz * 0.7;
+                if (t < 1.5f) {
+                    for (int i = debit(u, dt, 30 + t * 30); i > 0; i--) {
+                        double[] s = sphere(e(1.5, 2.5));
+                        Grain g = trait(hx + s[0], hy + s[1], hz + s[2], -s[0] * 3, -s[1] * 3, -s[2] * 3, 0.3f, 0.3f, 0.025f, 0xFFFFFF, 0xBFE8FF);
+                        g.fr = 0;
+                    }
+                }
+                if (passe(u, avant, 1.55f)) {
+                    flash(hx, hy, hz, 2.4f, 0xFFFFFF, 0xBFE8FF);
+                    for (int i = 0; i < 24; i++) {
+                        double k = e(1, 30);
+                        Grain g = etoile(hx + fx * k + e(-0.4, 0.4), hy + e(-0.4, 0.4), hz + fz * k + e(-0.4, 0.4), (float) e(0.2, 0.4), (float) e(0.4, 0.8), 0xFFFFFF, 0xBFE8FF, 0);
+                        if (g == null) break;
+                        g.scint = true; g.deb = (float) (k / 60);
+                    }
+                    nuage(x, y + 0.1, z, -fx * 3, 0.3, -fz * 3, POUSSIERE, 0.5f, 0.3f, 0.8f, 0.9f);
+                }
+                return t < 2.4f;
+            }
+            // ------------------------------------------------------------ Assassin
+            case "requiem_des_lames" -> {
+                if (passe(u, avant, 0.05f)) { flash(x, y + 1.1, z, 1.4f, 0xFFFFFF, VIOLET); ombre(x, y, z, 6, 0.6f); }
+                // les passes : une entaille toutes les 0,5 s sur le cercle
+                if (t < d && (int) (avant / 0.5f) != (int) (t / 0.5f)) {
+                    double a = alea.nextDouble() * Math.PI * 2;
+                    entaille(x + Math.cos(a) * r * 0.8, y + 1, z + Math.sin(a) * r * 0.8, -Math.sin(a), Math.cos(a), 1.2f, 0xFFFFFF, VIOLET);
+                }
+                return t < d + 0.3f;
+            }
+            case "lune_noire" -> {
+                if (passe(u, avant, 0.05f)) { flash(x, y + 1.2, z, 1.8f, 0xE8DDFF, VIOLET_FONCE); ombre(x, y, z, 8, 0.8f); }
+                // chaque disparition : une bouffée d'ombre et une entaille violette quelque part autour
+                for (float k : new float[]{0.26f, 0.64f, 1.02f, 1.3f}) {
+                    if (passe(u, avant, k)) {
+                        double a = alea.nextDouble() * Math.PI * 2, rr = e(1.5, r * 0.8);
+                        double px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr;
+                        ombre(px, y, pz, 4, 0.6f);
+                        entaille(px, y + 1, pz, Math.cos(a + 1.2), Math.sin(a + 1.2), 1.4f, 0xFFFFFF, VIOLET);
+                    }
+                }
+                return t < Math.max(1.8f, d);
+            }
+            case "rapine" -> {
+                if (passe(u, avant, 0.05f)) {
+                    // le corbeau : plumes noires qui partent devant
+                    for (int i = 0; i < 12; i++) {
+                        Grain g = trait(x + e(-0.3, 0.3), y + e(1, 1.8), z + e(-0.3, 0.3), fx * e(3, 6) + e(-1, 1), e(-0.5, 1), fz * e(3, 6) + e(-1, 1),
+                            (float) e(0.4, 0.7), (float) e(0.15, 0.25), 0.05f, OMBRE, 0x000000);
+                        g.lum = false;
+                    }
+                }
+                if (passe(u, avant, 0.46f)) {
+                    entaille(x + fx * 1.2, y + 0.35, z + fz * 1.2, fx, fz, 1.5f, 0xFFFFFF, ROUGE);
+                    sang(x + fx * 1.4, y + 0.5, z + fz * 1.4, 8);
+                }
+                if (passe(u, avant, 0.66f)) flash(x + fx * 1.2, y + 0.4, z + fz * 1.2, 0.9f, 0xFFFFFF, 0xFFD27A);
+                return t < 1.2f;
+            }
+            case "chasse_a_l_homme" -> {
+                if (passe(u, avant, 0.07f)) { flash(x, y + 1.6, z, 1.2f, 0xFFFFFF, ROUGE); rage(x, y + 2.3, z); }
+                // des traits rouges qui filent devant lui : la piste de la proie
+                if (t > 0.2f && t < 0.9f) {
+                    for (int i = debit(u, dt, 28); i > 0; i--) {
+                        double k = e(0.5, 2);
+                        Grain g = trait(x + fx * k + e(-0.6, 0.6), y + e(0.2, 1.8), z + fz * k + e(-0.6, 0.6), fx * 14, 0, fz * 14, 0.3f, 0.6f, 0.03f, 0xFFD0D0, ROUGE);
+                        g.fr = 0;
+                    }
+                }
+                return t < 1.2f;
+            }
+            // ------------------------------------------------------------ Mage
+            case "convergence" -> {
+                // sur la zone visée : cercle de runes (dessiné), puis feu, eau, foudre, terre (une vague toutes les 0,5 s)
+                if (passe(u, avant, 1.5f)) {
+                    flash(x, y + 1, z, 2.2f, 0xFFFFFF, 0xFFC070);
+                    for (int i = 0; i < 14; i++) {
+                        double[] s = sphere(e(0, r * 0.5));
+                        boule(x + s[0], y + 0.6 + Math.abs(s[1]) * 0.4, z + s[2], s[0], e(0.5, 1.5), s[2], 0.2f, (float) e(0.7, 1.1), (float) e(0.5, 0.8), false);
+                    }
+                    onde(x, y, z, r, 0xFFE0B0, 0xFF7A2A);
+                }
+                if (passe(u, avant, 2.0f)) {
+                    for (int i = 0; i < 40; i++) {
+                        double a = alea.nextDouble() * Math.PI * 2, h = e(1, 4), rr = alea.nextDouble() * r * 0.6;
+                        goutte(x + Math.cos(a) * rr, y + 0.3, z + Math.sin(a) * rr, Math.cos(a) * h, e(3, 7), Math.sin(a) * h, (float) e(0.04, 0.07), 0xEEFAFF, 0x3F97E6);
+                    }
+                    onde(x, y, z, r, 0xEEFAFF, 0x3F97E6);
+                }
+                if (passe(u, avant, 2.5f)) {
+                    flash(x, y + 1.5, z, 2.6f, 0xFFFFFF, 0x7FE8FF);
+                    for (int i = 0; i < 10; i++) claque(x + e(-r * 0.5, r * 0.5), y + e(0.3, 3), z + e(-r * 0.5, r * 0.5), (float) e(0.8, 1.6), (float) e(0, 0.3));
+                }
+                if (passe(u, avant, 3.0f)) secousse(u, x, y, z, r, 0xFFE6B0, 0xC9A06A, 28);
+                return t < 3.8f;
+            }
+            case "armee_des_morts" -> {
+                if (passe(u, avant, 0.5f)) { onde(x, y, z, Math.max(4, r), CYAN, VIOLET_FONCE); ombre(x, y, z, 6, 0.9f); }
+                // des âmes montent du sol pendant que l'armée se lève
+                if (t > 0.5f && t < 1.8f) {
+                    for (int i = debit(u, dt, 26); i > 0; i--) {
+                        double a = alea.nextDouble() * Math.PI * 2, rr = e(0.8, Math.max(4, r));
+                        Grain g = feu(x + Math.cos(a) * rr, y + 0.1, z + Math.sin(a) * rr, (float) e(0.14, 0.24), AME_CYAN);
+                        if (g == null) break;
+                        g.vy = e(0.8, 1.8); g.balance = (float) e(0, 6);
+                    }
+                }
+                return t < 2.6f;
+            }
+            case "choeur_des_esprits" -> {
+                if (passe(u, avant, 0.7f)) { flash(x, y + 1.3, z, 1.8f, 0xFFFFFF, CYAN); onde(x, y, z, r, 0xFFFFFF, CYAN); }
+                // les esprits tournent autour de lui en chantant : flammes d'âme et étoiles qui montent
+                if (t > 0.7f && t < d) {
+                    for (int i = debit(u, dt, 12); i > 0; i--) {
+                        double a = t * 1.4 + alea.nextInt(6) * Math.PI / 3, rr = r * e(0.55, 0.75);
+                        Grain g = feu(x + Math.cos(a) * rr, y + e(0.6, 1.6), z + Math.sin(a) * rr, (float) e(0.12, 0.18), AME_CYAN);
+                        if (g == null) break;
+                        g.vy = e(0.3, 0.8);
+                        Grain s = etoile(x + Math.cos(a) * rr, y + e(1, 2.2), z + Math.sin(a) * rr, (float) e(0.15, 0.25), 0.6f, 0xFFFFFF, CYAN, 0);
+                        if (s != null) { s.vy = e(0.5, 1); s.scint = true; }
+                    }
+                }
+                return t < d + 0.5f;
+            }
+            case "grand_sceau" -> {
+                if (passe(u, avant, 0.5f)) { flash(x, y + 0.5, z, 2.4f, 0xFFFFFF, 0xFFE08A); onde(x, y, z, r, 0xFFF1C8, VIOLET); }
+                if (t > 0.5f && t < d) {
+                    for (int i = debit(u, dt, 10); i > 0; i--) {
+                        double a = alea.nextDouble() * Math.PI * 2, rr = r * Math.sqrt(alea.nextDouble());
+                        Grain g = point(x + Math.cos(a) * rr, y + 0.1, z + Math.sin(a) * rr, 0, e(0.6, 1.2), 0, (float) e(0.025, 0.04), alea.nextBoolean() ? VIOLET : 0xFFE08A, (float) e(0.8, 1.4));
+                        if (g == null) break;
+                    }
+                }
+                return t < d + 0.6f;
+            }
+            // ------------------------------------------------------------ Prêtre
+            case "passage_des_ames" -> {
+                if (passe(u, avant, 0.3f)) flash(x, y + 1.3, z, 1.4f, 0xFFFFFF, CYAN);
+                if (passe(u, avant, 1.0f)) { onde(x, y, z, Math.max(6, r), 0xF0FFFF, CYAN); benediction(x, y, z, 10); }
+                // les anciens passent : âmes qui flottent à hauteur d'homme et quelques pétales de lumière rose
+                if (t > 0.6f && t < d) {
+                    for (int i = debit(u, dt, 8); i > 0; i--) {
+                        double a = alea.nextDouble() * Math.PI * 2, rr = e(1, Math.max(6, r) * 0.9);
+                        Grain g = feu(x + Math.cos(a) * rr, y + e(0.8, 1.8), z + Math.sin(a) * rr, (float) e(0.1, 0.16), AME_CYAN);
+                        if (g == null) break;
+                        g.vy = e(0.1, 0.4); g.balance = (float) e(0, 6);
+                        point(x + Math.cos(a) * rr, y + e(1, 2), z + Math.sin(a) * rr, e(-0.2, 0.2), e(0, 0.3), e(-0.2, 0.2), 0.03f, ROSE, 1.2f);
+                    }
+                }
+                return t < d + 0.5f;
+            }
+            case "voute_des_fideles" -> {
+                if (passe(u, avant, 0.8f)) { flash(x, y + 1.8, z, 2f, 0xFFFFFF, 0xFFE08A); benediction(x, y, z, 14); }
+                if (t > 1f && t < d) {
+                    // de petites étoiles glissent le long de la voûte
+                    for (int i = debit(u, dt, 6); i > 0; i--) {
+                        double a = alea.nextDouble() * Math.PI * 2, phi = e(0.1, 1.3);
+                        Grain g = etoile(x + Math.cos(a) * Math.cos(phi) * r, y + Math.sin(phi) * r, z + Math.sin(a) * Math.cos(phi) * r, (float) e(0.15, 0.3), 0.7f, 0xFFFFFF, 0xFFE08A, 0);
+                        if (g == null) break;
+                        g.scint = true; g.vy = -0.4;
+                    }
+                }
+                return t < d + 0.6f;
+            }
+            // ------------------------------------------------------------ Spadassin
+            case "mille_petales" -> {
+                if (t < 2.4f) {
+                    for (int i = debit(u, dt, 70); i > 0; i--) {
+                        double a = alea.nextDouble() * Math.PI * 2, rr = r * Math.sqrt(alea.nextDouble());
+                        Grain g = petale(x + Math.cos(a) * rr, y + e(0.3, 2.5), z + Math.sin(a) * rr);
+                        if (g == null) break;
+                        g.vx = -Math.sin(a) * 2.5; g.vz = Math.cos(a) * 2.5;
+                    }
+                }
+                for (float k : new float[]{0.4f, 0.75f, 1.1f, 1.45f, 1.8f}) {
+                    if (passe(u, avant, k)) {
+                        double a = alea.nextDouble() * Math.PI * 2, rr = e(1, r * 0.8);
+                        entaille(x + Math.cos(a) * rr, y + 1, z + Math.sin(a) * rr, -Math.sin(a), Math.cos(a), 1.6f, 0xFFFFFF, ROSE);
+                    }
+                }
+                if (passe(u, avant, 2.4f)) {
+                    flash(x, y + 1, z, 2.2f, 0xFFFFFF, ROSE);
+                    for (int i = 0; i < 6; i++) {
+                        double a = alea.nextDouble() * Math.PI * 2, rr = e(1, r * 0.8);
+                        entaille(x + Math.cos(a) * rr, y + 1, z + Math.sin(a) * rr, Math.cos(a), Math.sin(a), 1.8f, 0xFFFFFF, 0xFF5A8A);
+                    }
+                }
+                return t < 3f;
+            }
+            case "lance_celeste" -> {
+                // sur le point visé : l'éclair de la lance tombe (colonne dessinée), arcs électriques, le sol saute
+                if (t > 0.4f && t < 0.95f) {
+                    for (int i = debit(u, dt, 10); i > 0; i--) claque(x + e(-r * 0.4, r * 0.4), y + e(0.2, 2), z + e(-r * 0.4, r * 0.4), (float) e(0.4, 0.8), 0);
+                }
+                if (passe(u, avant, 0.95f)) {
+                    flash(x, y + 1, z, 3f, 0xFFFFFF, BLEU);
+                    secousse(u, x, y, z, r, 0xFFFFFF, BLEU, 18);
+                    for (int i = 0; i < 8; i++) claque(x + e(-r * 0.6, r * 0.6), y + e(0.2, 1.5), z + e(-r * 0.6, r * 0.6), (float) e(0.8, 1.6), (float) e(0, 0.25));
+                }
+                return t < 1.9f;
+            }
+            case "danse_des_cent_bottes" -> {
+                // neuf estocs (un toutes les 0,3 s) puis l'estoc final
+                for (int k = 0; k < 9; k++) {
+                    if (passe(u, avant, 0.3f + k * 0.3f)) {
+                        double ox = e(-0.4, 0.4), oy = e(-0.3, 0.4);
+                        double px = x + fx * 1.6 - fz * ox, pz = z + fz * 1.6 + fx * ox;
+                        etoile(px, y + 1.2 + oy, pz, 0.5f, 0.12f, 0xFFFFFF, ACIER, 0.2f);
+                        Grain g = trait(px - fx * 0.8, y + 1.2 + oy, pz - fz * 0.8, fx * 14, 0, fz * 14, 0.1f, 0.9f, 0.04f, 0xFFFFFF, ACIER);
+                        g.fr = 6;
+                    }
+                }
+                if (passe(u, avant, 3.0f)) {
+                    flash(x + fx * 1.6, y + 1.2, z + fz * 1.6, 2f, 0xFFFFFF, 0x8FC4FF);
+                    jaillir(x + fx * 1.8, y + 1.2, z + fz * 1.8, 12, 9, 0xFFFFFF, 0x8FC4FF);
+                }
+                return t < 3.4f;
+            }
+            case "lames_de_l_ombre" -> {
+                if (passe(u, avant, 0.09f)) ombre(x, y, z, 8, 0.8f);
+                for (float k : new float[]{0.26f, 0.83f, 1.4f, 1.98f}) {
+                    if (passe(u, avant, k)) {
+                        double a = alea.nextDouble() * Math.PI * 2, rr = e(1.5, 6);
+                        double px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr;
+                        ombre(px, y, pz, 5, 0.7f);
+                        entaille(px, y + 1, pz, -Math.sin(a), Math.cos(a), 1.5f, 0xFFFFFF, 0xC03050);
+                        sang(px, y + 1, pz, 6);
+                    }
+                }
+                if (passe(u, avant, 2.22f)) ombre(x, y, z, 8, 0.9f);
+                return t < 2.8f;
+            }
+            // ------------------------------------------------------------ Tank
+            case "forteresse" -> {
+                if (passe(u, avant, 0.58f)) { flash(x, y + 2.4, z, 2.4f, 0xFFFFFF, 0xFFE08A); onde(x, y, z, Math.max(4, r), 0xFFF1C8, OR); }
+                return t < d + 0.6f;
+            }
+            case "bastion_inebranlable" -> {
+                if (passe(u, avant, 0.73f)) {
+                    flash(x + fx, y + 1.5, z + fz, 2.4f, 0xFFFFFF, 0xFFC84A);
+                    secousse(u, x + fx, y, z + fz, Math.max(6, r), 0xFFF1C8, ROUGE, 16);
+                }
+                // l'étendard attire : traits qui convergent vers lui de temps en temps
+                if (t > 1f && t < d && (int) (avant / 0.8f) != (int) (t / 0.8f)) {
+                    for (int i = 0; i < 10; i++) {
+                        double a = alea.nextDouble() * Math.PI * 2, rr = Math.max(6, r);
+                        Grain g = trait(x + Math.cos(a) * rr, y + e(0.2, 1.2), z + Math.sin(a) * rr, -Math.cos(a) * rr * 1.6, 0, -Math.sin(a) * rr * 1.6, 0.5f, 0.6f, 0.03f, 0xFFE6B0, 0xFFC84A);
+                        g.fr = 0;
+                    }
+                }
+                return t < d + 0.6f;
+            }
+            case "egide_celeste" -> {
+                if (passe(u, avant, 0.2f)) { flash(x - fx * 0.3, y + 1.6, z - fz * 0.3, 2.2f, 0xFFFFFF, 0xFFE08A); benediction(x, y, z, 12); }
+                if (t > 0.3f && t < 1.6f) {
+                    for (int i = debit(u, dt, 20); i > 0; i--) {
+                        // plumes de lumière qui tombent des ailes
+                        double cote = alea.nextBoolean() ? 1 : -1, k = e(0.5, 2.2);
+                        Grain g = etoile(x - fx * 0.4 - fz * cote * k, y + 1.4 + k * 0.5, z - fz * 0.4 + fx * cote * k, (float) e(0.12, 0.22), 0.8f, 0xFFFFFF, 0xFFE08A, 0);
+                        if (g == null) break;
+                        g.vy = -0.6; g.scint = true;
+                    }
+                }
+                return t < 2f;
+            }
+            case "fend_la_terre" -> {
+                if (passe(u, avant, 0.17f)) nuage(x, y + 0.1, z, 0, 0.5, 0, POUSSIERE, 0.5f, 0.3f, 0.8f, 0.8f);
+                if (passe(u, avant, 0.89f)) {
+                    double px = x + fx * 1.5, pz = z + fz * 1.5;
+                    flash(px, y + 0.4, pz, 2f, 0xFFFFFF, 0xFFE6B0);
+                    secousse(u, px, y, pz, Math.max(4, r), 0xFFE6B0, 0xC9A06A, 26);
+                }
+                return t < 2.4f;
+            }
+            // ------------------------------------------------------------ Pugiliste
+            case "danse_du_phenix" -> {
+                // l'aura de feu écarlate pendant la danse, des braises qui suivent ses poings, puis l'explosion
+                if (t > 0.1f && t < 2.9f) {
+                    for (int i = debit(u, dt, 26); i > 0; i--) {
+                        double a = alea.nextDouble() * Math.PI * 2, rr = e(0.3, 0.8);
+                        Grain g = feu(x + Math.cos(a) * rr, y + e(0, 1.8), z + Math.sin(a) * rr, (float) e(0.12, 0.2), FEU_PAL);
+                        if (g == null) break;
+                        g.vy = e(0.6, 1.4); g.balance = (float) e(0, 6);
+                    }
+                }
+                if (passe(u, avant, 2.9f)) {
+                    double px = x + fx, pz = z + fz;
+                    flash(px, y + 0.8, pz, 2.6f, 0xFFFFFF, 0xFFC070);
+                    for (int i = 0; i < 12; i++) {
+                        double[] s = sphere(e(0, 0.6));
+                        boule(px + s[0], y + 0.5 + Math.abs(s[1]), pz + s[2], s[0] * 4, e(0.6, 1.8), s[2] * 4, 0.2f, (float) e(0.8, 1.2), (float) e(0.5, 0.8), false);
+                    }
+                    onde(px, y, pz, Math.max(3, r), 0xFFE0B0, 0xFF5A1A);
+                    for (int i = 0; i < 4; i++) boule(px + e(-0.6, 0.6), y + e(0.6, 1.2), pz + e(-0.6, 0.6), 0, e(0.6, 1.2), 0, 0.4f, (float) e(1.1, 1.5), (float) e(1.4, 1.9), true);
+                }
+                return t < 3.8f;
+            }
+            case "chute_du_titan" -> {
+                if (passe(u, avant, 0.1f)) for (int i = 0; i < 8; i++) nuage(x + e(-0.6, 0.6), y + 0.1, z + e(-0.6, 0.6), e(-2, 2), e(0.2, 0.6), e(-2, 2), POUSSIERE, 0.5f, 0.2f, 0.6f, 0.9f);
+                if (passe(u, avant, 1.68f)) {
+                    flash(x + fx, y + 0.6, z + fz, 3f, 0xFFFFFF, 0xFFE6B0);
+                    secousse(u, x + fx, y, z + fz, Math.max(5, r * 2.5f), 0xFFFFFF, 0xFFE6B0, 34);
+                }
+                if (passe(u, avant, 2.1f)) anneau(x + fx, y + 0.05, z + fz, 0.3f, Math.max(6, r * 3), 0.05f, 0.6f, 0xFFE6B0, true);
+                return t < 3f;
+            }
+            case "mille_cometes" -> {
+                // une pluie d'étoiles filantes devant lui, puis la comète finale
+                double px = x + fx * 1.8, pz = z + fz * 1.8;
+                if (t > 0.2f && t < 2.3f) {
+                    for (int i = debit(u, dt, 8); i > 0; i--) comete(px + e(-r * 0.5, r * 0.5), y, pz + e(-r * 0.5, r * 0.5), 0xFFFFFF, 0xFFC870, 0.25f);
+                }
+                if (passe(u, avant, 2.0f)) {
+                    Grain g = trait(px - fx * 3, y + 9, pz - fz * 3, fx * 7, -9 / 0.42, fz * 7, 0.42f, 3.2f, 0.16f, 0xFFFFFF, 0xFFB050);
+                    g.fr = 0;
+                }
+                if (passe(u, avant, 2.42f)) {
+                    flash(px, y + 0.6, pz, 3.2f, 0xFFFFFF, 0xFFB050);
+                    secousse(u, px, y, pz, Math.max(4, r * 1.5f), 0xFFF2C0, 0xFF7A2A, 24);
+                    jaillir(px, y + 0.5, pz, 16, 10, 0xFFF2C0, 0xFF7A2A);
+                }
+                return t < 3.2f;
+            }
+            default -> {
+                return false;
+            }
+        }
+    }
+
+    /** Dessin des recettes (cercles, colonnes, voûtes, ailes, rayons) ; appelé dans les deux passes. */
+    private void dessinRecette(Ultime u) {
+        float t = u.age, d = u.duree(), r = u.rayon();
+        double[] f = avant(u);
+        double fx = f[0], fz = f[1], x = u.x, y = u.y, z = u.z, ys = u.y + 0.04;
+        switch (u.e.nom()) {
+            case "fleche_traqueuse" -> {
+                float a = fondu(t, 0.4f, 1.2f, 0.1f, 0.4f);
+                cercleSol(x, ys, z, 1.2, 0.04, VERT, a);
+                runesSol(x, ys, z, 0.9, 6, t * 2, 0.1, 0.022, VERT, a);
+            }
+            case "baliste" -> {
+                float a = fondu(t, 0.5f, 1.6f, 0.1f, 0.5f);
+                cadreSol(x + fx * 1.2, ys, z + fz * 1.2, 0.8, Math.atan2(fz, fx), 0.035, 0xFFE08A, a);
+            }
+            case "fleche_de_l_astre" -> {
+                // cercle de charge sous ses pieds, puis le rayon de lumière de 30 blocs
+                float a = fondu(t, 0, 1.7f, 0.2f, 0.2f);
+                cercleSol(x, ys, z, 1.6, 0.05, 0xBFE8FF, a);
+                runesSol(x, ys, z, 1.25, 8, -t * 1.5, 0.11, 0.024, 0xFFFFFF, a);
+                if (!voile) halo(x + fx * 0.7, y + 1.45, z + fz * 0.7, 0.3 + Math.min(1.5f, t) * 0.5, 0xBFE8FF, a * 0.5f);
+                float b = fondu(t, 1.55f, 2.2f, 0.03f, 0.5f);
+                if (b > 0) {
+                    double hx = x + fx * 0.7, hy = y + 1.45, hz = z + fz * 0.7, l = 30, w = 0.9 * (0.6 + 0.4 * b);
+                    if (!voile) {
+                        ruban(hx, hy, hz, hx + fx * l, hy, hz + fz * l, w * 2.2, w * 1.4, 0xBFE8FF, 0.25f * b, 0xBFE8FF, 0);
+                        ruban(hx, hy, hz, hx + fx * l, hy, hz + fz * l, w, w * 0.6, 0xE8F6FF, 0.6f * b, 0xE8F6FF, 0);
+                        ruban(hx, hy, hz, hx + fx * l, hy, hz + fz * l, w * 0.3, w * 0.2, 0xFFFFFF, b, 0xFFFFFF, 0.1f * b);
+                    }
+                    for (int i = 0; i < 4; i++) {
+                        double k = ((t - 1.55f) * 40 + i * 7.5) % l;
+                        anneauDessin(hx + fx * k, hy, hz + fz * k, -fz, 0, fx, 0, 1, 0, w * 0.7, 0.035, 0xE8F6FF, b * (float) (1 - k / l));
+                    }
+                }
+            }
+            case "requiem_des_lames" -> {
+                // huit lames de lumière qui tournent autour de lui, cercle violet au sol
+                float a = fondu(t, 0.05f, d, 0.2f, 0.3f);
+                cercleSol(x, ys, z, r, 0.04, VIOLET, a * 0.7f);
+                double ang = t * Math.PI * 2 * 0.9;
+                for (int k = 0; k < 8; k++) {
+                    double b = ang + k * Math.PI / 4, rr = r * 0.75, h = y + 1 + Math.sin(t * 3 + k) * 0.25;
+                    arc(x, h, z, Math.cos(b), 0, Math.sin(b), -Math.sin(b), 0, Math.cos(b), rr, 0, 0.35, 0.22, 0xFFFFFF, VIOLET, a, voile ? 0.4f : 1);
+                }
+            }
+            case "lune_noire" -> {
+                // une lune noire cerclée de violet au-dessus de lui
+                float a = fondu(t, 0.05f, Math.max(1.6f, d), 0.2f, 0.4f);
+                double h = y + 4;
+                if (voile) halo(x, h, z, 1.1, OMBRE, a);
+                anneauDessin(x, h, z, -gauche.x, -gauche.y, -gauche.z, haut.x, haut.y, haut.z, 1.1, 0.06, VIOLET, a);
+                if (!voile) halo(x, h, z, 2.2, VIOLET_FONCE, a * 0.35f);
+                cercleSol(x, ys, z, r * 0.9, 0.03, VIOLET, a * 0.5f);
+            }
+            case "chasse_a_l_homme" -> {
+                float a = fondu(t, 0.07f, 1.1f, 0.1f, 0.4f);
+                cercleSol(x, ys, z, 1.4, 0.05, ROUGE, a);
+                cadreSol(x, ys, z, 0.8, t * 2, 0.03, 0xFF7070, a);
+            }
+            case "convergence" -> {
+                // le cercle de runes violet sur la zone, qui change de couleur à chaque élément
+                float a = fondu(t, 0, 3.4f, 0.3f, 0.4f);
+                int coul = t < 1.5f ? VIOLET : t < 2f ? 0xFF7A2A : t < 2.5f ? 0x3F97E6 : t < 3f ? CYAN : 0xC9A06A;
+                cercleSol(x, ys, z, r, 0.06, coul, a);
+                cercleSol(x, ys, z, r - 0.25, 0.03, 0xFFFFFF, a * 0.6f);
+                runesSol(x, ys, z, r * 0.8, 12, -t * 0.7, 0.14, 0.026, coul, a);
+                cadreSol(x, ys, z, r * 0.45, t * 0.8, 0.035, coul, a);
+                cadreSol(x, ys, z, r * 0.45, t * 0.8 + Math.PI / 4, 0.03, 0xFFFFFF, a * 0.6f);
+                if (t > 2.45f && t < 2.75f) {
+                    float b = fondu(t, 2.45f, 2.75f, 0.02f, 0.2f);
+                    colonne(x, y, y + 14, z, 0.6, 0x7FE8FF, 0.5f * b);
+                    colonne(x, y, y + 14, z, 0.2, 0xFFFFFF, b);
+                }
+            }
+            case "armee_des_morts" -> {
+                float a = fondu(t, 0.2f, 2.4f, 0.3f, 0.6f);
+                double rr = Math.max(4, r);
+                cercleSol(x, ys, z, rr, 0.06, CYAN, a);
+                runesSol(x, ys, z, rr * 0.8, 10, t * 0.8, 0.14, 0.026, VIOLET, a);
+                cadreSol(x, ys, z, rr * 0.4, -t, 0.035, CYAN, a);
+                if (voile) cercleSol(x, ys - 0.01, z, rr * 0.5, rr * 0.9, OMBRE, a * 0.35f);
+            }
+            case "choeur_des_esprits" -> {
+                float a = fondu(t, 0.6f, d, 0.4f, 0.8f);
+                cercleSol(x, ys, z, r, 0.05, CYAN, a);
+                cercleSol(x, ys, z, r - 0.3, 0.025, 0xFFFFFF, a * 0.6f);
+                runesSol(x, ys, z, r * 0.85, 16, t * 0.4, 0.13, 0.024, CYAN, a * 0.8f);
+            }
+            case "grand_sceau" -> {
+                float a = fondu(t, 0.35f, d, 0.4f, 0.8f);
+                cercleSol(x, ys, z, r, 0.07, 0xFFE08A, a);
+                cercleSol(x, ys, z, r - 0.3, 0.03, VIOLET, a);
+                cercleSol(x, ys, z, r * 0.55, 0.04, 0xFFE08A, a * 0.8f);
+                runesSol(x, ys, z, r * 0.78, 16, -t * 0.3, 0.18, 0.03, VIOLET, a);
+                runesSol(x, ys, z, r * 0.4, 8, t * 0.5, 0.13, 0.026, 0xFFE08A, a);
+                cadreSol(x, ys, z, r * 0.62, t * 0.25, 0.035, 0xFFE08A, a * 0.8f);
+                cadreSol(x, ys, z, r * 0.62, t * 0.25 + Math.PI / 4, 0.035, VIOLET, a * 0.8f);
+                if (!voile) halo(x, ys + 0.1, z, r * 0.5, VIOLET, a * 0.12f);
+            }
+            case "passage_des_ames" -> {
+                float a = fondu(t, 0.1f, Math.min(d, 2.5f), 0.3f, 0.8f);
+                cercleSol(x, ys, z, 1.5, 0.05, CYAN, a);
+                runesSol(x, ys, z, 1.15, 8, t, 0.1, 0.022, 0xF0FFFF, a);
+            }
+            case "voute_des_fideles" -> {
+                // la voûte : méridiens et parallèles de lumière dorée, très pâles, qui battent doucement
+                float a = fondu(t, 0.6f, d, 0.5f, 0.6f) * (0.75f + 0.25f * (float) Math.sin(t * 2));
+                cercleSol(x, ys, z, r, 0.06, 0xFFE08A, a);
+                for (int k = 1; k <= 3; k++) {
+                    double phi = k * Math.PI / 8;
+                    cercleSol(x, y + Math.sin(phi) * r, z, Math.cos(phi) * r, 0.03, 0xFFF1C8, a * 0.5f);
+                }
+                for (int k = 0; k < 4; k++) {
+                    double b = k * Math.PI / 4 + t * 0.15;
+                    anneauDessinBrut(x, y, z, Math.cos(b), 0, Math.sin(b), 0, 1, 0, r, 0.025, 0xFFF1C8, (voile ? 0.2f : 0.45f) * a, !voile);
+                }
+            }
+            case "mille_petales" -> {
+                float a = fondu(t, 0.1f, 2.6f, 0.2f, 0.3f);
+                cercleSol(x, ys, z, r, 0.04, ROSE, a * 0.7f);
+            }
+            case "lance_celeste" -> {
+                // la lance tombe du ciel en éclair : colonne bleue au point visé
+                float a = fondu(t, 0.4f, 1.2f, 0.1f, 0.3f);
+                cercleSol(x, ys, z, r, 0.05, BLEU, a);
+                runesSol(x, ys, z, r * 0.75, 8, t * 2, 0.12, 0.024, 0xFFFFFF, a);
+                float b = fondu(t, 0.85f, 1.35f, 0.02f, 0.4f);
+                double bas = y + Math.max(0, 16 * (0.95f - t) / 0.1f);
+                colonne(x, Math.max(y, bas), y + 16, z, 1.6, BLEU, 0.25f * b);
+                colonne(x, Math.max(y, bas), y + 16, z, 0.5, 0xE8F6FF, 0.7f * b);
+                colonne(x, Math.max(y, bas), y + 16, z, 0.15, 0xFFFFFF, b);
+            }
+            case "danse_des_cent_bottes" -> {
+                float a = fondu(t, 0.1f, 3.2f, 0.2f, 0.3f);
+                cercleSol(x + fx * 0.8, ys, z + fz * 0.8, 1.8, 0.04, ACIER, a * 0.8f);
+            }
+            case "lames_de_l_ombre" -> {
+                float a = fondu(t, 0.09f, 2.4f, 0.2f, 0.4f);
+                if (voile) cercleSol(x, ys, z, 1.2, 1.6, OMBRE, a * 0.5f);
+                cercleSol(x, ys, z, 1.8, 0.04, 0xC03050, a * 0.7f);
+            }
+            case "forteresse" -> {
+                // le dôme : des boucliers de lumière dorée posés en anneaux (losanges couchés sur la sphère)
+                float a = fondu(t, 0.58f, d, 0.3f, 0.6f);
+                double rr = Math.max(4, r);
+                cercleSol(x, ys, z, rr, 0.07, OR, a);
+                for (int k = 0; k < 3; k++) {
+                    double phi = 0.25 + k * 0.42;
+                    int n = 12 - k * 3;
+                    for (int i = 0; i < n; i++) {
+                        double b = i * Math.PI * 2 / n + k * 0.3 + t * 0.1;
+                        double px = x + Math.cos(b) * Math.cos(phi) * rr, py = y + Math.sin(phi) * rr, pz = z + Math.sin(b) * Math.cos(phi) * rr;
+                        losange(px, py, pz, 0.5, 0.65, 0, OR, a * (voile ? 0.12f : 0.35f));
+                    }
+                    cercleSol(x, y + Math.sin(phi) * rr, z, Math.cos(phi) * rr, 0.025, OR_PALE, a * 0.6f);
+                }
+            }
+            case "bastion_inebranlable" -> {
+                float a = fondu(t, 0.7f, d, 0.3f, 0.8f);
+                double rr = Math.max(6, r);
+                cercleSol(x + fx, ys, z + fz, rr, 0.06, 0xFFC84A, a);
+                cercleSol(x + fx, ys, z + fz, rr - 0.3, 0.03, ROUGE, a * 0.7f);
+                runesSol(x + fx, ys, z + fz, rr * 0.8, 12, t * 0.3, 0.15, 0.028, 0xFFC84A, a);
+                cadreSol(x + fx, ys, z + fz, 1, t * 0.6, 0.04, ROUGE, a);
+            }
+            case "egide_celeste" -> {
+                // deux ailes de lumière qui s'ouvrent dans son dos : des croissants en éventail
+                float a = fondu(t, 0.2f, 1.8f, 0.25f, 0.5f);
+                float ouvre = Math.min(1, Math.max(0, (t - 0.2f) / 0.4f));
+                double bx = x - fx * 0.35, by = y + 1.45, bz = z - fz * 0.35;
+                for (int cote = -1; cote <= 1; cote += 2) {
+                    for (int k = 0; k < 4; k++) {
+                        double rr = 1.2 + k * 0.45, ang = (0.4 + k * 0.18) * ouvre;
+                        // repère : « avant » = côté de l'aile, « côté » = haut, un peu en arrière
+                        double sx = -fz * cote, sz = fx * cote;
+                        arc(bx, by, bz, sx, -0.3, sz, -fx * 0.4, 0.9, -fz * 0.4, rr, -0.2, ang + 0.6, 0.35, 0xFFFFFF, 0xFFE08A, a * (1 - k * 0.15f), voile ? 0.4f : 1);
+                    }
+                }
+                if (!voile) halo(bx, by, bz, 1.6, 0xFFE08A, a * 0.2f);
+            }
+            case "fend_la_terre" -> {
+                // la faille : une ligne qui rougeoit devant lui puis s'éteint
+                float a = fondu(t, 0.89f, 2.2f, 0.05f, 0.8f), braise = Math.max(0, 1 - (t - 0.89f) / 1f);
+                if (a > 0) {
+                    double l = Math.max(4, r) * 1.5;
+                    double x0 = x + fx * 0.8, z0 = z + fz * 0.8;
+                    for (int i = 0; i < 6; i++) {
+                        double k0 = l * i / 6, k1 = l * (i + 1) / 6, o0 = Math.sin(i * 2.1) * 0.25, o1 = Math.sin((i + 1) * 2.1) * 0.25;
+                        double ax0 = x0 + fx * k0 - fz * o0, az0 = z0 + fz * k0 + fx * o0, ax1 = x0 + fx * k1 - fz * o1, az1 = z0 + fz * k1 + fx * o1;
+                        if (voile) rubanN(ax0, ys, az0, ax1, ys, az1, 0, 1, 0, 0.2, 0.14, 0x1A140E, a * 0.9f, 0x1A140E, a * 0.9f);
+                        else if (braise > 0) rubanN(ax0, ys + 0.01, az0, ax1, ys + 0.01, az1, 0, 1, 0, 0.07, 0.05, 0xFF7A2A, braise, 0xFF7A2A, braise);
+                    }
+                }
+            }
+            case "danse_du_phenix" -> {
+                float a = fondu(t, 0.1f, 3.1f, 0.2f, 0.3f);
+                cercleSol(x, ys, z, 1.5, 0.05, 0xFF5A1A, a);
+                runesSol(x, ys, z, 1.15, 8, t * 2, 0.1, 0.022, 0xFFC84A, a);
+                if (!voile) halo(x, y + 1, z, 1.4, 0xFF5A1A, a * 0.18f);
+            }
+            case "chute_du_titan" -> {
+                float a = fondu(t, 1.68f, 2.8f, 0.03f, 0.8f);
+                cercleSol(x + fx, ys, z + fz, Math.max(3, r * 1.5f), 0.05, 0xFFE6B0, a);
+            }
+            case "mille_cometes" -> {
+                float a = fondu(t, 0.2f, 2.8f, 0.2f, 0.4f);
+                cercleSol(x + fx * 1.8, ys, z + fz * 1.8, Math.max(2, r * 0.6f), 0.04, 0xFFC870, a);
+            }
+            default -> { }
+        }
+    }
+
     // ---- dessin des grands effets (ce qui n'est pas fait de formes : cercles, épée, colonne, fissures, croissants)
 
     private void dessiner(Ultime u) {
         float t = u.age, d = u.duree(), r = u.rayon();
         switch (u.e.nom()) {
-            case "aube" -> {
+            case "aube", "pilier_de_l_aube" -> {
                 // cercle de runes : il monte en 0,25 s, tourne, brille fort à l'impact puis s'efface en 1 s
                 float a = t < d ? Math.min(1, t / 0.25f) : Math.max(0, 1 - (t - d) / 1.1f);
                 if (t >= d && t < d + 0.15f) a = 1;
@@ -930,7 +1599,7 @@ final class ParticulesBabel {
                     }
                 }
             }
-            case "colosse" -> {
+            case "colosse", "frappe_du_colosse" -> {
                 // les fissures : sombres, avec un cœur qui rougeoie puis s'éteint ; tout s'efface à la fin
                 float a = t < 1.2f ? 1 : Math.max(0, 1 - (t - 1.2f) / 0.6f);
                 float braise = Math.max(0, 1 - t / 0.9f);
@@ -952,7 +1621,7 @@ final class ParticulesBabel {
                     }
                 }
             }
-            case "tempete" -> {
+            case "tempete", "tempete_de_lames" -> {
                 // trois croissants d'acier lisses qui tournent (3 tours par seconde), chacun penché à sa façon
                 float a = Math.min(1, t / 0.15f) * (t < d ? 1 : Math.max(0, 1 - (t - d) / 0.3f));
                 double ang = t * Math.PI * 2 * 3;
@@ -964,7 +1633,7 @@ final class ParticulesBabel {
                 }
                 cercleSol(u.x, u.y + 0.04, u.z, r, 0.03, 0xB8B3AA, a * 0.4f);
             }
-            case "avatar" -> {
+            case "avatar", "avatar_du_sang" -> {
                 // cercle de sang sous ses pieds : vif 1,2 s puis il reste à peine, en battant, jusqu'à la fin
                 float a = t < 1.2f ? Math.min(1, t / 0.15f) : 0.3f + 0.15f * (float) Math.sin(t * 6);
                 if (t > d - 0.5f) a *= Math.max(0, (d - t) / 0.5f);
@@ -975,7 +1644,7 @@ final class ParticulesBabel {
                 cadreSol(u.x, y, u.z, 0.7, t * 3, 0.035, 0xC0101E, a);
                 if (!voile) halo(u.x, y + 0.1, u.z, 1.2, 0xFF1E1E, a * 0.15f);
             }
-            default -> { }
+            default -> dessinRecette(u);
         }
     }
 
