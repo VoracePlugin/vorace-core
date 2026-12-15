@@ -25,6 +25,10 @@ import java.util.TreeMap;
  * est dans la tête, ne voit rien de l'intérieur ; la tête reste donc visible pour tout le monde, joueur compris.
  */
 public final class PeauUV {
+    /** Image PNG 1 × 1 toute transparente (équipement invisible). */
+    private static final String PNG_TRANSPARENT =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
+
 
     private PeauUV() {}
 
@@ -440,8 +444,14 @@ public final class PeauUV {
             sortie.put("assets/" + GenerateurPack.NS + "/models/" + BRAS_TENU + (fin ? "_fin" : "") + ".json", octets(m));
             sortie.put("assets/" + GenerateurPack.NS + "/models/" + BRAS_TENU_GAUCHE + (fin ? "_fin" : "") + ".json", octets(miroirBras(m)));
         }
-        // équipement sans couche : une pièce d'armure qui ne se dessine pas (ObjetsCaches, pendant une animation)
-        sortie.put("assets/" + GenerateurPack.NS + "/equipment/vide.json", "{\"layers\":{}}".getBytes(StandardCharsets.UTF_8));
+        // équipement invisible : une pièce d'armure qui ne se dessine pas (ObjetsCaches, pendant une animation). Le jeu
+        // refuse un équipement sans couche (« layers » vide) : une couche qui pointe sur une image toute transparente.
+        sortie.put("assets/" + GenerateurPack.NS + "/equipment/vide.json", ("{\"layers\":{"
+            + "\"humanoid\":[{\"texture\":\"" + GenerateurPack.NS + ":vide\"}],"
+            + "\"humanoid_leggings\":[{\"texture\":\"" + GenerateurPack.NS + ":vide\"}]}}").getBytes(StandardCharsets.UTF_8));
+        byte[] transparent = java.util.Base64.getDecoder().decode(PNG_TRANSPARENT);
+        sortie.put("assets/" + GenerateurPack.NS + "/textures/entity/equipment/humanoid/vide.png", transparent);
+        sortie.put("assets/" + GenerateurPack.NS + "/textures/entity/equipment/humanoid_leggings/vide.png", transparent);
         return sortie;
     }
 
